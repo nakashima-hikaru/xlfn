@@ -134,13 +134,18 @@ impl InputIdentityEncoder {
     /// its length. UTF-8 semantic strings use the separate `string` encoding.
     pub(crate) fn utf16(&mut self, units: &[u16]) {
         self.u64(units.len() as u64);
-        let mut bytes = [0_u8; 256];
-        for chunk in units.chunks(bytes.len() / 2) {
-            let (pairs, _) = bytes.as_chunks_mut::<2>();
-            for (&unit, pair) in chunk.iter().zip(pairs.iter_mut()) {
-                pair.copy_from_slice(&unit.to_le_bytes());
+        #[cfg(target_endian = "little")]
+        self.write(bytemuck::cast_slice(units));
+        #[cfg(target_endian = "big")]
+        {
+            let mut bytes = [0_u8; 256];
+            for chunk in units.chunks(bytes.len() / 2) {
+                let (pairs, _) = bytes.as_chunks_mut::<2>();
+                for (&unit, pair) in chunk.iter().zip(pairs.iter_mut()) {
+                    pair.copy_from_slice(&unit.to_le_bytes());
+                }
+                self.write(&bytes[..chunk.len() * 2]);
             }
-            self.write(&bytes[..chunk.len() * 2]);
         }
     }
 
@@ -164,24 +169,7 @@ impl InputIdentityEncoder {
         }
 
         #[cfg(target_endian = "little")]
-        {
-            // f64 has no padding, so its initialized little-endian memory is
-            // exactly the existing to_bits().to_le_bytes() fingerprint encoding.
-            // This retains signed zero and subnormal bits without conversion.
-            #[allow(
-                unsafe_code,
-                reason = "reads initialized f64 bits as little-endian bytes"
-            )]
-            // SAFETY: the byte borrow spans the same immutable contiguous
-            // slice, with weaker alignment; size_of_val stays within isize.
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    values.as_ptr().cast::<u8>(),
-                    std::mem::size_of_val(values),
-                )
-            };
-            self.write(bytes);
-        }
+        self.write(bytemuck::cast_slice(values));
 
         #[cfg(target_endian = "big")]
         self.write_f64_slice_portable(values);

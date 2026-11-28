@@ -35,7 +35,7 @@ async-builtin = ["async", "dep:async-task", "dep:crossbeam-deque"]
 rtd = ["dep:foldhash", "dep:indexmap", "dep:xlfn-services", "xlfn-services/rtd"]
 # Formula handles use the private Excel RTD transport internally, but do not
 # expose the generic RTD subscription capability.
-handles = ["dep:blake3", "dep:constant_time_eq", "dep:foldhash", "dep:getrandom", "dep:indexmap", "dep:papaya", "dep:xlfn-services", "xlfn-services/rtd"]
+handles = ["dep:blake3", "dep:bytemuck", "dep:constant_time_eq", "dep:foldhash", "dep:getrandom", "dep:indexmap", "dep:papaya", "dep:xlfn-services", "xlfn-services/rtd"]
 cache = ["dep:xlfn-services", "xlfn-services/cache"]
 refinement = ["serde/derive"]
 # Internal instrumentation for production-path benchmarks.
@@ -126,6 +126,7 @@ async-task = { workspace = true, optional = true }
 blake3 = { workspace = true, optional = true }
 jiff = { workspace = true, optional = true }
 bumpalo.workspace = true
+bytemuck = { workspace = true, optional = true }
 constant_time_eq = { workspace = true, optional = true }
 crossbeam-deque = { workspace = true, optional = true }
 crossbeam-utils.workspace = true
@@ -156,6 +157,7 @@ windows-link.workspace = true
 
 [dev-dependencies]
 blake3.workspace = true
+bytemuck.workspace = true
 serde = { workspace = true, features = ["derive"] }
 criterion.workspace = true
 futures-util.workspace = true
