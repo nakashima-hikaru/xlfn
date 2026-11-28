@@ -32,10 +32,10 @@ jiff = ["dep:jiff"]
 async = ["dep:futures-util"]
 async-builtin = ["async", "dep:async-task", "dep:crossbeam-deque"]
 # Enables the RTD/COM subsystem and its add-in capability surface.
-rtd = ["dep:indexmap", "dep:xlfn-services", "xlfn-services/rtd"]
+rtd = ["dep:foldhash", "dep:indexmap", "dep:xlfn-services", "xlfn-services/rtd"]
 # Formula handles use the private Excel RTD transport internally, but do not
 # expose the generic RTD subscription capability.
-handles = ["dep:blake3", "dep:constant_time_eq", "dep:getrandom", "dep:indexmap", "dep:papaya", "dep:xlfn-services", "xlfn-services/rtd"]
+handles = ["dep:blake3", "dep:constant_time_eq", "dep:foldhash", "dep:getrandom", "dep:indexmap", "dep:papaya", "dep:xlfn-services", "xlfn-services/rtd"]
 cache = ["dep:xlfn-services", "xlfn-services/cache"]
 refinement = ["serde/derive"]
 # Internal instrumentation for production-path benchmarks.
@@ -129,6 +129,7 @@ bumpalo.workspace = true
 constant_time_eq = { workspace = true, optional = true }
 crossbeam-deque = { workspace = true, optional = true }
 crossbeam-utils.workspace = true
+foldhash = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 getrandom = { workspace = true, optional = true }
 papaya = { workspace = true, optional = true }

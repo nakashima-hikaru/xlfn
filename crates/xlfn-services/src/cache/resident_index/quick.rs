@@ -11,13 +11,13 @@
 //! this boundary must preserve destruction of all keys before the queue owner.
 
 use super::{Entry, ResidentEntry, ResidentKey, VersionedKey, VersionedKeyRef};
+use foldhash::quality::RandomState;
 #[cfg(not(target_os = "linux"))]
 use quick_cache::sync::{Cache, DefaultLifecycle};
 #[cfg(target_os = "linux")]
 use quick_cache::unsync::{Cache, DefaultLifecycle};
 use quick_cache::{OptionsBuilder, Weighter};
 use std::borrow::Borrow;
-use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hash, Hasher};
 
 #[derive(Clone)]
@@ -113,7 +113,7 @@ where
         #[cfg(target_pointer_width = "64")]
         let policy_hasher = rustc_hash::FxBuildHasher;
         #[cfg(not(target_pointer_width = "64"))]
-        let policy_hasher = RandomState::new();
+        let policy_hasher = RandomState::default();
         let cache = Cache::with_options(
             options,
             EntryWeight,
@@ -125,7 +125,7 @@ where
             cache,
             #[cfg(target_os = "linux")]
             cache: crate::sync::Mutex::new(cache),
-            hash_builder: RandomState::new(),
+            hash_builder: RandomState::default(),
         }
     }
 

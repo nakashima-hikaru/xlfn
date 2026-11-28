@@ -58,6 +58,7 @@ criterion = { version = "0.8.2", default-features = false, features = [
   "cargo_bench_support",
 ] }
 fs-err = "3.3.2"
+foldhash = "0.2.0"
 futures-util = { version = "0.3.34", default-features = false, features = [
   "std",
 ] }

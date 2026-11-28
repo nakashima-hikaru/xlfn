@@ -19,6 +19,7 @@ allow = [
     "MIT-0",
     "Unicode-3.0",
     "Unlicense",
+    "Zlib", # foldhash
 ]
 
 [bans]

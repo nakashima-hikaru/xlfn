@@ -1,7 +1,7 @@
 use super::source::SourceHandleId;
 use crate::{XllError, XllResult};
+use foldhash::quality::RandomState;
 use smol_str::SmolStr;
-use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroUsize;
@@ -572,7 +572,7 @@ struct TopicMetadata {
     hash: u64,
 }
 
-static HASHER: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+static HASHER: LazyLock<RandomState> = LazyLock::new(RandomState::default);
 
 fn validate_topic_parts<'a>(
     parts: impl Clone + ExactSizeIterator<Item = &'a str>,
