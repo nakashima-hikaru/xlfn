@@ -28,7 +28,7 @@ mod resident_index;
 mod singleflight_tests;
 use crate::sync::{Condvar, Mutex};
 use crossbeam_utils::CachePadded;
-use indexmap::map::{RawEntryApiV1, raw_entry_v1::RawEntryMut};
+use hashbrown::HashTable;
 use resident_index::{PreparedResident, ResidentEntry, ResidentIndex};
 use rustc_hash::FxBuildHasher;
 use smallvec::SmallVec;
@@ -926,15 +926,16 @@ impl<K: 'static, V> Drop for Flight<K, V> {
 /// Key equality is needed only while admitting a caller. Once registered,
 /// the leader owns an allocation identity and its already-computed hash.
 /// Cleanup must not invoke user Hash/Eq, including while unwinding from one
-/// of those callbacks. The unit hasher restricts this table to its raw API.
+/// of those callbacks. `HashTable` restricts this table to explicit hash and
+/// equality callbacks.
 struct FlightSet<K: 'static, V> {
-    entries: indexmap::IndexMap<Arc<Flight<K, V>>, (), ()>,
+    entries: HashTable<Arc<Flight<K, V>>>,
 }
 
 impl<K: 'static, V> Default for FlightSet<K, V> {
     fn default() -> Self {
         Self {
-            entries: indexmap::IndexMap::with_hasher(()),
+            entries: HashTable::new(),
         }
     }
 }
@@ -945,12 +946,9 @@ impl<K: 'static, V> FlightSet<K, V> {
         K: std::borrow::Borrow<Q>,
         Q: Eq + ?Sized,
     {
-        self.entries
-            .raw_entry_v1()
-            .from_hash(hash, |flight| {
-                quick_cache::Equivalent::equivalent(key, flight.key())
-            })
-            .map(|(flight, ())| flight)
+        self.entries.find(hash, |flight| {
+            quick_cache::Equivalent::equivalent(key, flight.key())
+        })
     }
 
     #[cfg(test)]
@@ -964,21 +962,17 @@ impl<K: 'static, V> FlightSet<K, V> {
     /// The caller already established absence while holding the table lock.
     fn insert_unique(&mut self, flight: Arc<Flight<K, V>>) {
         let hash = flight.hash;
-        let RawEntryMut::Vacant(entry) = self.entries.raw_entry_mut_v1().from_hash(hash, |_| false)
-        else {
-            unreachable!("an always-false search cannot find an occupied entry");
-        };
-        entry.insert_hashed_nocheck(hash, flight, ());
+        self.entries
+            .insert_unique(hash, flight, |registered| registered.hash);
     }
 
     fn remove(&mut self, flight: &Arc<Flight<K, V>>) -> Option<Arc<Flight<K, V>>> {
         match self
             .entries
-            .raw_entry_mut_v1()
-            .from_hash(flight.hash, |registered| Arc::ptr_eq(registered, flight))
+            .find_entry(flight.hash, |registered| Arc::ptr_eq(registered, flight))
         {
-            RawEntryMut::Occupied(entry) => Some(entry.swap_remove_entry().0),
-            RawEntryMut::Vacant(_) => None,
+            Ok(entry) => Some(entry.remove().0),
+            Err(_) => None,
         }
     }
 }

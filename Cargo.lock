@@ -1624,7 +1624,7 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-utils",
  "foldhash",
- "indexmap",
+ "hashbrown",
  "loom",
  "papaya",
  "quick_cache",

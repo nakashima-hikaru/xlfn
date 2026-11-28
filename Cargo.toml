@@ -64,6 +64,7 @@ futures-util = { version = "0.3.34", default-features = false, features = [
 ] }
 getrandom = "0.4.3"
 ghost-cell = "0.2.6"
+hashbrown = { version = "0.17.1", default-features = false }
 home = "0.5.12"
 inventory = "0.3.25"
 indexmap = { version = "2.14.2", default-features = false }
