@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "rtd-source"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "xlfn",
 ]
@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "xlfn"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-task",
  "bumpalo",
@@ -452,7 +452,7 @@ version = "0.2.1"
 
 [[package]]
 name = "xlfn-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "parking_lot",
  "thiserror",
@@ -460,7 +460,7 @@ dependencies = [
 
 [[package]]
 name = "xlfn-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "smallvec",
  "windows-link 0.100.0",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "xlfn-kernel"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "crossbeam-utils",
  "parking_lot",
@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "xlfn-services"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustc-hash",
  "smallvec",
