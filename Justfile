@@ -217,7 +217,7 @@ semver:
     # whose compatibility line has not changed. Each implementation-only
     # crate omitted here lacks a 0.1.0 tag baseline; the facade snapshots also
     # track the definitions it re-exports from those crates.
-    cargo semver-checks \
+    CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo semver-checks \
         --workspace \
         --exclude xlfn-kernel \
         --exclude xlfn-engine \

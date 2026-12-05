@@ -531,7 +531,7 @@ dependencies = [
 
 [[package]]
 name = "xlfn"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-task",
  "blake3",
@@ -573,14 +573,14 @@ version = "0.2.1"
 
 [[package]]
 name = "xlfn-e2e-fixture"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "xlfn",
 ]
 
 [[package]]
 name = "xlfn-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "parking_lot",
  "thiserror",
@@ -588,7 +588,7 @@ dependencies = [
 
 [[package]]
 name = "xlfn-host"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "smallvec",
  "windows-link 0.100.0",
@@ -610,7 +610,7 @@ dependencies = [
 
 [[package]]
 name = "xlfn-macros"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -621,7 +621,7 @@ dependencies = [
 
 [[package]]
 name = "xlfn-services"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rustc-hash",
  "smallvec",
