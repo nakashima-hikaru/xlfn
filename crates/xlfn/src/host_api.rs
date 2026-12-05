@@ -290,7 +290,7 @@ impl<'call> ExcelHost<'call> {
             xlfn_sys::XL_GET_NAME,
             ExcelApiFunction::GetName,
             &[],
-            |result| <String as FromExcel>::from_excel(result.borrow()?, "module"),
+            |result| <String as FromExcel>::from_excel(result.borrow()?, "module".into()),
         )
     }
 
