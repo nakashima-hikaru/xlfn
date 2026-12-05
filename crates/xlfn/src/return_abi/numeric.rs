@@ -16,16 +16,67 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use xlfn_sys::FP12;
 
 mod process;
-pub use process::MAX_PROCESS_NUMERIC_RETURN_BYTES;
+pub(crate) use process::MAX_PROCESS_NUMERIC_RETURN_BYTES;
 
 /// Provisional maximum FP12 result size, including its eight-byte ABI header.
 ///
 /// Native Excel load qualification is required before increasing this limit.
-pub const MAX_NUMERIC_RETURN_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_NUMERIC_RETURN_BYTES: usize = 16 * 1024 * 1024;
 /// Maximum retained FP12 allocation bytes on one thread, including nesting.
-pub const MAX_THREAD_NUMERIC_RETURN_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_THREAD_NUMERIC_RETURN_BYTES: usize = 64 * 1024 * 1024;
 /// Maximum retained FP12 allocation bytes for one loaded module image.
-pub const MAX_MODULE_NUMERIC_RETURN_BYTES: usize = 256 * 1024 * 1024;
+pub(crate) const MAX_MODULE_NUMERIC_RETURN_BYTES: usize = 256 * 1024 * 1024;
+
+/// Byte limits enforced on FP12 numeric array results by this xlfn build.
+///
+/// The limits are provisional and may change in any release, including a
+/// patch release, as native Excel load qualification progresses. Read them at
+/// run time instead of relying on particular values.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub struct NumericReturnLimits {
+    result_bytes: usize,
+    thread_bytes: usize,
+    module_bytes: usize,
+    process_bytes: usize,
+}
+
+impl NumericReturnLimits {
+    /// Returns the limits enforced by this build.
+    #[must_use]
+    pub const fn current() -> Self {
+        Self {
+            result_bytes: MAX_NUMERIC_RETURN_BYTES,
+            thread_bytes: MAX_THREAD_NUMERIC_RETURN_BYTES,
+            module_bytes: MAX_MODULE_NUMERIC_RETURN_BYTES,
+            process_bytes: MAX_PROCESS_NUMERIC_RETURN_BYTES,
+        }
+    }
+
+    /// Maximum size of one FP12 result, including its eight-byte ABI header.
+    #[must_use]
+    pub const fn result_bytes(self) -> usize {
+        self.result_bytes
+    }
+
+    /// Maximum retained FP12 allocation bytes on one thread, including nesting.
+    #[must_use]
+    pub const fn thread_bytes(self) -> usize {
+        self.thread_bytes
+    }
+
+    /// Maximum retained FP12 allocation bytes for one loaded module image.
+    #[must_use]
+    pub const fn module_bytes(self) -> usize {
+        self.module_bytes
+    }
+
+    /// Maximum bytes for all participating xlfn FP12 allocations in a process.
+    #[must_use]
+    pub const fn process_bytes(self) -> usize {
+        self.process_bytes
+    }
+}
 
 #[repr(C)]
 struct NumericBlock {
@@ -84,6 +135,7 @@ const _: () = assert!(!std::mem::needs_drop::<Cell<ThreadState>>());
 /// unpublished builders and in-progress allocations, with private headers;
 /// published counters cover only buffers already exposed to Excel.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct NumericReturnMemoryMetrics {
     /// Bytes retained by the current thread.
     pub thread_published_bytes: usize,
@@ -286,10 +338,10 @@ impl Drop for NumericAllocation {
 
 /// A validated numeric array stored directly in an FP12-compatible allocation.
 ///
-/// Create it with [`Self::from_iter`], [`Self::from_f64`], or
+/// Create it with [`Self::try_from_iter`], [`Self::from_f64`], or
 /// [`NumericArrayBuilder::finish`]. Synchronous UDFs normally return it through
 /// `K%`. The ordinary XLOPER12 conversion applies to async UDFs and
-/// `return_abi = "xloper12"`.
+/// `return_abi = xloper12`.
 pub struct NumericArrayOutput {
     allocation: NumericAllocation,
     rows: usize,
@@ -317,7 +369,7 @@ impl NumericArrayOutput {
     /// The iterator must yield exactly `rows * columns` numbers. Dimensions
     /// and the buffer limit are checked before consuming any values. For an
     /// existing contiguous slice, [`Self::from_f64`] provides a bulk-copy path.
-    pub fn from_iter(
+    pub fn try_from_iter(
         rows: usize,
         columns: usize,
         values: impl IntoIterator<Item = f64>,
@@ -645,7 +697,7 @@ mod tests {
     #[test]
     fn miri_numeric_array_iterator_writes_finite_bits_in_row_major_order() {
         let values = [-0.0, 0.0, f64::from_bits(1), -2.5, f64::MAX, f64::MIN];
-        let output = NumericArrayOutput::from_iter(2, 3, values.iter().copied()).unwrap();
+        let output = NumericArrayOutput::try_from_iter(2, 3, values.iter().copied()).unwrap();
         assert_eq!((output.rows(), output.columns()), (2, 3));
         for (actual, expected) in output.as_slice().iter().zip(values) {
             assert_eq!(actual.to_bits(), expected.to_bits());
@@ -656,9 +708,9 @@ mod tests {
     fn miri_numeric_array_iterator_releases_partial_output_on_error_or_unwind() {
         let invalid_shape =
             std::iter::from_fn(|| panic!("dimensions must be validated before reading values"));
-        assert!(NumericArrayOutput::from_iter(1, 0, invalid_shape).is_err());
+        assert!(NumericArrayOutput::try_from_iter(1, 0, invalid_shape).is_err());
         assert!(matches!(
-            (NumericArrayOutput::from_iter(1, 2, [1.0]))
+            (NumericArrayOutput::try_from_iter(1, 2, [1.0]))
                 .as_ref()
                 .map_err(crate::error::construct::view),
             Err(crate::error::construct::ErrorView::ElementCountMismatch {
@@ -668,7 +720,7 @@ mod tests {
             })
         ));
         assert!(matches!(
-            (NumericArrayOutput::from_iter(1, 1, [1.0, 2.0]))
+            (NumericArrayOutput::try_from_iter(1, 1, [1.0, 2.0]))
                 .as_ref()
                 .map_err(crate::error::construct::view),
             Err(crate::error::construct::ErrorView::Input {
@@ -681,14 +733,14 @@ mod tests {
             .into_iter()
             .chain(std::iter::from_fn(|| panic!("reads must stop on error")));
         assert!(matches!(
-            NumericArrayOutput::from_iter(1, 3, values),
+            NumericArrayOutput::try_from_iter(1, 3, values),
             Err(__err) if __err.domain_code() == Some(DomainErrorCode::InvalidInput)
         ));
 
         let unwound = crate::panic_boundary::catch_no_unwind(|| {
             let values = std::iter::once(1.0)
                 .chain(std::iter::from_fn(|| panic!("injected iterator unwind")));
-            let _ = NumericArrayOutput::from_iter(1, 2, values);
+            let _ = NumericArrayOutput::try_from_iter(1, 2, values);
         });
         assert!(unwound.is_err());
     }
@@ -1107,5 +1159,14 @@ mod tests {
             retained_bytes_after(usize::MAX, 1, usize::MAX, "test"),
             Err(__err) if __err.domain_code() == Some(DomainErrorCode::Overflow)
         ));
+    }
+
+    #[test]
+    fn numeric_return_limits_expose_current_build_caps() {
+        let limits = NumericReturnLimits::current();
+        assert_eq!(limits.result_bytes(), MAX_NUMERIC_RETURN_BYTES);
+        assert_eq!(limits.thread_bytes(), MAX_THREAD_NUMERIC_RETURN_BYTES);
+        assert_eq!(limits.module_bytes(), MAX_MODULE_NUMERIC_RETURN_BYTES);
+        assert_eq!(limits.process_bytes(), MAX_PROCESS_NUMERIC_RETURN_BYTES);
     }
 }

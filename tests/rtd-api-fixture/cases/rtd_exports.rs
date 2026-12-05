@@ -1,6 +1,6 @@
-use framework::rtd::{DynamicRtdSources, IntoRtdSubscription, RtdSourceCatalog, RtdSubscription};
+use framework::rtd::{DynamicRtdSources, RtdSourceCatalog, RtdSubscription};
 
-fn subscription<T: RtdSubscription + IntoRtdSubscription<T>>() {}
+fn subscription<T: RtdSubscription>() {}
 fn catalog<T: RtdSourceCatalog<()>>() {}
 
 pub fn exports_are_available() {

@@ -1,0 +1,29 @@
+error[E0277]: `RtdChannelSubscription` cannot be owned by the add-in's RTD subscription owner `()`
+  --> tests/ui/fail/rtd_register_owner_mismatch.rs:15:40
+   |
+15 |           let _ = context.rtd().register(RtdChannelSource::new(
+   |  _______________________________--------_^
+   | |                               |
+   | |                               required by a bound introduced by this call
+16 | |             RtdFifo::new(NonZeroUsize::new(4).unwrap()),
+17 | |             |_topic| Ok(|_sender: RtdSender<i32>| Ok(())),
+18 | |         ))?;
+   | |_________^ this source's subscriptions do not fit `Addin::RtdSubscription`
+   |
+   = note: with `BoxedRtdSubscription`, wrap the source in `BoxedRtdSource::new(..)`; otherwise declare an owner that lists `RtdChannelSubscription` with `xlfn::rtd_subscriptions!`
+help: the trait `IntoRtdSubscription<()>` is not implemented for `RtdChannelSubscription`
+      but trait `IntoRtdSubscription<BoxedRtdSubscription>` is implemented for it
+  --> src/subscription/channel.rs
+   |
+   | unsafe impl crate::IntoRtdSubscription<crate::BoxedRtdSubscription> for RtdChannelSubscription {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `BoxedRtdSubscription`, found `()`
+note: required by a bound in `RtdOpenContext::<'_, A>::register`
+  --> src/addin.rs
+   |
+   | impl<A: Addin> RtdOpenContext<'_, A> {
+...
+   |     pub fn register<S>(&self, source: S) -> XllResult<RtdSourceHandle<S>>
+...
+   |         S::Subscription: crate::IntoRtdSubscription<A::RtdSubscription>,
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RtdOpenContext::<'_, A>::register`

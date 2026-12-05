@@ -399,8 +399,14 @@ fn erased_sources_share_identity_without_weakening_generation_or_shutdown_barrie
         events: Arc::clone(&events),
         failure: Failure::None,
     };
-    let handle: super::RtdSourceHandle = registration.register_erased(source()).unwrap();
-    let other = registration.register_erased(source()).unwrap();
+    let handle: super::RtdSourceHandle = registration
+        .register(super::BoxedRtdSource::new(source()))
+        .unwrap()
+        .erase();
+    let other = registration
+        .register(super::BoxedRtdSource::new(source()))
+        .unwrap()
+        .erase();
     assert_ne!(handle.id, other.id);
     let runtime =
         crate::subscription::SubscriptionRuntime::with_sources_for_internal(registration.finish());
@@ -421,8 +427,9 @@ fn erased_sources_share_identity_without_weakening_generation_or_shutdown_barrie
     // A different add-in may have the same lifecycle generation and source
     // sequence. Registration identity must still prevent cross-runtime use.
     let foreign = SourceRegistration::<crate::BoxedRtdSubscription>::new(generation)
-        .register_erased(source())
-        .unwrap();
+        .register(super::BoxedRtdSource::new(source()))
+        .unwrap()
+        .erase();
     assert!(matches!(
         runtime.prepare(&foreign, topic.borrowed()),
         Err(__err) if __err.is_stale_handle()
@@ -472,7 +479,11 @@ fn exhausted_source_registration_identity_fails_before_retaining_sources() {
         events: Arc::new(Mutex::new(Vec::new())),
         failure: Failure::None,
     };
-    assert!(dynamic.register_erased(source()).is_err());
+    assert!(
+        dynamic
+            .register(super::BoxedRtdSource::new(source()))
+            .is_err()
+    );
     assert!(dynamic.finish().is_empty());
     let mut typed = SourceRegistration::<LifecycleSubscription, (LifecycleSource,)>::new(
         RuntimeGeneration::ONE,

@@ -65,6 +65,7 @@ fn test_lock_for_runtime<A: Addin>(runtime: &'static Runtime<A>) -> AsyncTestGua
 
 struct TestU32Addin;
 
+impl crate::__private::v1::ExcelAddinDefinition for TestU32Addin {}
 impl Addin for TestU32Addin {
     #[cfg(feature = "rtd")]
     type RtdSubscription = ();
@@ -558,6 +559,7 @@ fn close_allows_aborted_future_drop_to_reenter_runtime() {
 #[test]
 fn close_allows_aborted_layer_cleanup_to_reenter_runtime() {
     struct ReentrantTestAddin;
+    impl crate::__private::v1::ExcelAddinDefinition for ReentrantTestAddin {}
     impl Addin for ReentrantTestAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -1552,6 +1554,7 @@ fn async_boundary_reports_handler_failures_to_layers() {
     }
 
     struct HandlerFailAddin;
+    impl crate::__private::v1::ExcelAddinDefinition for HandlerFailAddin {}
     impl Addin for HandlerFailAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -1681,6 +1684,7 @@ fn async_boundary_records_delivery_rejection_as_failure() {
     }
 
     struct DeliveryRejectionAddin;
+    impl crate::__private::v1::ExcelAddinDefinition for DeliveryRejectionAddin {}
     impl Addin for DeliveryRejectionAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -2746,6 +2750,7 @@ fn async_udf_boundary_catches_unhandled_panics_at_ffi_boundary() {
     }
 
     struct PanickingAddin;
+    impl crate::__private::v1::ExcelAddinDefinition for PanickingAddin {}
     impl Addin for PanickingAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();

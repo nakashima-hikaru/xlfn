@@ -885,6 +885,7 @@ mod binding_tests {
         }
     }
     struct Probe;
+    impl crate::__private::v1::ExcelAddinDefinition for Probe {}
     impl Addin for Probe {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();

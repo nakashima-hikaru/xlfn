@@ -77,7 +77,7 @@ pub use multiplex::{
     RtdSourceEvent, RtdSubscriptionId, RtdTopicValidator,
 };
 #[cfg(feature = "rtd")]
-pub use source::{IntoRtdSubscription, RtdSink, RtdSource, RtdSourceHandle, RtdSubscription};
+pub use source::{BoxedRtdSource, RtdSink, RtdSource, RtdSourceHandle, RtdSubscription};
 #[cfg(not(feature = "rtd"))]
 pub(crate) use topic::RtdTopic;
 #[cfg(feature = "rtd")]

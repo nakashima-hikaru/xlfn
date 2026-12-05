@@ -88,7 +88,7 @@ Do not let submitted work own the object responsible for joining its own worker.
 - `module_directory()` — its installation directory;
 - `build_info()` — add-in ID, crate version, and target triple;
 - `diagnostics()` — installation of a diagnostic sink;
-- `rtd().register_source(...)` — source registration when `rtd` is enabled.
+- `rtd().register(...)` or `rtd().register_sources(...)` — source registration when `rtd` is enabled.
 
 Use `open` to read bounded configuration, install diagnostics, and construct
 application resources. Avoid unbounded I/O and long-running initialization:

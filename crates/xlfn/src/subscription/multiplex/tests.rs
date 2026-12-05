@@ -4,9 +4,8 @@ use crate::excel_rtd::RtdSubscriptionHost;
 use crate::generation::RuntimeGeneration;
 use crate::subscription::source::ErasedRtdSource;
 use crate::subscription::{
-    IntoRtdSubscription, RefreshOutcome, RtdCapacity, RtdLimits, RtdSendError, RtdSourceHandle,
-    RtdSubscription, SourceRegistration, StoredRtdValue, SubscriptionRuntime,
-    SubscriptionServerHandle, TopicId,
+    RefreshOutcome, RtdCapacity, RtdLimits, RtdSendError, RtdSourceHandle, RtdSubscription,
+    SourceRegistration, StoredRtdValue, SubscriptionRuntime, SubscriptionServerHandle, TopicId,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc as StdArc;
@@ -268,7 +267,7 @@ fn connect<S: RtdSource, E: RtdSubscription>(
     topic: &str,
 ) -> XllResult<StoredRtdValue>
 where
-    S::Subscription: IntoRtdSubscription<E>,
+    S::Subscription: crate::IntoRtdSubscription<E>,
 {
     let prepared = runtime.prepare(source, RtdTopic::single(topic)?.borrowed())?;
     let id = prepared.id();

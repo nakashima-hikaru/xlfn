@@ -1,0 +1,15 @@
+error[E0277]: this function returns an FP12 numeric array, but `#[excel_function]` cannot recognize its spelling
+  --> tests/ui/fail/numeric_return_alias_requires_abi.rs:10:16
+   |
+10 | fn prices() -> XllResult<Prices> {
+   |                ^^^^^^^^^^^^^^^^^ the return type resolves to `NumericArrayOutput`
+   |
+   = help: the trait `xlfn::call_return::traits::ImplicitXloper12Return` is not implemented for `xlfn::call_return::traits::Fp12Return`
+   = note: add `return_abi = fp12` to return it through Excel's FP12 ABI, or `return_abi = xloper12` to copy it into an XLOPER12 array
+note: required by a bound in `xlfn::__private::v1::assert_implicit_xloper12_return`
+  --> src/call_return/traits.rs
+   |
+   | pub fn assert_implicit_xloper12_return<T: ExcelReturn>()
+   | where
+   |     T::ImplicitAbi: ImplicitXloper12Return,
+   |                     ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `assert_implicit_xloper12_return`

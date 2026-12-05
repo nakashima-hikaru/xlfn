@@ -1,24 +1,20 @@
-error[E0277]: the trait bound `for<'call> AsyncContext<'_, TestAddin>: xlfn::__private::v1::ExcelParameter<'call, xlfn::__private::v1::PlainInputMode>` is not satisfied
+error[E0277]: an execution context was declared as a worksheet argument
   --> tests/ui/fail_async/context_import_rename.rs:24:23
    |
 24 | async fn bad(context: WorkerContext<'_, TestAddin>) -> f64 {
-   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `FromExcel<'_>` is not implemented for `AsyncContext<'_, TestAddin>`
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `#[excel_function]` did not recognize this parameter as an injected context
    |
-   = help: the following other types implement trait `FromExcel<'call>`:
-             ExcelCellValue
-             ExcelError
-             ExcelSerialDate
-             XlArrayRef<'call>
-             bool
-             f64
-             i32
-             i64
-           and $N others
-   = note: required for `AsyncContext<'_, TestAddin>` to implement `for<'call> xlfn::__private::v1::ExcelParameter<'call, xlfn::__private::v1::PlainInputMode>`
+   = help: the trait `value::input::ValidWorksheetParameter` is not implemented for `value::input::ContextAsArgument`
+   = note: an injected context must be the first parameter; mark an aliased or renamed context type with `#[excel_context(main_thread)]`, `thread_safe`, `macro_sheet`, or `async`
+help: the trait `value::input::ValidWorksheetParameter` is implemented for `value::input::WorksheetParameter`
+  --> src/value/input.rs
+   |
+   | impl ValidWorksheetParameter for WorksheetParameter {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `xlfn::__private::v1::assert_async_parameter`
   --> src/call_return/traits.rs
    |
    | pub fn assert_async_parameter<R, T>()
 ...
-   |     T: for<'call> ExcelParameter<'call, R::InputMode> + Send + 'static,
-   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `assert_async_parameter`
+   |         crate::value::input::ValidWorksheetParameter,
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `assert_async_parameter`

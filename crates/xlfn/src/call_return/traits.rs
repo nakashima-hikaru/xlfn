@@ -9,14 +9,39 @@ use crate::{XllResult, value::IntoExcel};
 #[doc(hidden)]
 pub trait ExcelReturnSealed {}
 
-/// Framework-side return dispatch used by generated proc-macro code.
-#[doc(hidden)]
+/// Types that `#[excel_function]` can return.
+///
+/// This trait is sealed: its implementations below are the complete list of
+/// return types, and its methods are used only by generated code.
+///
+/// - Any [`IntoExcel`] type returns one cell: numbers, `bool`, strings,
+///   [`ExcelError`](crate::ExcelError), [`ExcelSerialDate`](crate::value::ExcelSerialDate),
+///   [`ExcelCellOutput`](crate::value::ExcelCellOutput), and application types
+///   that implement [`IntoExcel`].
+/// - [`Matrix`](crate::value::Matrix), [`Row`](crate::value::Row) and
+///   [`Column`](crate::value::Column) of an [`IntoExcel`] type return an array.
+/// - [`ExcelArrayOutput`](crate::output::ExcelArrayOutput) and
+///   [`NumericArrayOutput`](crate::output::NumericArrayOutput) return prebuilt
+///   arrays; the numeric form uses Excel's FP12 ABI.
+/// - With the `rtd` feature, `RtdValue` subscribes the calling cell; with
+///   `handles`, `HandleAlias` publishes a handle.
+/// - `Result<T, E>` of any of these, where `E` implements
+///   [`IntoXllError`](crate::error::IntoXllError).
+///
+/// Input-only types such as [`ExcelCellValue`](crate::value::ExcelCellValue)
+/// are not return types, because Excel cannot return a blank cell. Convert
+/// them with [`ExcelCellValue::into_output`](crate::value::ExcelCellValue::into_output).
 pub trait ExcelReturn: ExcelReturnSealed + Sized {
     /// Selects the input conversion contract for this return path.
     #[doc(hidden)]
     type InputMode: InputMode;
+    #[doc(hidden)]
     type Payload: super::EncodedReturn;
+    /// The ABI this type should use when `#[excel_function]` cannot see it.
+    #[doc(hidden)]
+    type ImplicitAbi;
 
+    #[doc(hidden)]
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         self,
         context: &mut ReturnContext<'_, '_, Self::InputMode, S, C>,
@@ -79,6 +104,7 @@ pub trait VolatileReturn: ExcelReturn {}
 impl<T: IntoExcel> ExcelReturn for T {
     type InputMode = PlainInputMode;
     type Payload = crate::return_abi::XlScalarOutput;
+    type ImplicitAbi = Xloper12Return;
 
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         self,
@@ -102,6 +128,7 @@ where
 {
     type InputMode = T::InputMode;
     type Payload = T::Payload;
+    type ImplicitAbi = T::ImplicitAbi;
 
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         self,
@@ -167,6 +194,34 @@ pub fn assert_thread_safe_return<T: ThreadSafeReturn>() {}
 #[doc(hidden)]
 pub fn assert_macro_sheet_return<T: MacroSheetReturn>() {}
 
+/// Marks return types whose XLOPER12 return is the intended default.
+#[doc(hidden)]
+pub struct Xloper12Return;
+
+/// Marks return types that are meant for the FP12 numeric-array ABI.
+#[doc(hidden)]
+pub struct Fp12Return;
+
+/// Satisfied only when an unannotated return type belongs on XLOPER12.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "this function returns an FP12 numeric array, but `#[excel_function]` cannot recognize its spelling",
+    label = "the return type resolves to `NumericArrayOutput`",
+    note = "add `return_abi = fp12` to return it through Excel's FP12 ABI, or `return_abi = xloper12` to copy it into an XLOPER12 array"
+)]
+pub trait ImplicitXloper12Return {}
+
+impl ImplicitXloper12Return for Xloper12Return {}
+
+/// Rejects an alias of an FP12 return type when no `return_abi` was given,
+/// instead of silently selecting the slower XLOPER12 copy.
+#[doc(hidden)]
+pub fn assert_implicit_xloper12_return<T: ExcelReturn>()
+where
+    T::ImplicitAbi: ImplicitXloper12Return,
+{
+}
+
 #[doc(hidden)]
 pub fn assert_async_return<T: AsyncReturn>() {}
 
@@ -178,5 +233,7 @@ pub fn assert_async_parameter<R, T>()
 where
     R: ExcelReturn,
     T: for<'call> ExcelParameter<'call, R::InputMode> + Send + 'static,
+    for<'call> <T as ExcelParameter<'call, R::InputMode>>::ParameterKind:
+        crate::value::input::ValidWorksheetParameter,
 {
 }

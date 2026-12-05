@@ -63,6 +63,7 @@ mod tests {
 
     struct DistinctQuiesceAddin;
 
+    impl crate::__private::v1::ExcelAddinDefinition for DistinctQuiesceAddin {}
     impl Addin for DistinctQuiesceAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();

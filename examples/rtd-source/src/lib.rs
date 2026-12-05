@@ -1,7 +1,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use xlfn::prelude::*;
-use xlfn::rtd::{BoxedRtdSubscription, RtdSourceHandle, RtdValue};
+use xlfn::rtd::{BoxedRtdSource, BoxedRtdSubscription, RtdSourceHandle, RtdValue};
 
 #[allow(
     dead_code,
@@ -49,7 +49,11 @@ impl Addin for RtdSourceExample {
     fn open(
         context: &OpenContext<Self>,
     ) -> Result<Opened<Self::SharedState, Self::LifecycleState, Self::Layers>, Self::Error> {
-        let metrics = context.rtd().register(metric_source())?;
+        // `metric_source` returns `impl RtdSource`, so box its subscriptions explicitly.
+        let metrics = context
+            .rtd()
+            .register(BoxedRtdSource::new(metric_source()))?
+            .erase();
         Ok(Opened::new(State { metrics }))
     }
 }

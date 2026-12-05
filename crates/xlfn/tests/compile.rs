@@ -22,6 +22,8 @@ fn trait_driven_function_signatures_compile() {
     tests.pass("tests/ui/pass/raw_identifiers.rs");
     tests.pass("tests/ui/pass/udf_layers_tuple.rs");
     tests.compile_fail("tests/ui/fail/addin_struct_is_unsupported.rs");
+    tests.compile_fail("tests/ui/fail/addin_requires_macro.rs");
+    tests.compile_fail("tests/ui/fail/numeric_return_alias_requires_abi.rs");
     tests.compile_fail("tests/ui/fail/native_alias_mismatch.rs");
     tests.compile_fail("tests/ui/fail/preparation_dispatch_is_internal.rs");
     tests.compile_fail("tests/ui/fail/argument_trait_missing.rs");
@@ -62,6 +64,7 @@ fn trait_driven_function_signatures_compile() {
     {
         tests.pass("tests/ui/pass/rtd_typed_retry.rs");
         tests.compile_fail("tests/ui/fail/rtd_retry_wrong_input_type.rs");
+        tests.compile_fail("tests/ui/fail/rtd_register_owner_mismatch.rs");
     }
 
     #[cfg(feature = "cache")]

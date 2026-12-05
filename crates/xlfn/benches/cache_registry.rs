@@ -102,7 +102,7 @@ fn cache_registry_benchmarks(c: &mut Criterion) {
             b.iter(|| {
                 black_box(
                     registry
-                        .get_or_try_insert(&endpoint, black_box(&key).clone(), || {
+                        .get_or_try_insert_with(&endpoint, black_box(&key).clone(), || {
                             panic!("warm hit")
                         })
                         .unwrap(),

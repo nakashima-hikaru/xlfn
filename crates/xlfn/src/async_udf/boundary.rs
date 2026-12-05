@@ -365,6 +365,7 @@ mod numeric_launch_tests {
 
     struct LaunchTestAddin;
 
+    impl crate::__private::v1::ExcelAddinDefinition for LaunchTestAddin {}
     impl crate::Addin for LaunchTestAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();

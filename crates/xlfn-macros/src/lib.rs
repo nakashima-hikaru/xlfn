@@ -64,7 +64,8 @@ use validation::validate_addin_metadata;
 /// select synchronous execution for functions without injected contexts.
 /// Standard context names as the first by-value parameter select injection.
 /// Renamed imports and generic aliases can opt in with
-/// `#[excel_context(main_thread)]`, `thread_safe`, `macro_sheet`, or `async`.
+/// `#[excel_context(main_thread)]`, `thread_safe`, `macro_sheet`, or `async`;
+/// an unmarked alias is reported as a context declared as a worksheet argument.
 /// A context spelling must carry its add-in type, optionally after a lifetime.
 /// Execution flags cannot combine with injected contexts or async functions.
 /// Unbounded lifetime parameters are supported, for example to return a
@@ -80,8 +81,10 @@ use validation::validate_addin_metadata;
 /// aliases. FP12 failures yield `#NUM!`; details remain in diagnostics.
 /// `return_abi = xloper12` explicitly selects ordinary returns.
 /// Automatic FP12 detection recognizes unqualified names and paths through
-/// the configured `xlfn` crate. Imported module names and other aliases require
-/// `return_abi = fp12`; unresolved spellings retain XLOPER12 by default.
+/// the configured `xlfn` crate. When another spelling, such as a type alias,
+/// resolves to `NumericArrayOutput`, compilation fails until `return_abi`
+/// selects `fp12` or `xloper12`, so an alias never silently takes the slower
+/// XLOPER12 copy.
 /// Async results always use Excel's asynchronous completion API.
 ///
 /// # Function policies
@@ -441,6 +444,9 @@ fn emit_addin_exports(
     };
     Ok(quote! {
         #implementation
+
+        #(#gating)*
+        impl #krate::__private::v1::ExcelAddinDefinition for #ident {}
 
         #(#gating)*
         #[doc(hidden)]
@@ -2358,6 +2364,8 @@ mod tests {
             expanded,
             &[
                 "GatedAddin",
+                // `impl ExcelAddinDefinition for GatedAddin` seals `Addin`.
+                "GatedAddin",
                 "__XLFN_RUNTIME",
                 "__XLFN_METADATA",
                 "__XLFN_FRAMEWORK_EXPORTS",
@@ -2390,7 +2398,10 @@ mod tests {
             matches!(attribute.style, syn::AttrStyle::Inner(_))
                 && attribute.path().is_ident("allow")
         }));
-        let syn::Item::Static(runtime) = &syntax.items[1] else {
+        let Some(runtime) = syntax.items.iter().find_map(|item| match item {
+            syn::Item::Static(runtime) => Some(runtime),
+            _ => None,
+        }) else {
             panic!("expected the add-in runtime");
         };
         assert!(runtime.attrs.iter().any(|attr| attr.path().is_ident("cfg")));

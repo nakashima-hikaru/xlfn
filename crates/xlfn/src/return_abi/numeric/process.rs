@@ -2,7 +2,7 @@
 use crate::XllResult;
 use std::ptr::NonNull;
 /// Provisional limit for all participating xlfn FP12 allocations in a process.
-pub const MAX_PROCESS_NUMERIC_RETURN_BYTES: usize =
+pub(crate) const MAX_PROCESS_NUMERIC_RETURN_BYTES: usize =
     xlfn_host::process_quota::MAX_PROCESS_NUMERIC_RETURN_BYTES;
 pub(super) use xlfn_host::process_quota::{PublishedCharge, Reservation};
 

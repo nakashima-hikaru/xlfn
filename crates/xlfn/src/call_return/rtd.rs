@@ -10,6 +10,7 @@ impl super::ExcelReturnSealed for RtdValue {}
 impl super::ExcelReturn for RtdValue {
     type InputMode = PlainInputMode;
     type Payload = crate::return_abi::XlScalarOutput;
+    type ImplicitAbi = super::Xloper12Return;
 
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         self,

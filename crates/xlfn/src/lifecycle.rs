@@ -163,6 +163,7 @@ mod tests {
 
     struct LayersPanic;
 
+    impl crate::__private::v1::ExcelAddinDefinition for LayersPanic {}
     impl Addin for LayersPanic {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -283,6 +284,7 @@ mod tests {
 
     struct ReloadFailure;
 
+    impl crate::__private::v1::ExcelAddinDefinition for ReloadFailure {}
     impl Addin for ReloadFailure {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -338,6 +340,7 @@ mod tests {
         );
     }
 
+    impl crate::__private::v1::ExcelAddinDefinition for RetryClose {}
     impl Addin for RetryClose {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -406,6 +409,7 @@ mod tests {
         }
     }
 
+    impl crate::__private::v1::ExcelAddinDefinition for CleanupPanic {}
     impl Addin for CleanupPanic {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -473,6 +477,7 @@ mod tests {
 
     struct WrongThreadRemoval;
 
+    impl crate::__private::v1::ExcelAddinDefinition for WrongThreadRemoval {}
     impl Addin for WrongThreadRemoval {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -550,6 +555,7 @@ mod tests {
 
     struct QuiesceFailure;
 
+    impl crate::__private::v1::ExcelAddinDefinition for QuiesceFailure {}
     impl Addin for QuiesceFailure {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -715,6 +721,7 @@ mod tests {
 
     struct CleanClose;
 
+    impl crate::__private::v1::ExcelAddinDefinition for CleanClose {}
     impl Addin for CleanClose {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -742,6 +749,10 @@ mod tests {
 
     struct InitializationFailure<const PANIC: bool>;
 
+    impl<const PANIC: bool> crate::__private::v1::ExcelAddinDefinition
+        for InitializationFailure<PANIC>
+    {
+    }
     impl<const PANIC: bool> Addin for InitializationFailure<PANIC> {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -945,6 +956,7 @@ mod tests {
 
         struct TraceCleanup;
 
+        impl crate::__private::v1::ExcelAddinDefinition for TraceCleanup {}
         impl Addin for TraceCleanup {
             #[cfg(feature = "rtd")]
             type RtdSubscription = TraceSubscription;
@@ -1454,6 +1466,7 @@ mod tests {
 
     struct AlwaysFailClose;
 
+    impl crate::__private::v1::ExcelAddinDefinition for AlwaysFailClose {}
     impl Addin for AlwaysFailClose {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -1670,6 +1683,7 @@ mod tests {
 
         struct AsyncCloseAddin;
 
+        impl crate::__private::v1::ExcelAddinDefinition for AsyncCloseAddin {}
         impl Addin for AsyncCloseAddin {
             #[cfg(feature = "rtd")]
             type RtdSubscription = ();
@@ -1820,6 +1834,7 @@ mod tests {
 
         impl crate::handle::ExcelHandleObject for OrderedHandle {}
 
+        impl crate::__private::v1::ExcelAddinDefinition for OrderedClose {}
         impl Addin for OrderedClose {
             #[cfg(feature = "rtd")]
             type RtdSubscription = OrderedSubscription;
@@ -1929,6 +1944,7 @@ mod tests {
 
     struct StagedRaceAddin;
 
+    impl crate::__private::v1::ExcelAddinDefinition for StagedRaceAddin {}
     impl Addin for StagedRaceAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -2041,6 +2057,7 @@ mod tests {
 
     struct PanicLayersAddin;
 
+    impl crate::__private::v1::ExcelAddinDefinition for PanicLayersAddin {}
     impl Addin for PanicLayersAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();

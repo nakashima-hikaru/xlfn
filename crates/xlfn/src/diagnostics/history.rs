@@ -10,8 +10,7 @@ use std::collections::VecDeque;
 use std::fmt::{self, Write};
 use std::time::SystemTime;
 
-/// Classification shared with execution instrumentation.
-pub use crate::execution::UdfErrorKind as DiagnosticErrorKind;
+use crate::execution::UdfErrorKind;
 
 /// Position in one runtime's diagnostic history.
 ///
@@ -44,7 +43,7 @@ pub struct DiagnosticRecord {
     /// Wall-clock time when the failure was recorded.
     pub timestamp: SystemTime,
     /// Broad error classification.
-    pub error_kind: DiagnosticErrorKind,
+    pub error_kind: UdfErrorKind,
     /// Original worksheet error before ABI-specific conversion.
     pub excel_error: ExcelError,
     /// Named invalid argument, if present.
@@ -70,26 +69,64 @@ pub struct DiagnosticPage {
 }
 
 /// Resource bounds for one runtime's retained failure history.
+///
+/// Start from [`Self::standard`] (or [`Default`]) and adjust individual bounds
+/// with the `with_*` methods.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct DiagnosticHistoryLimits {
-    /// Maximum number of retained records.
-    pub max_records: usize,
-    /// Maximum charged bytes, including ring storage and string capacities.
-    /// Allocator bookkeeping and memory owned by query snapshots are excluded.
-    pub max_bytes: usize,
+    max_records: usize,
+    max_bytes: usize,
 }
 
-impl Default for DiagnosticHistoryLimits {
-    fn default() -> Self {
+impl DiagnosticHistoryLimits {
+    /// Default bounds: at most 1024 records and 4 MiB.
+    #[must_use]
+    pub const fn standard() -> Self {
         Self {
             max_records: 1024,
             max_bytes: 4 * 1024 * 1024,
         }
     }
+
+    /// Maximum number of retained records.
+    #[must_use]
+    pub const fn max_records(self) -> usize {
+        self.max_records
+    }
+
+    /// Maximum charged bytes, including ring storage and string capacities.
+    /// Allocator bookkeeping and memory owned by query snapshots are excluded.
+    #[must_use]
+    pub const fn max_bytes(self) -> usize {
+        self.max_bytes
+    }
+
+    /// Replaces the maximum number of retained records.
+    #[must_use]
+    pub const fn with_max_records(self, max_records: usize) -> Self {
+        Self {
+            max_records,
+            ..self
+        }
+    }
+
+    /// Replaces the maximum charged bytes.
+    #[must_use]
+    pub const fn with_max_bytes(self, max_bytes: usize) -> Self {
+        Self { max_bytes, ..self }
+    }
+}
+
+impl Default for DiagnosticHistoryLimits {
+    fn default() -> Self {
+        Self::standard()
+    }
 }
 
 /// Retention and loss counters for a runtime's history.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct DiagnosticHistoryStats {
     /// Current record count.
     pub retained_records: usize,
@@ -102,7 +139,7 @@ pub struct DiagnosticHistoryStats {
 struct StoredRecord {
     sequence: u64,
     metadata: FailureMetadata,
-    error_kind: DiagnosticErrorKind,
+    error_kind: UdfErrorKind,
     excel_error: ExcelError,
     argument: Option<&'static str>,
     message: StoredMessage,
@@ -275,10 +312,7 @@ impl DiagnosticHistory {
     /// Constructs the default history: at most 1024 records and 4 MiB.
     #[must_use]
     pub const fn new() -> Self {
-        Self::with_limits(DiagnosticHistoryLimits {
-            max_records: 1024,
-            max_bytes: 4 * 1024 * 1024,
-        })
+        Self::with_limits(DiagnosticHistoryLimits::standard())
     }
 
     /// Constructs a history with explicit resource bounds.
@@ -552,10 +586,10 @@ mod tests {
         assert_eq!(input.call_id.unwrap().get(), 41);
         assert_eq!(input.calculation_id.unwrap().get(), 7);
         assert_eq!(input.timestamp, SystemTime::UNIX_EPOCH);
-        assert_eq!(input.error_kind, DiagnosticErrorKind::Input);
+        assert_eq!(input.error_kind, UdfErrorKind::Input);
         assert_eq!(input.argument.as_deref(), Some("strike"));
         assert!(input.message.contains("strike"));
-        assert_eq!(page.errors[1].error_kind, DiagnosticErrorKind::ExcelValue);
+        assert_eq!(page.errors[1].error_kind, UdfErrorKind::ExcelValue);
         assert_eq!(page.errors[1].excel_error, ExcelError::NotAvailable);
         assert_eq!(page.missed_events, 0);
     }
@@ -619,7 +653,7 @@ mod tests {
             page.errors[0].message,
             "panic payload with application context"
         );
-        assert_eq!(page.errors[0].error_kind, DiagnosticErrorKind::Panic);
+        assert_eq!(page.errors[0].error_kind, UdfErrorKind::Panic);
         assert!(history.state.lock().dynamic_bytes > 0);
     }
 
@@ -858,5 +892,17 @@ mod tests {
         ids.sort_unstable();
         assert_eq!(ids, (0..400).collect::<Vec<_>>());
         assert_eq!(history.stats().dropped_events, 0);
+    }
+
+    #[test]
+    fn limits_builders_start_from_standard_and_update_individual_bounds() {
+        let standard = DiagnosticHistoryLimits::standard();
+        assert_eq!(standard, DiagnosticHistoryLimits::default());
+        assert_eq!(standard.max_records(), 1024);
+        assert_eq!(standard.max_bytes(), 4 * 1024 * 1024);
+
+        let custom = standard.with_max_records(32).with_max_bytes(8192);
+        assert_eq!(custom.max_records(), 32);
+        assert_eq!(custom.max_bytes(), 8192);
     }
 }

@@ -45,11 +45,11 @@ impl RtdValue {
         const ARGUMENT: &str = "RTD value";
         match value.value_type() {
             XlValueType::Number | XlValueType::Integer => {
-                f64::from_excel(value, ARGUMENT).map(Self::Number)
+                f64::from_excel(value, ARGUMENT.into()).map(Self::Number)
             }
-            XlValueType::Boolean => bool::from_excel(value, ARGUMENT).map(Self::Boolean),
-            XlValueType::String => String::from_excel(value, ARGUMENT).map(Self::String),
-            XlValueType::Error => ExcelError::from_excel(value, ARGUMENT).map(Self::Error),
+            XlValueType::Boolean => bool::from_excel(value, ARGUMENT.into()).map(Self::Boolean),
+            XlValueType::String => String::from_excel(value, ARGUMENT.into()).map(Self::String),
+            XlValueType::Error => ExcelError::from_excel(value, ARGUMENT.into()).map(Self::Error),
             XlValueType::Missing | XlValueType::Nil => Ok(Self::Empty),
             XlValueType::Multi => return Ok(None),
             _ => Err(value.wrong_type(ARGUMENT, "worksheet value")),
@@ -84,6 +84,19 @@ impl RtdValue {
             Self::Error(value) => StoredRtdValue::Error(value),
             Self::Empty => StoredRtdValue::Empty,
         })
+    }
+}
+
+impl From<StoredRtdValue> for RtdValue {
+    fn from(value: StoredRtdValue) -> Self {
+        match value {
+            StoredRtdValue::Number(value) => Self::Number(value),
+            StoredRtdValue::Boolean(value) => Self::Boolean(value),
+            StoredRtdValue::Integer(value) => Self::Integer(value),
+            StoredRtdValue::String(value) => Self::String(value.into_string()),
+            StoredRtdValue::Error(value) => Self::Error(value),
+            StoredRtdValue::Empty => Self::Empty,
+        }
     }
 }
 
@@ -193,6 +206,44 @@ impl IntoRtdValue for &str {
 impl IntoRtdValue for ExcelError {
     fn into_rtd_value(self) -> XllResult<RtdValue> {
         Ok(RtdValue::Error(self))
+    }
+}
+
+impl From<crate::value::ExcelCellOutput> for RtdValue {
+    fn from(value: crate::value::ExcelCellOutput) -> Self {
+        use crate::value::ExcelCellOutput;
+        match value {
+            ExcelCellOutput::Number(value) => Self::Number(value),
+            ExcelCellOutput::Boolean(value) => Self::Boolean(value),
+            ExcelCellOutput::String(value) => Self::String(value),
+            ExcelCellOutput::Error(value) => Self::Error(value),
+        }
+    }
+}
+
+/// A blank cell becomes [`RtdValue::Empty`].
+impl From<crate::value::ExcelCellValue> for RtdValue {
+    fn from(value: crate::value::ExcelCellValue) -> Self {
+        use crate::value::ExcelCellValue;
+        match value {
+            ExcelCellValue::Number(value) => Self::Number(value),
+            ExcelCellValue::Boolean(value) => Self::Boolean(value),
+            ExcelCellValue::String(value) => Self::String(value),
+            ExcelCellValue::Error(value) => Self::Error(value),
+            ExcelCellValue::Blank => Self::Empty,
+        }
+    }
+}
+
+impl IntoRtdValue for crate::value::ExcelCellOutput {
+    fn into_rtd_value(self) -> XllResult<RtdValue> {
+        Ok(self.into())
+    }
+}
+
+impl IntoRtdValue for crate::value::ExcelCellValue {
+    fn into_rtd_value(self) -> XllResult<RtdValue> {
+        Ok(self.into())
     }
 }
 
@@ -307,7 +358,7 @@ mod tests {
         };
         let raw = XlValueRef::from_array_cell(&raw).unwrap();
         assert!(matches!(
-            (ExcelValue::from_excel(raw, "RTD value"))
+            (ExcelValue::from_excel(raw, "RTD value".into()))
                 .as_ref()
                 .map_err(crate::error::construct::view),
             Err(crate::error::construct::ErrorView::Input {
@@ -401,6 +452,55 @@ mod tests {
         assert_eq!(
             RtdValue::Error(error).into_stored().unwrap(),
             StoredRtdValue::Error(error)
+        );
+    }
+
+    #[test]
+    fn excel_cell_values_convert_to_rtd_values_and_validate_on_storage() {
+        use crate::value::ExcelCellOutput;
+
+        assert_eq!(
+            ExcelCellOutput::Number(2.5).into_rtd_value().unwrap(),
+            RtdValue::Number(2.5)
+        );
+        assert_eq!(
+            ExcelCellOutput::Boolean(true).into_rtd_value().unwrap(),
+            RtdValue::Boolean(true)
+        );
+        assert_eq!(
+            ExcelCellOutput::String("px".to_owned())
+                .into_rtd_value()
+                .unwrap(),
+            RtdValue::String("px".to_owned())
+        );
+        assert_eq!(
+            ExcelCellOutput::Error(ExcelError::Value)
+                .into_rtd_value()
+                .unwrap(),
+            RtdValue::Error(ExcelError::Value)
+        );
+        assert_eq!(
+            ExcelCellValue::Blank.into_rtd_value().unwrap(),
+            RtdValue::Empty
+        );
+        assert_eq!(
+            RtdValue::from(ExcelCellValue::String("ok".to_owned())),
+            RtdValue::String("ok".to_owned())
+        );
+        assert!(
+            ExcelCellOutput::Number(f64::NAN)
+                .into_rtd_value()
+                .unwrap()
+                .into_stored()
+                .is_err()
+        );
+        let too_long = "a".repeat(crate::utf16::EXCEL_STRING_LIMIT + 1);
+        assert!(
+            ExcelCellValue::String(too_long)
+                .into_rtd_value()
+                .unwrap()
+                .into_stored()
+                .is_err()
         );
     }
 }

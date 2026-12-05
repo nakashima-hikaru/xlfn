@@ -109,12 +109,8 @@ fn completed_arrays_and_dates_have_named_shapes() {
     assert!(xlfn::output::ExcelArrayOutput::from_f64(1, 2, &[f64::NAN, 1.0]).is_err());
     assert!(xlfn::output::NumericArrayOutput::from_f64(1, 2, &[f64::NAN, 1.0]).is_err());
     let serial = ExcelSerialDate::from_ymd(2026, 10, 5, ExcelDateSystem::Windows1900).unwrap();
-    assert_eq!(
-        serial.to_ymd().unwrap(),
-        CalendarDate {
-            year: 2026,
-            month: 10,
-            day: 5
-        }
-    );
+    let CalendarDate {
+        year, month, day, ..
+    } = serial.to_ymd().unwrap();
+    assert_eq!((year, month, day), (2026, 10, 5));
 }

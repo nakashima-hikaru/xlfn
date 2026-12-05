@@ -28,6 +28,7 @@ thread_local! {
     static QUIESCES: Cell<usize> = const { Cell::new(0) };
 }
 
+impl crate::__private::v1::ExcelAddinDefinition for ReloadAddin {}
 impl Addin for ReloadAddin {
     #[cfg(feature = "rtd")]
     type RtdSubscription = ();

@@ -132,7 +132,7 @@ fn visit_registry_marker<const INDEX: usize, const SETUP: bool>(registry: &Cache
     if SETUP {
         drop(
             registry
-                .get_or_try_insert(&endpoint, HOT_KEY, || Ok(INDEX as u64))
+                .get_or_try_insert_with(&endpoint, HOT_KEY, || Ok(INDEX as u64))
                 .expect("registry marker benchmark warm seed failed"),
         );
     }
@@ -280,7 +280,7 @@ impl RegistryCacheBenchmark {
         for (value, endpoint) in endpoints.iter().enumerate() {
             drop(
                 registry
-                    .get_or_try_insert(endpoint, HOT_KEY, || Ok(value as u64))
+                    .get_or_try_insert_with(endpoint, HOT_KEY, || Ok(value as u64))
                     .expect("registry cache benchmark warm seed failed"),
             );
         }

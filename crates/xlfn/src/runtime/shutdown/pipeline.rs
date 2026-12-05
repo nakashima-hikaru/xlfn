@@ -1960,6 +1960,7 @@ mod tests {
 
     struct RollbackProbe;
 
+    impl crate::__private::v1::ExcelAddinDefinition for RollbackProbe {}
     impl Addin for RollbackProbe {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();

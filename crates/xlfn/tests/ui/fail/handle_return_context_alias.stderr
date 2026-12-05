@@ -1,0 +1,20 @@
+error[E0277]: an execution context was declared as a worksheet argument
+  --> tests/ui/fail/handle_return_context_alias.rs:12:17
+   |
+12 | fn bad(context: MainContext<'_>) -> Dataset {
+   |                 ^^^^^^^^^^^^^^^ `#[excel_function]` did not recognize this parameter as an injected context
+   |
+   = help: the trait `value::input::ValidWorksheetParameter` is not implemented for `value::input::ContextAsArgument`
+   = note: an injected context must be the first parameter; mark an aliased or renamed context type with `#[excel_context(main_thread)]`, `thread_safe`, `macro_sheet`, or `async`
+help: the trait `value::input::ValidWorksheetParameter` is implemented for `value::input::WorksheetParameter`
+  --> src/value/input.rs
+   |
+   | impl ValidWorksheetParameter for WorksheetParameter {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `xlfn::__private::v1::assert_excel_parameter`
+  --> src/__private.rs
+   |
+   |     pub fn assert_excel_parameter<
+...
+   |         T::ParameterKind: crate::value::input::ValidWorksheetParameter,
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `assert_excel_parameter`

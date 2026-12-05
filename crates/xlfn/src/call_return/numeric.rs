@@ -70,6 +70,7 @@ impl super::ExcelReturnSealed for NumericArrayOutput {}
 impl ExcelReturn for NumericArrayOutput {
     type InputMode = PlainInputMode;
     type Payload = crate::return_abi::ExcelArrayOutput;
+    type ImplicitAbi = super::Fp12Return;
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         self,
         _: &mut ReturnContext<'_, '_, Self::InputMode, S, C>,

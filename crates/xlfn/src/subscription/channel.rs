@@ -235,6 +235,18 @@ pub struct RtdPendingValue<T> {
     // Invariant in T; conversion has consumed T, so it imposes no auto-trait bounds.
     _input: PhantomData<fn(T) -> T>,
 }
+impl<T> RtdPendingValue<T> {
+    /// Returns the converted RTD value.
+    ///
+    /// The original `T` was consumed by conversion; this recovers the
+    /// validated [`crate::rtd::RtdValue`] so a producer can log, persist, or
+    /// forward a value it decides not to retry.
+    #[must_use]
+    pub fn into_value(self) -> crate::rtd::RtdValue {
+        self.value.into()
+    }
+}
+
 impl<T> std::fmt::Debug for RtdPendingValue<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("RtdPendingValue").field(&self.value).finish()
@@ -263,6 +275,15 @@ impl<T> RtdPendingBatch<T> {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
+    }
+
+    /// Returns the converted RTD values in their original order.
+    ///
+    /// Use this when a producer decides not to retry the batch but still
+    /// needs the validated values, for example to log or persist them.
+    #[must_use]
+    pub fn into_values(self) -> Vec<crate::rtd::RtdValue> {
+        self.values.into_iter().map(Into::into).collect()
     }
 }
 
@@ -1511,6 +1532,14 @@ unsafe impl RtdSubscription for RtdChannelSubscription {
 
     fn disconnect_and_wait(mut self) -> XllResult<()> {
         self.finish()
+    }
+}
+
+// SAFETY: boxing moves the exact owner and its complete barrier into
+// `BoxedRtdSubscription`, which delegates both operations to it.
+unsafe impl crate::IntoRtdSubscription<crate::BoxedRtdSubscription> for RtdChannelSubscription {
+    fn into_rtd_subscription(self) -> crate::BoxedRtdSubscription {
+        crate::BoxedRtdSubscription::new(self)
     }
 }
 
@@ -2997,5 +3026,34 @@ mod tests {
             drop(runtime);
             assert!(matches!(sender.try_send(1), Err(RtdSendError::Closed(_))));
         }
+    }
+
+    #[test]
+    fn pending_value_and_batch_recover_converted_rtd_values() {
+        let channel = Arc::new(Channel::new(NonZeroUsize::new(1).unwrap()));
+        let sender = Channel::sender::<String>(&channel);
+        channel.close();
+
+        let Err(RtdSendError::Closed(pending_value)) = sender.try_send("tick".to_owned()) else {
+            panic!("expected closed error carrying pending value");
+        };
+        assert_eq!(
+            pending_value.into_value(),
+            crate::rtd::RtdValue::String("tick".to_owned())
+        );
+
+        let Err(RtdBatchSendError::Closed(pending_batch)) =
+            sender.try_send_batch(["first".to_owned(), "second".to_owned()])
+        else {
+            panic!("expected closed error carrying pending batch");
+        };
+        assert_eq!(pending_batch.len(), 2);
+        assert_eq!(
+            pending_batch.into_values(),
+            vec![
+                crate::rtd::RtdValue::String("first".to_owned()),
+                crate::rtd::RtdValue::String("second".to_owned()),
+            ]
+        );
     }
 }

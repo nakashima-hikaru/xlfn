@@ -598,7 +598,7 @@ impl CacheRegistry {
     /// The endpoint fixes the weight measure for every caller. The
     /// compute, reentry, generation, and retention rules are those of
     /// [`CalculationCache::get_or_try_insert_with`].
-    pub fn get_or_try_insert<'a, K, V, Marker, F>(
+    pub fn get_or_try_insert_with<'a, K, V, Marker, F>(
         &'a self,
         endpoint: &CacheEndpoint<K, V, Marker>,
         key: K,

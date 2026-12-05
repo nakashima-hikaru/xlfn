@@ -234,7 +234,6 @@ impl core::marker::UnsafeUnpin for xlfn_engine::error::InputError
 impl core::panic::unwind_safe::RefUnwindSafe for xlfn_engine::error::InputError
 impl core::panic::unwind_safe::UnwindSafe for xlfn_engine::error::InputError
 #[non_exhaustive] pub enum xlfn_engine::error::XllErrorKind
-pub xlfn_engine::error::XllErrorKind::AbiMismatch
 pub xlfn_engine::error::XllErrorKind::Application
 pub xlfn_engine::error::XllErrorKind::Closing
 pub xlfn_engine::error::XllErrorKind::Custom
@@ -242,22 +241,17 @@ pub xlfn_engine::error::XllErrorKind::Domain
 pub xlfn_engine::error::XllErrorKind::ElementCountMismatch
 pub xlfn_engine::error::XllErrorKind::ExcelApi
 pub xlfn_engine::error::XllErrorKind::ExcelValue
+pub xlfn_engine::error::XllErrorKind::Framework
 pub xlfn_engine::error::XllErrorKind::Input
 pub xlfn_engine::error::XllErrorKind::Internal
 pub xlfn_engine::error::XllErrorKind::InvalidHandle
-pub xlfn_engine::error::XllErrorKind::LibraryLoad
-pub xlfn_engine::error::XllErrorKind::MetadataDebtBindingChanged
-pub xlfn_engine::error::XllErrorKind::MissingSymbol
 pub xlfn_engine::error::XllErrorKind::Native
 pub xlfn_engine::error::XllErrorKind::Overloaded
 pub xlfn_engine::error::XllErrorKind::Panic
 pub xlfn_engine::error::XllErrorKind::ReentrantCall
-pub xlfn_engine::error::XllErrorKind::RegistrationConflict
 pub xlfn_engine::error::XllErrorKind::RtdProducerFailure
-pub xlfn_engine::error::XllErrorKind::RtdSubscriptionShutdown
 pub xlfn_engine::error::XllErrorKind::Shape
 pub xlfn_engine::error::XllErrorKind::StaleHandle
-pub xlfn_engine::error::XllErrorKind::WindowsApi
 impl core::clone::Clone for xlfn_engine::error::XllErrorKind
 pub fn xlfn_engine::error::XllErrorKind::clone(&self) -> Self
 impl core::cmp::Eq for xlfn_engine::error::XllErrorKind
@@ -276,6 +270,34 @@ impl core::marker::Unpin for xlfn_engine::error::XllErrorKind
 impl core::marker::UnsafeUnpin for xlfn_engine::error::XllErrorKind
 impl core::panic::unwind_safe::RefUnwindSafe for xlfn_engine::error::XllErrorKind
 impl core::panic::unwind_safe::UnwindSafe for xlfn_engine::error::XllErrorKind
+pub struct xlfn_engine::error::ArgumentName(_)
+impl xlfn_engine::error::ArgumentName
+pub const fn xlfn_engine::error::ArgumentName::as_str(self) -> &'static str
+pub const fn xlfn_engine::error::ArgumentName::new(&'static str) -> Self
+impl core::clone::Clone for xlfn_engine::error::ArgumentName
+pub fn xlfn_engine::error::ArgumentName::clone(&self) -> Self
+impl core::cmp::Eq for xlfn_engine::error::ArgumentName
+impl core::cmp::PartialEq for xlfn_engine::error::ArgumentName
+pub fn xlfn_engine::error::ArgumentName::eq(&self, &Self) -> bool
+impl core::convert::From<&'static str> for xlfn_engine::error::ArgumentName
+pub fn xlfn_engine::error::ArgumentName::from(&'static str) -> Self
+impl core::convert::From<xlfn_engine::error::ArgumentName> for &'static str
+pub fn &'static str::from(xlfn_engine::error::ArgumentName) -> Self
+impl core::fmt::Debug for xlfn_engine::error::ArgumentName
+pub fn xlfn_engine::error::ArgumentName::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for xlfn_engine::error::ArgumentName
+pub fn xlfn_engine::error::ArgumentName::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for xlfn_engine::error::ArgumentName
+pub fn xlfn_engine::error::ArgumentName::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for xlfn_engine::error::ArgumentName
+impl core::marker::StructuralPartialEq for xlfn_engine::error::ArgumentName
+impl core::marker::Freeze for xlfn_engine::error::ArgumentName
+impl core::marker::Send for xlfn_engine::error::ArgumentName
+impl core::marker::Sync for xlfn_engine::error::ArgumentName
+impl core::marker::Unpin for xlfn_engine::error::ArgumentName
+impl core::marker::UnsafeUnpin for xlfn_engine::error::ArgumentName
+impl core::panic::unwind_safe::RefUnwindSafe for xlfn_engine::error::ArgumentName
+impl core::panic::unwind_safe::UnwindSafe for xlfn_engine::error::ArgumentName
 pub struct xlfn_engine::error::ErrorCause
 impl core::clone::Clone for xlfn_engine::error::ErrorCause
 pub fn xlfn_engine::error::ErrorCause::clone(&self) -> Self
@@ -364,7 +386,7 @@ pub fn xlfn_engine::error::XllError::element_count_mismatch(usize, usize, usize,
 pub const fn xlfn_engine::error::XllError::excel_api_details(&self) -> core::option::Option<(xlfn_engine::error::ExcelApiFunction, xlfn_engine::error::ExcelApiFailure)>
 pub const fn xlfn_engine::error::XllError::excel_value(xlfn_engine::error::ExcelError) -> Self
 pub const fn xlfn_engine::error::XllError::excel_value_error(&self) -> core::option::Option<xlfn_engine::error::ExcelError>
-pub fn xlfn_engine::error::XllError::input(&'static str, xlfn_engine::error::InputError) -> Self
+pub fn xlfn_engine::error::XllError::input(impl core::convert::Into<xlfn_engine::error::ArgumentName>, xlfn_engine::error::InputError) -> Self
 pub fn xlfn_engine::error::XllError::input_details(&self) -> core::option::Option<(&'static str, &xlfn_engine::error::InputError)>
 pub const fn xlfn_engine::error::XllError::is_closing(&self) -> bool
 pub const fn xlfn_engine::error::XllError::is_invalid_handle(&self) -> bool
@@ -380,7 +402,7 @@ pub fn xlfn_engine::error::XllError::shape_details(&self) -> core::option::Optio
 pub fn xlfn_engine::error::XllError::to_excel_error(&self) -> xlfn_engine::error::ExcelError
 pub fn xlfn_engine::error::XllError::validation(&'static str, xlfn_engine::error::InputError) -> Self
 pub fn xlfn_engine::error::XllError::windows_api_details(&self) -> core::option::Option<(&'static str, i32)>
-pub fn xlfn_engine::error::XllError::with_argument(self, &'static str) -> Self
+pub fn xlfn_engine::error::XllError::with_argument(self, impl core::convert::Into<xlfn_engine::error::ArgumentName>) -> Self
 impl core::clone::Clone for xlfn_engine::error::XllError
 pub fn xlfn_engine::error::XllError::clone(&self) -> Self
 impl core::convert::From<core::io::error::Error> for xlfn_engine::error::XllError

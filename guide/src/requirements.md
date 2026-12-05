@@ -83,7 +83,7 @@ For example:
 
 ```toml
 [dependencies]
-xlfn = { version = "0.4", features = ["async-builtin"] }
+xlfn = { version = "0.5", features = ["async-builtin"] }
 ```
 
 Continue with [Create your first add-in](quick-start.md).

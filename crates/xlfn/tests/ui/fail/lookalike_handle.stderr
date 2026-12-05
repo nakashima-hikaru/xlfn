@@ -20,7 +20,7 @@ help: the trait `IntoExcel` is not implemented for `Handle`
             f32
             f64
           and $N others
-  = note: required for `Handle` to implement `xlfn::__private::v1::ExcelReturn`
+  = note: required for `Handle` to implement `ExcelReturn`
   = note: this error originates in the attribute macro `excel_function` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Handle` cannot be returned from a main-thread Excel worksheet function

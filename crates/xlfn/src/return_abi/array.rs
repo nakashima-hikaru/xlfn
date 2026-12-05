@@ -6,7 +6,7 @@ use xlfn_sys::{XLOPER12, XLOPER12Value, XLTYPE_STR};
 
 /// A completed Excel array return value.
 ///
-/// Create it with [`Self::from_iter`], [`Self::from_f64`], or
+/// Create it with [`Self::try_from_iter`], [`Self::from_f64`], or
 /// [`ExcelArrayBuilder::finish`].
 pub struct ExcelArrayOutput {
     pub(crate) rows: usize,
@@ -27,7 +27,7 @@ impl ExcelArrayOutput {
     /// The iterator must yield exactly `rows * columns` cells. Dimensions and
     /// the cell buffer limit are checked before consuming any values. Each
     /// value is converted as it is read, and the first error stops iteration.
-    pub fn from_iter<T: IntoExcel>(
+    pub fn try_from_iter<T: IntoExcel>(
         rows: usize,
         columns: usize,
         values: impl IntoIterator<Item = T>,
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn miri_excel_array_iterator_preserves_mixed_row_major_cells() {
-        let output = ExcelArrayOutput::from_iter(
+        let output = ExcelArrayOutput::try_from_iter(
             2,
             2,
             (0..4).map(|index| match index {
@@ -316,9 +316,9 @@ mod tests {
         let invalid_shape = std::iter::from_fn(|| -> Option<&str> {
             panic!("dimensions must be validated before reading values")
         });
-        assert!(ExcelArrayOutput::from_iter(0, 1, invalid_shape).is_err());
+        assert!(ExcelArrayOutput::try_from_iter(0, 1, invalid_shape).is_err());
         assert!(matches!(
-            (ExcelArrayOutput::from_iter(1, 2, ["written"]))
+            (ExcelArrayOutput::try_from_iter(1, 2, ["written"]))
                 .as_ref()
                 .map_err(crate::error::construct::view),
             Err(crate::error::construct::ErrorView::ElementCountMismatch {
@@ -328,7 +328,7 @@ mod tests {
             })
         ));
         assert!(matches!(
-            (ExcelArrayOutput::from_iter(1, 1, ["written", "extra"]))
+            (ExcelArrayOutput::try_from_iter(1, 1, ["written", "extra"]))
                 .as_ref()
                 .map_err(crate::error::construct::view),
             Err(crate::error::construct::ErrorView::Input {
@@ -342,7 +342,7 @@ mod tests {
             .into_iter()
             .chain(std::iter::from_fn(|| panic!("reads must stop on error")));
         assert!(matches!(
-            (ExcelArrayOutput::from_iter(1, 3, values))
+            (ExcelArrayOutput::try_from_iter(1, 3, values))
                 .as_ref()
                 .map_err(crate::error::construct::view),
             Err(crate::error::construct::ErrorView::Input {
@@ -354,7 +354,7 @@ mod tests {
         let unwound = crate::panic_boundary::catch_no_unwind(|| {
             let values = std::iter::once("written")
                 .chain(std::iter::from_fn(|| panic!("injected iterator unwind")));
-            let _ = ExcelArrayOutput::from_iter(1, 2, values);
+            let _ = ExcelArrayOutput::try_from_iter(1, 2, values);
         });
         assert!(unwound.is_err());
     }

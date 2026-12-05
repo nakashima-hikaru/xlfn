@@ -239,6 +239,7 @@ fn external_executor_polls_native_async_task_and_delivers_exactly_once() {
         }
     }
     struct NativeAddin;
+    impl crate::__private::v1::ExcelAddinDefinition for NativeAddin {}
     impl crate::Addin for NativeAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();

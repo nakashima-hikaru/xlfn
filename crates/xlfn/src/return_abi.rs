@@ -39,9 +39,8 @@ pub(crate) use ownership::{ReturnFreeGuard, ReturnObligation, ReturnProducerGuar
 
 pub use array::{ExcelArrayBuilder, ExcelArrayOutput};
 pub use numeric::{
-    MAX_MODULE_NUMERIC_RETURN_BYTES, MAX_NUMERIC_RETURN_BYTES, MAX_PROCESS_NUMERIC_RETURN_BYTES,
-    MAX_THREAD_NUMERIC_RETURN_BYTES, NumericArrayBuilder, NumericArrayOutput,
-    NumericReturnMemoryMetrics, numeric_return_memory_metrics,
+    NumericArrayBuilder, NumericArrayOutput, NumericReturnLimits, NumericReturnMemoryMetrics,
+    numeric_return_memory_metrics,
 };
 pub use scalar::XlScalarOutput;
 pub(crate) use storage::ReturnStorage;
@@ -980,6 +979,7 @@ mod tests {
                 }
             }
         }
+        impl crate::__private::v1::ExcelAddinDefinition for ReentrantAddin {}
         impl Addin for ReentrantAddin {
             #[cfg(feature = "rtd")]
             type RtdSubscription = ();
@@ -1163,6 +1163,7 @@ mod tests {
     #[test]
     fn miri_primitive_root_survives_the_physical_unload_release_path() {
         struct EmptyPhysicalAddin;
+        impl crate::__private::v1::ExcelAddinDefinition for EmptyPhysicalAddin {}
         impl Addin for EmptyPhysicalAddin {
             #[cfg(feature = "rtd")]
             type RtdSubscription = ();
@@ -1566,6 +1567,7 @@ mod tests {
         impl ExcelReturn for PanickingReturn {
             type InputMode = crate::value::PlainInputMode;
             type Payload = ReturnPayload;
+            type ImplicitAbi = crate::call_return::Xloper12Return;
 
             fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
                 self,
@@ -1595,6 +1597,7 @@ mod tests {
         impl ExcelReturn for PanickingReturn {
             type InputMode = crate::value::PlainInputMode;
             type Payload = ReturnPayload;
+            type ImplicitAbi = crate::call_return::Xloper12Return;
             fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
                 self,
                 _: &mut ReturnContext<'_, '_, Self::InputMode, S, C>,
@@ -1667,6 +1670,7 @@ mod tests {
         impl ExcelReturn for BlockingReturn {
             type InputMode = crate::value::PlainInputMode;
             type Payload = ReturnPayload;
+            type ImplicitAbi = crate::call_return::Xloper12Return;
 
             fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
                 self,
@@ -1798,6 +1802,7 @@ mod tests {
         }
 
         struct LayerTestAddin;
+        impl crate::__private::v1::ExcelAddinDefinition for LayerTestAddin {}
         impl Addin for LayerTestAddin {
             #[cfg(feature = "rtd")]
             type RtdSubscription = ();
@@ -1958,9 +1963,11 @@ mod tests {
         let mut array = values.pop().unwrap();
         // SAFETY: the inline root and its owned cell/string buffers remain live.
         let borrowed = unsafe { crate::value::XlValueRef::from_raw(array.as_raw()) }.unwrap();
-        let array_ref =
-            <crate::value::XlArrayRef as crate::value::FromExcel>::from_excel(borrowed, "array")
-                .unwrap();
+        let array_ref = <crate::value::XlArrayRef as crate::value::FromExcel>::from_excel(
+            borrowed,
+            "array".into(),
+        )
+        .unwrap();
         assert_eq!(
             array_ref.shape(),
             crate::value::Shape {
@@ -2255,7 +2262,7 @@ mod tests {
     }
     #[test]
     fn fp12_failures_record_original_error_and_correlation_without_sink() {
-        use crate::diagnostics::{DiagnosticCursor, DiagnosticErrorKind};
+        use crate::diagnostics::DiagnosticCursor;
         static RUNTIME: Runtime<()> = Runtime::new();
         let _test = test_lock();
         let fixture = open_test_runtime(crate::runtime::StaticTestRuntime::from_static(&RUNTIME));
@@ -2296,8 +2303,8 @@ mod tests {
         assert_eq!(page.errors[0].argument.as_deref(), Some("spot"));
         assert_eq!(page.errors[0].excel_error, ExcelError::Value);
         assert_eq!(page.errors[1].excel_error, ExcelError::NotAvailable);
-        assert_eq!(page.errors[1].error_kind, DiagnosticErrorKind::ExcelValue);
-        assert_eq!(page.errors[5].error_kind, DiagnosticErrorKind::Panic);
+        assert_eq!(page.errors[1].error_kind, UdfErrorKind::ExcelValue);
+        assert_eq!(page.errors[5].error_kind, UdfErrorKind::Panic);
         assert_eq!(page.errors[5].message, "pricing failed at strike 42");
         assert!(page.errors[4].message.contains("16777216"));
         for pair in page.errors.windows(2) {
@@ -2326,7 +2333,7 @@ mod tests {
         let page = runtime.diagnostics().errors_since(page.next_cursor, 100);
         assert_eq!(
             page.errors.last().unwrap().error_kind,
-            DiagnosticErrorKind::Closing
+            UdfErrorKind::Closing
         );
     }
 

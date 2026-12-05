@@ -132,7 +132,7 @@ fn string_cache_and_registry_accept_str_and_string_queries() {
     );
     assert_eq!(
         *registry
-            .get_or_try_insert(&endpoint, "key".to_owned(), || panic!("resident hit"))
+            .get_or_try_insert_with(&endpoint, "key".to_owned(), || panic!("resident hit"))
             .unwrap(),
         9
     );

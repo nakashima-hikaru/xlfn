@@ -10,6 +10,7 @@ impl<T: ExcelHandleObject> super::ExcelReturnSealed for crate::handle::HandleAli
 impl<'call, T: ExcelHandleObject> super::ExcelReturn for crate::handle::HandleAlias<'call, T> {
     type InputMode = FormulaInputMode;
     type Payload = crate::return_abi::XlScalarOutput;
+    type ImplicitAbi = super::Xloper12Return;
 
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         self,

@@ -45,7 +45,8 @@ path such as `xlfn::addin::ThreadSafeContext<'_, AppTools>`. The macro recognize
 path's final identifier automatically. For renamed imports or generic type
 aliases, annotate the parameter explicitly with `#[excel_context(...)]` as
 shown above; unannotated aliases, unannotated renamed imports, and custom context
-types are not supported for injection.
+types are not supported for injection. An unannotated context alias fails to
+compile with "an execution context was declared as a worksheet argument".
 
 The examples below assume `use xlfn::prelude::*;` and an add-in named
 `AppTools` whose shared state contains the fields being read. See

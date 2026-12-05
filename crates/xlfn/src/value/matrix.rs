@@ -178,6 +178,22 @@ impl<T> Matrix<T> {
     }
 
     /// Consumes the matrix, mapping elements in row-major order while keeping
+    /// its shape.
+    #[must_use]
+    pub fn map<U>(self, f: impl FnMut(T) -> U) -> Matrix<U> {
+        let Self {
+            rows,
+            columns,
+            data,
+        } = self;
+        Matrix {
+            rows,
+            columns,
+            data: data.into_iter().map(f).collect(),
+        }
+    }
+
+    /// Consumes the matrix, mapping elements in row-major order while keeping
     /// its shape. Stops at the first error and drops any mapped output and
     /// unprocessed input elements.
     pub fn try_map<U, E>(self, f: impl FnMut(T) -> Result<U, E>) -> Result<Matrix<U>, E> {
@@ -1116,6 +1132,14 @@ mod tests {
         assert!(serde_json::from_str::<BoundedVarArgs<i32, 0>>("[]").is_err());
         assert!(serde_json::from_str::<BoundedVarArgs<i32, 2>>("[1,2,3]").is_err());
         assert!(serde_json::from_str::<BoundedVarArgs<i32, 3>>("[]").is_ok());
+    }
+
+    #[test]
+    fn matrix_map_preserves_shape_and_row_major_order() {
+        let matrix = Matrix::new(2, 3, vec![1_i32, 2, 3, 4, 5, 6]).unwrap();
+        let mapped = matrix.map(|value| value.to_string());
+        assert_eq!((mapped.rows(), mapped.columns()), (2, 3));
+        assert_eq!(mapped.as_slice(), ["1", "2", "3", "4", "5", "6"]);
     }
 }
 

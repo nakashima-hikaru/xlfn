@@ -21,7 +21,7 @@ impl Addin for CustomConversionAddin {
 struct Positive(f64);
 
 impl<'call> FromExcel<'call> for Positive {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
         let value = value.as_f64()?;
         if value < 0.0 {
             return Err(XllError::input(
@@ -41,7 +41,7 @@ impl IntoExcel for Positive {
 
 impl<'call> xlfn::value::PrepareExcel<'call> for Positive {
     type Prepared = Box<Self>;
-    fn prepare(value: xlfn::value::raw::XlValueRef<'call>, argument: &'static str, identity: &mut xlfn::value::InputIdentityEncoder) -> xlfn::XllResult<Self::Prepared> {
+    fn prepare(value: xlfn::value::raw::XlValueRef<'call>, argument: xlfn::value::ArgumentName, identity: &mut xlfn::value::InputIdentityEncoder) -> xlfn::XllResult<Self::Prepared> {
         <Self as xlfn::value::FromExcel>::from_excel_with_identity(value, argument, identity).map(Box::new)
     }
     fn materialize(value: Self::Prepared) -> xlfn::XllResult<Self> { Ok(*value) }
@@ -74,7 +74,7 @@ fn custom_handle(value: Positive) -> PositiveHandle {
 // A custom owned result with a call-borrowed prepared representation.
 struct Text(String);
 impl<'call> FromExcel<'call> for Text {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
         String::from_excel(value, argument).map(Self)
     }
 }
@@ -85,7 +85,7 @@ impl ExcelInputIdentity for Text {
 }
 impl<'call> xlfn::value::PrepareExcel<'call> for Text {
     type Prepared = <String as xlfn::value::PrepareExcel<'call>>::Prepared;
-    fn prepare(value: XlValueRef<'call>, argument: &'static str, identity: &mut InputIdentityEncoder) -> XllResult<Self::Prepared> {
+    fn prepare(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName, identity: &mut InputIdentityEncoder) -> XllResult<Self::Prepared> {
         <String as xlfn::value::PrepareExcel>::prepare(value, argument, identity)
     }
     fn materialize(value: Self::Prepared) -> XllResult<Self> {

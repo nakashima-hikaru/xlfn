@@ -248,7 +248,9 @@ pub fn workbook_date_ymd(
     #[excel_arg(reference)] reference: ExcelReference<'_>,
 ) -> XllResult<String> {
     let system = context.workbook_date_system(&reference)?;
-    let xlfn::value::CalendarDate { year, month, day } = serial
+    let xlfn::value::CalendarDate {
+        year, month, day, ..
+    } = serial
         .with_date_system(system)
         .to_ymd().map_err(|error| error.with_argument("serial"))?;
     Ok(format!("{year:04}-{month:02}-{day:02}"))

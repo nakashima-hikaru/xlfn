@@ -90,6 +90,7 @@ pub use sync_boundary::{SyncBenchKind, SyncBoundaryWorkerPool};
 
 pub(super) struct BenchmarkAddin;
 
+impl crate::__private::v1::ExcelAddinDefinition for BenchmarkAddin {}
 impl crate::Addin for BenchmarkAddin {
     #[cfg(feature = "rtd")]
     type RtdSubscription = ();

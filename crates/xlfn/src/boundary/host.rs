@@ -365,6 +365,7 @@ mod tests {
         }
     }
 
+    impl crate::__private::v1::ExcelAddinDefinition for ReentrantClose {}
     impl Addin for ReentrantClose {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -542,6 +543,7 @@ mod tests {
 
         struct ReloadAddin;
 
+        impl crate::__private::v1::ExcelAddinDefinition for ReloadAddin {}
         impl Addin for ReloadAddin {
             #[cfg(feature = "rtd")]
             type RtdSubscription = ();

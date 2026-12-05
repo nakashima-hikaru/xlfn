@@ -10,6 +10,7 @@ use super::{
     convert_owned_grid_elements,
 };
 use crate::error::{InputError, Shape};
+use crate::value::ArgumentName;
 use crate::{XllError, XllResult};
 
 pub(super) trait GridShapePolicy {
@@ -82,58 +83,65 @@ pub(super) fn grid<'call, S: GridShapePolicy>(
 /// Converts a scalar or rectangular array into an owned matrix.
 ///
 /// ```
-/// use xlfn::value::{convert, FromExcel, Matrix};
+/// use xlfn::value::{convert, ArgumentName, FromExcel, Matrix};
 /// use xlfn::value::raw::XlValueRef;
 /// use xlfn::XllResult;
 ///
 /// struct NumericMatrix(Matrix<f64>);
 ///
 /// impl<'call> FromExcel<'call> for NumericMatrix {
-///     fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+///     fn from_excel(value: XlValueRef<'call>, argument: ArgumentName) -> XllResult<Self> {
 ///         convert::matrix(value, argument, f64::from_excel).map(Self)
 ///     }
 /// }
 /// ```
 pub fn matrix<'call, T>(
     value: XlValueRef<'call>,
-    argument: &'static str,
-    mut convert: impl FnMut(XlValueRef<'call>, &'static str) -> XllResult<T>,
+    argument: ArgumentName,
+    mut convert: impl FnMut(XlValueRef<'call>, ArgumentName) -> XllResult<T>,
 ) -> XllResult<Matrix<T>> {
+    let name = argument;
+    let argument = argument.as_str();
     let grid = grid::<MatrixShape>(value, argument)?;
     let (rows, columns) = grid.shape();
-    let data = convert_owned_grid_elements(&grid, argument, |cell| convert(cell, argument))?;
+    let data = convert_owned_grid_elements(&grid, argument, |cell| convert(cell, name))?;
     Matrix::new(rows, columns, data)
 }
 
 /// Converts a scalar, one row, or one column into an owned vector.
 pub fn vector<'call, T>(
     value: XlValueRef<'call>,
-    argument: &'static str,
-    mut convert: impl FnMut(XlValueRef<'call>, &'static str) -> XllResult<T>,
+    argument: ArgumentName,
+    mut convert: impl FnMut(XlValueRef<'call>, ArgumentName) -> XllResult<T>,
 ) -> XllResult<Vec<T>> {
+    let name = argument;
+    let argument = argument.as_str();
     let grid = grid::<VectorShape>(value, argument)?;
-    convert_owned_grid_elements(&grid, argument, |cell| convert(cell, argument))
+    convert_owned_grid_elements(&grid, argument, |cell| convert(cell, name))
 }
 
 /// Converts a scalar or one row into an owned row, rejecting multiple rows.
 pub fn row<'call, T>(
     value: XlValueRef<'call>,
-    argument: &'static str,
-    mut convert: impl FnMut(XlValueRef<'call>, &'static str) -> XllResult<T>,
+    argument: ArgumentName,
+    mut convert: impl FnMut(XlValueRef<'call>, ArgumentName) -> XllResult<T>,
 ) -> XllResult<Row<T>> {
+    let name = argument;
+    let argument = argument.as_str();
     let grid = grid::<RowShape>(value, argument)?;
-    convert_owned_grid_elements(&grid, argument, |cell| convert(cell, argument)).and_then(Row::new)
+    convert_owned_grid_elements(&grid, argument, |cell| convert(cell, name)).and_then(Row::new)
 }
 
 /// Converts a scalar or one column into an owned column, rejecting multiple columns.
 pub fn column<'call, T>(
     value: XlValueRef<'call>,
-    argument: &'static str,
-    mut convert: impl FnMut(XlValueRef<'call>, &'static str) -> XllResult<T>,
+    argument: ArgumentName,
+    mut convert: impl FnMut(XlValueRef<'call>, ArgumentName) -> XllResult<T>,
 ) -> XllResult<Column<T>> {
+    let name = argument;
+    let argument = argument.as_str();
     let grid = grid::<ColumnShape>(value, argument)?;
-    convert_owned_grid_elements(&grid, argument, |cell| convert(cell, argument))
-        .and_then(Column::new)
+    convert_owned_grid_elements(&grid, argument, |cell| convert(cell, name)).and_then(Column::new)
 }
 
 /// Converts a scalar or vector after checking its maximum element count.
@@ -141,11 +149,13 @@ pub fn column<'call, T>(
 /// The converter is never called if `MAX` is zero or the input exceeds it.
 pub fn bounded_var_args<'call, T, const MAX: usize>(
     value: XlValueRef<'call>,
-    argument: &'static str,
-    mut convert: impl FnMut(XlValueRef<'call>, &'static str) -> XllResult<T>,
+    argument: ArgumentName,
+    mut convert: impl FnMut(XlValueRef<'call>, ArgumentName) -> XllResult<T>,
 ) -> XllResult<BoundedVarArgs<T, MAX>> {
+    let name = argument;
+    let argument = argument.as_str();
     let grid = bounded_grid::<MAX>(value, argument)?;
-    let data = convert_owned_grid_elements(&grid, argument, |cell| convert(cell, argument))?;
+    let data = convert_owned_grid_elements(&grid, argument, |cell| convert(cell, name))?;
     Ok(BoundedVarArgs(data))
 }
 
@@ -176,8 +186,8 @@ pub(super) fn bounded_grid<'call, const MAX: usize>(
 /// `optional(value, argument, |value, argument| matrix(value, argument, f64::from_excel))`.
 pub fn optional<'call, T>(
     value: XlValueRef<'call>,
-    argument: &'static str,
-    convert: impl FnOnce(XlValueRef<'call>, &'static str) -> XllResult<T>,
+    argument: ArgumentName,
+    convert: impl FnOnce(XlValueRef<'call>, ArgumentName) -> XllResult<T>,
 ) -> XllResult<Option<T>> {
     match value.value_type() {
         XlValueType::Missing | XlValueType::Nil => Ok(None),
@@ -189,8 +199,8 @@ pub fn optional<'call, T>(
 #[inline(always)]
 pub fn optional_value<'call, T>(
     value: XlValueRef<'call>,
-    argument: &'static str,
-    convert: impl FnOnce(XlValueRef<'call>, &'static str) -> XllResult<T>,
+    argument: ArgumentName,
+    convert: impl FnOnce(XlValueRef<'call>, ArgumentName) -> XllResult<T>,
 ) -> XllResult<OptionalExcelValue<T>> {
     match value.value_type() {
         XlValueType::Missing => Ok(OptionalExcelValue::Missing),
@@ -232,20 +242,20 @@ mod tests {
     }
 
     fn compare_collections(raw: &XLOPER12) {
-        compare(raw, |value| matrix(value, "values", f64::from_excel));
-        compare(raw, |value| vector(value, "values", f64::from_excel));
-        compare(raw, |value| row(value, "values", f64::from_excel));
-        compare(raw, |value| column(value, "values", f64::from_excel));
+        compare(raw, |value| matrix(value, "values".into(), f64::from_excel));
+        compare(raw, |value| vector(value, "values".into(), f64::from_excel));
+        compare(raw, |value| row(value, "values".into(), f64::from_excel));
+        compare(raw, |value| column(value, "values".into(), f64::from_excel));
         compare(raw, |value| {
-            bounded_var_args::<_, 2>(value, "values", f64::from_excel)
+            bounded_var_args::<_, 2>(value, "values".into(), f64::from_excel)
         });
         compare(raw, |value| {
-            optional(value, "values", |value, argument| {
+            optional(value, "values".into(), |value, argument| {
                 matrix(value, argument, f64::from_excel)
             })
         });
         compare(raw, |value| {
-            optional_value(value, "values", |value, argument| {
+            optional_value(value, "values".into(), |value, argument| {
                 vector(value, argument, f64::from_excel)
             })
         });
@@ -297,9 +307,10 @@ mod tests {
             };
             let value = XlValueRef::from_array_cell(&raw).unwrap();
             let error = if rows == 1 {
-                row::<()>(value, "values", |_, _| panic!("empty row cell")).unwrap_err()
+                row::<()>(value, "values".into(), |_, _| panic!("empty row cell")).unwrap_err()
             } else {
-                column::<()>(value, "values", |_, _| panic!("empty column cell")).unwrap_err()
+                column::<()>(value, "values".into(), |_, _| panic!("empty column cell"))
+                    .unwrap_err()
             };
             assert!(matches!(
                 crate::error::construct::view(&(error)),
@@ -310,15 +321,17 @@ mod tests {
             ));
             // General vectors and varargs intentionally permit empty inputs.
             assert!(
-                vector::<()>(value, "values", |_, _| panic!("empty vector cell"))
+                vector::<()>(value, "values".into(), |_, _| panic!("empty vector cell"))
                     .unwrap()
                     .is_empty()
             );
             assert!(
-                bounded_var_args::<(), 2>(value, "values", |_, _| panic!("empty vararg cell"))
-                    .unwrap()
-                    .as_slice()
-                    .is_empty()
+                bounded_var_args::<(), 2>(value, "values".into(), |_, _| panic!(
+                    "empty vararg cell"
+                ))
+                .unwrap()
+                .as_slice()
+                .is_empty()
             );
         }
     }
@@ -328,11 +341,12 @@ mod tests {
         for raw in [XLOPER12::missing(), XLOPER12::nil()] {
             let value = XlValueRef::from_array_cell(&raw).unwrap();
             assert_eq!(
-                optional::<()>(value, "values", |_, _| panic!("absent input")).unwrap(),
+                optional::<()>(value, "values".into(), |_, _| panic!("absent input")).unwrap(),
                 None
             );
             let result =
-                optional_value::<()>(value, "values", |_, _| panic!("absent input")).unwrap();
+                optional_value::<()>(value, "values".into(), |_, _| panic!("absent input"))
+                    .unwrap();
             assert!(matches!(
                 result,
                 OptionalExcelValue::Missing | OptionalExcelValue::Blank
@@ -355,7 +369,7 @@ mod tests {
             xltype: XLTYPE_MULTI,
         };
         let value = XlValueRef::from_array_cell(&raw).unwrap();
-        let error = matrix::<[u8; ELEMENT_BYTES]>(value, "values", |_, _| {
+        let error = matrix::<[u8; ELEMENT_BYTES]>(value, "values".into(), |_, _| {
             panic!("allocation budget must be checked first")
         })
         .unwrap_err();
@@ -369,7 +383,7 @@ mod tests {
                 }
             }
         ));
-        let error = bounded_var_args::<(), 0>(value, "values", |_, _| {
+        let error = bounded_var_args::<(), 0>(value, "values".into(), |_, _| {
             panic!("element limit must be checked first")
         })
         .unwrap_err();
@@ -390,7 +404,10 @@ mod tests {
         struct OptionalMatrix(Option<Matrix<f64>>);
 
         impl<'call> FromExcel<'call> for OptionalMatrix {
-            fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+            fn from_excel(
+                value: XlValueRef<'call>,
+                argument: crate::value::ArgumentName,
+            ) -> XllResult<Self> {
                 optional(value, argument, |value, argument| {
                     matrix(value, argument, f64::from_excel)
                 })
@@ -402,7 +419,7 @@ mod tests {
             type Prepared = Self;
             fn prepare(
                 value: crate::value::XlValueRef<'call>,
-                argument: &'static str,
+                argument: crate::value::ArgumentName,
                 identity: &mut crate::value::InputIdentityEncoder,
             ) -> crate::XllResult<Self> {
                 <Self as crate::value::FromExcel>::from_excel_with_identity(

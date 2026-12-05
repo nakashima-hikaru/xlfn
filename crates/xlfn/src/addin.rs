@@ -136,7 +136,7 @@ impl<A: Addin> OpenContext<A> {
     /// Provides the RTD source-registration capability for this open.
     #[cfg(feature = "rtd")]
     #[must_use]
-    pub fn rtd(&self) -> RtdOpenContext<'_, A::RtdSubscription, A::RtdSources> {
+    pub fn rtd(&self) -> RtdOpenContext<'_, A> {
         RtdOpenContext {
             registration: &self.source_registration,
         }
@@ -161,42 +161,44 @@ impl<A: Addin> OpenContext<A> {
     }
 }
 
-/// Capability for registering opaque RTD source identities during open.
+/// Capability for registering RTD sources during open.
+///
+/// Add-ins with a dynamic source set (the default) call [`register`](Self::register)
+/// once per source. Add-ins that declare a fixed `Addin::RtdSources` tuple call
+/// [`register_sources`](Self::register_sources) once with the whole tuple.
 #[cfg(feature = "rtd")]
-pub struct RtdOpenContext<
-    'a,
-    E: crate::RtdSubscription = (),
-    C: crate::RtdSourceCatalog<E> = crate::DynamicRtdSources<E>,
-> {
-    registration: &'a crate::subscription::SourceRegistration<E, C>,
+pub struct RtdOpenContext<'a, A: Addin> {
+    registration: &'a crate::subscription::SourceRegistration<A::RtdSubscription, A::RtdSources>,
 }
 
 #[cfg(feature = "rtd")]
-impl<E: crate::RtdSubscription> RtdOpenContext<'_, E> {
-    /// Registers one source and returns the handle used by subscriptions.
-    pub fn register_source<S>(&self, source: S) -> XllResult<RtdSourceHandle<S>>
+impl<A: Addin> RtdOpenContext<'_, A> {
+    /// Registers one source of a dynamic source set and returns its handle.
+    ///
+    /// Available when `Addin::RtdSources` is the default
+    /// [`DynamicRtdSources`](crate::rtd::DynamicRtdSources). The source's
+    /// subscriptions must fit the add-in's `RtdSubscription` owner:
+    /// [`BoxedRtdSubscription`](crate::rtd::BoxedRtdSubscription) accepts the
+    /// built-in channel and multiplexed sources, and any other source wrapped
+    /// in [`BoxedRtdSource`](crate::rtd::BoxedRtdSource); an owner declared
+    /// with [`rtd_subscriptions!`](crate::rtd_subscriptions) accepts its listed
+    /// types. Call [`RtdSourceHandle::erase`] to store the handle without
+    /// naming `S`.
+    pub fn register<S>(&self, source: S) -> XllResult<RtdSourceHandle<S>>
     where
+        A: Addin<RtdSources = crate::DynamicRtdSources<<A as Addin>::RtdSubscription>>,
         S: RtdSource,
-        S::Subscription: crate::IntoRtdSubscription<E>,
+        S::Subscription: crate::IntoRtdSubscription<A::RtdSubscription>,
     {
         self.registration.register(source)
     }
-}
 
-#[cfg(feature = "rtd")]
-impl RtdOpenContext<'_, crate::BoxedRtdSubscription> {
-    /// Registers a source while hiding its concrete source and subscription
-    /// types. The runtime retains its original cancellation and shutdown
-    /// barriers. Use `BoxedRtdSubscription` as the add-in's subscription owner.
-    pub fn register<S: RtdSource>(&self, source: S) -> XllResult<RtdSourceHandle> {
-        self.registration.register_erased(source)
-    }
-}
-
-#[cfg(feature = "rtd")]
-impl<E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>> RtdOpenContext<'_, E, C> {
-    /// Registers the complete typed catalog once and returns its typed handles.
-    pub fn register_sources(&self, sources: C) -> XllResult<C::Handles> {
+    /// Registers the complete fixed `Addin::RtdSources` tuple once and returns
+    /// its handles in the same order.
+    pub fn register_sources(
+        &self,
+        sources: A::RtdSources,
+    ) -> XllResult<<A::RtdSources as crate::RtdSourceCatalog<A::RtdSubscription>>::Handles> {
         self.registration.register_sources(sources)
     }
 }
@@ -571,20 +573,6 @@ impl<S> Opened<S, (), ()> {
     }
 }
 
-impl<S, L, U> Opened<S, L, U> {
-    /// Constructs an `Opened` value from all components explicitly.
-    #[must_use]
-    pub const fn from_parts(shared_state: S, lifecycle_state: L, layers: U) -> Self {
-        Self {
-            shared_state,
-            lifecycle_state,
-            layers,
-            runtime: RuntimeConfig::new(),
-            async_executor: NoAsyncExecutor,
-        }
-    }
-}
-
 impl<S, L, U, E> Opened<S, L, U, E> {
     /// Attaches dedicated thread-affine lifecycle state.
     #[must_use]
@@ -670,7 +658,7 @@ impl<S, L, U, E> Opened<S, L, U, E> {
 /// `AsyncExecutor` defaults to [`crate::task::NoAsyncExecutor`]. Add-ins using RTD
 /// sources or a custom executor specify those concrete types in that attributed
 /// implementation.
-pub trait Addin: Sized + Send + Sync + 'static {
+pub trait Addin: Sized + Send + Sync + 'static + ExcelAddinDefinition {
     /// Concrete subscription owner, or `()` when this add-in has no RTD sources.
     /// Use [`crate::rtd_subscriptions!`] to combine multiple source subscription types.
     #[cfg(feature = "rtd")]
@@ -738,6 +726,22 @@ pub trait Addin: Sized + Send + Sync + 'static {
     fn cleanup(_lifecycle: &mut Self::LifecycleState, _reporter: &mut CleanupReporter<'_>) {}
 }
 
+/// Marker emitted by `#[excel_addin]` next to the `Addin` implementation it
+/// completes.
+///
+/// The RTD and async associated types of [`Addin`] exist only when the matching
+/// xlfn features are enabled. Cargo unifies those features across the whole
+/// dependency graph, so a hand-written implementation could compile in one
+/// build and fail in another. Requiring this marker makes `#[excel_addin]`,
+/// which follows the unified features, the only way to implement [`Addin`].
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` must implement `Addin` through `#[excel_addin]`",
+    label = "`Addin` is implemented without `#[excel_addin]`",
+    note = "the attribute supplies the RTD and async associated types selected by xlfn's unified Cargo features"
+)]
+pub trait ExcelAddinDefinition {}
+
 /// Resolves the framework's transport types without requiring RTD configuration
 /// from add-ins when that public capability is disabled.
 #[doc(hidden)]
@@ -804,6 +808,7 @@ pub unsafe trait PhysicallyUnloadableAddin: Addin {
     }
 }
 
+impl crate::__private::v1::ExcelAddinDefinition for () {}
 #[doc(hidden)]
 impl Addin for () {
     #[cfg(feature = "rtd")]
@@ -967,7 +972,7 @@ pub struct MainThreadContext<'call, A: Addin> {
     state: &'call A::SharedState,
     diagnostics: &'call crate::diagnostics::DiagnosticHistory,
     #[cfg(feature = "rtd")]
-    rtd: RtdCallContext<'call, A::RtdSubscription, A::RtdSources>,
+    rtd: RtdCallContext<'call, A>,
     _not_send_or_sync: PhantomData<Rc<()>>,
 }
 
@@ -1148,11 +1153,7 @@ impl<A: Addin> MainThreadContext<'_, A> {
     pub(crate) fn new<'ctx>(
         state: &'ctx A::SharedState,
         diagnostics: &'ctx crate::diagnostics::DiagnosticHistory,
-        rtd: RtdCallContext<
-            'ctx,
-            crate::addin_impl::AddinSubscription<A>,
-            crate::addin_impl::AddinSources<A>,
-        >,
+        rtd: RtdCallContext<'ctx, A>,
     ) -> MainThreadContext<'ctx, A> {
         MainThreadContext {
             state,
@@ -1194,23 +1195,21 @@ impl<'call, A: Addin> MainThreadContext<'call, A> {
     #[cfg(feature = "rtd")]
     #[must_use]
     /// Returns the RTD subscription capability for this invocation.
-    pub fn rtd(&self) -> RtdCallContext<'call, A::RtdSubscription, A::RtdSources> {
+    pub fn rtd(&self) -> RtdCallContext<'call, A> {
         self.rtd
     }
 }
 
 #[cfg(feature = "rtd")]
-impl<E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>> Copy for RtdOpenContext<'_, E, C> {}
+impl<A: Addin> Copy for RtdOpenContext<'_, A> {}
 #[cfg(feature = "rtd")]
-impl<E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>> Clone for RtdOpenContext<'_, E, C> {
+impl<A: Addin> Clone for RtdOpenContext<'_, A> {
     fn clone(&self) -> Self {
         *self
     }
 }
 #[cfg(feature = "rtd")]
-impl<E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>> std::fmt::Debug
-    for RtdOpenContext<'_, E, C>
-{
+impl<A: Addin> std::fmt::Debug for RtdOpenContext<'_, A> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RtdOpenContext")
             .field("registration", &self.registration)
@@ -1230,6 +1229,84 @@ impl<A: Addin> std::fmt::Debug for DiagnosticsSetup<'_, A> {
             .field("context", &self.context)
             .finish()
     }
+}
+
+// `#[excel_function]` injects a context only when it recognizes the first
+// parameter as one. Any other context parameter is treated as a worksheet
+// argument; these internal impls mark it as `ContextAsArgument` so the
+// compile-time parameter assertion explains how to annotate or position it
+// without polluting `FromExcel` error suggestions.
+macro_rules! reject_context_as_argument {
+    ($($(#[$attribute:meta])* $context:ident;)+) => {$(
+        $(#[$attribute])*
+        impl<'call, 'ctx, M: crate::value::InputMode, A: Addin>
+            crate::value::input::sealed::ExcelParameterSealed<'call, M> for $context<'ctx, A>
+        {
+        }
+
+        $(#[$attribute])*
+        #[doc(hidden)]
+        impl<'call, 'ctx, M: crate::value::InputMode, A: Addin>
+            crate::value::ExcelParameter<'call, M> for $context<'ctx, A>
+        {
+            type ParameterKind = crate::value::input::ContextAsArgument;
+            type Prepared = !;
+
+            fn materialize_prepared(value: !) -> XllResult<Self> {
+                match value {}
+            }
+
+            type ElementPrepared = !;
+
+            fn materialize_element(value: !) -> XllResult<Self> {
+                match value {}
+            }
+
+            fn prepare_element(
+                _: crate::value::raw::XlValueRef<'call>,
+                _: &'static str,
+                _: &mut crate::value::DecodeCallContext<'_, 'call>,
+                _: &mut M::Identity,
+            ) -> XllResult<crate::value::input::PreparedElement<'call, Self, M>> {
+                unreachable!("execution contexts fail `ValidWorksheetParameter` at compile time")
+            }
+
+            type Elements = !;
+
+            fn prepare_elements(
+                _: crate::value::ExcelInputCells<'call>,
+                _: &mut crate::value::DecodeCallContext<'_, 'call>,
+                _: &mut M::Identity,
+            ) -> XllResult<Self::Elements> {
+                unreachable!("execution contexts fail `ValidWorksheetParameter` at compile time")
+            }
+
+            fn materialize_elements(elements: !) -> XllResult<Vec<Self>> {
+                match elements {}
+            }
+
+            fn decode(
+                _: crate::value::raw::XlValueRef<'call>,
+                _: &'static str,
+                _: &mut crate::value::DecodeCallContext<'_, 'call>,
+                _: &mut M::Identity,
+            ) -> XllResult<Self> {
+                unreachable!("execution contexts fail `ValidWorksheetParameter` at compile time")
+            }
+
+            fn encode_decoded(&self, _: &mut M::Identity) {
+                unreachable!("execution contexts fail `ValidWorksheetParameter` at compile time")
+            }
+        }
+    )+};
+}
+
+reject_context_as_argument! {
+    ThreadSafeContext;
+    MainThreadContext;
+    MacroSheetContext;
+    #[cfg(feature = "async")]
+    AsyncContext;
 }
 
 // Expansion takes place in the consumer's impl, but feature selection takes
@@ -1323,6 +1400,7 @@ mod tests {
 
     struct NonSendLifecycleAddin;
 
+    impl crate::__private::v1::ExcelAddinDefinition for NonSendLifecycleAddin {}
     impl crate::Addin for NonSendLifecycleAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -1347,6 +1425,7 @@ mod tests {
 
     struct TestU32Addin;
 
+    impl crate::__private::v1::ExcelAddinDefinition for TestU32Addin {}
     impl crate::Addin for TestU32Addin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -1647,6 +1726,8 @@ mod tests {
     #[cfg(feature = "async")]
     struct AsyncTestAddin;
 
+    #[cfg(feature = "async")]
+    impl crate::__private::v1::ExcelAddinDefinition for AsyncTestAddin {}
     #[cfg(feature = "async")]
     impl crate::Addin for AsyncTestAddin {
         #[cfg(feature = "rtd")]

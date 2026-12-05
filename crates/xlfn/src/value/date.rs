@@ -5,6 +5,7 @@ use crate::{XllError, XllResult};
 
 /// Gregorian calendar components returned by an Excel serial-date conversion.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct CalendarDate {
     /// Gregorian year.
     pub year: i16,
