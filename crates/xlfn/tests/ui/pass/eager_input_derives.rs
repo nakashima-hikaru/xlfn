@@ -19,7 +19,7 @@ mod facade {
 #[excel_input(crate = "facade::api")]
 struct Positive(f64);
 impl<'call> FromExcel<'call> for Positive {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
         let number = f64::from_excel(value, argument)?;
         if number < 0.0 {
             return Err(XllError::input(argument, xlfn::error::InputError::OutOfRange));
@@ -40,7 +40,7 @@ struct EmptyTuple();
 #[derive(ExcelInputIdentity, ExcelPrepare)]
 struct Generic<T>(T);
 impl<'call, T: FromExcel<'call>> FromExcel<'call> for Generic<T> {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
         T::from_excel(value, argument).map(Self)
     }
 }

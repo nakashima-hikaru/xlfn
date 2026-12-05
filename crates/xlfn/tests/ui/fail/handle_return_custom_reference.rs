@@ -9,7 +9,7 @@ struct Dataset;
 struct Reference<'call>(ExcelReference<'call>);
 
 impl<'call> FromExcelReference<'call> for Reference<'call> {
-    fn from_excel_reference(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel_reference(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
         ExcelReference::from_excel_reference(value, argument).map(Self)
     }
 }

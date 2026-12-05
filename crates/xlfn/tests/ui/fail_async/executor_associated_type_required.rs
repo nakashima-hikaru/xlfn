@@ -2,6 +2,7 @@ use xlfn::prelude::*;
 
 struct MissingExecutor;
 
+impl xlfn::__private::v1::ExcelAddinDefinition for MissingExecutor {}
 impl Addin for MissingExecutor {
     xlfn::__private::v1::__xlfn_addin_rtd_types!(@default);
     type SharedState = ();

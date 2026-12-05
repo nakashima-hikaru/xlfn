@@ -728,6 +728,7 @@ mod quarantine_request_tests {
     }
 
     struct PublishedOpening;
+    impl crate::__private::v1::ExcelAddinDefinition for PublishedOpening {}
     impl crate::Addin for PublishedOpening {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();

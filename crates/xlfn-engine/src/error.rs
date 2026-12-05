@@ -508,6 +508,46 @@ impl From<InvalidLimit> for UdfError {
     }
 }
 
+/// The worksheet argument that a conversion or validation error refers to.
+///
+/// Conversion traits receive this value instead of a bare string so that more
+/// call-site context can be added later without changing their signatures.
+/// Pass it unchanged to nested conversions and to [`XllError::input`].
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct ArgumentName(&'static str);
+
+impl ArgumentName {
+    /// Names a worksheet argument or another input being converted.
+    #[must_use]
+    pub const fn new(name: &'static str) -> Self {
+        Self(name)
+    }
+
+    /// Returns the argument name used in diagnostics.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+impl From<&'static str> for ArgumentName {
+    fn from(name: &'static str) -> Self {
+        Self(name)
+    }
+}
+
+impl From<ArgumentName> for &'static str {
+    fn from(name: ArgumentName) -> Self {
+        name.0
+    }
+}
+
+impl fmt::Display for ArgumentName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
 /// Coarse category of an [`XllError`].
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[non_exhaustive]
@@ -526,22 +566,14 @@ pub enum XllErrorKind {
     Custom,
     /// An Excel C API callback failed or violated its result contract.
     ExcelApi,
-    /// A framework Windows API operation failed.
-    WindowsApi,
-    /// A registration would overwrite an existing Excel name.
-    RegistrationConflict,
-    /// Registration cleanup found that an Excel name's binding changed.
-    MetadataDebtBindingChanged,
-    /// The framework could not load a required native library.
-    LibraryLoad,
-    /// A required export was absent from a native library.
-    MissingSymbol,
-    /// A native component's ABI version differs from the required version.
-    AbiMismatch,
+    /// The framework could not integrate with the host process: a Windows API
+    /// call, native library load or export lookup, ABI version check, function
+    /// registration, or framework cleanup failed. The error's `Display` text
+    /// identifies the operation; these failures are not caused by worksheet
+    /// inputs and an add-in normally only reports them.
+    Framework,
     /// An application or operating-system operation failed.
     Native,
-    /// Framework cleanup could not quiesce an RTD subscription.
-    RtdSubscriptionShutdown,
     /// An RTD producer stopped with a failure.
     RtdProducerFailure,
     /// An intentional worksheet error or preserved input Excel error.
@@ -805,9 +837,9 @@ impl XllError {
 
     /// Creates a validation error associated with a worksheet argument.
     #[must_use]
-    pub fn input(argument: &'static str, reason: InputError) -> Self {
+    pub fn input(argument: impl Into<ArgumentName>, reason: InputError) -> Self {
         Self(XllErrorRepr::Boxed(Box::new(BoxedXllError::Input {
-            argument,
+            argument: argument.into().as_str(),
             reason,
         })))
     }
@@ -863,11 +895,11 @@ impl XllError {
 
     /// Attaches the caller's parameter name to an input validation failure.
     /// Other error categories retain their existing context.
-    pub fn with_argument(mut self, argument: &'static str) -> Self {
+    pub fn with_argument(mut self, argument: impl Into<ArgumentName>) -> Self {
         if let XllErrorRepr::Boxed(boxed) = &mut self.0
             && let BoxedXllError::Input { argument: slot, .. } = boxed.as_mut()
         {
-            *slot = argument;
+            *slot = argument.into().as_str();
         }
         self
     }
@@ -891,7 +923,7 @@ impl XllError {
         match &self.0 {
             XllErrorRepr::Domain(_) => XllErrorKind::Domain,
             XllErrorRepr::ExcelApi { .. } => XllErrorKind::ExcelApi,
-            XllErrorRepr::AbiMismatch { .. } => XllErrorKind::AbiMismatch,
+            XllErrorRepr::AbiMismatch { .. } => XllErrorKind::Framework,
             XllErrorRepr::ExcelValue(_) => XllErrorKind::ExcelValue,
             XllErrorRepr::InvalidHandle => XllErrorKind::InvalidHandle,
             XllErrorRepr::StaleHandle => XllErrorKind::StaleHandle,
@@ -906,17 +938,13 @@ impl XllError {
                 BoxedXllError::Shape { .. } => XllErrorKind::Shape,
                 BoxedXllError::ElementCountMismatch { .. } => XllErrorKind::ElementCountMismatch,
                 BoxedXllError::Custom { .. } => XllErrorKind::Custom,
-                BoxedXllError::WindowsApi { .. } => XllErrorKind::WindowsApi,
-                BoxedXllError::RegistrationConflict { .. } => XllErrorKind::RegistrationConflict,
-                BoxedXllError::MetadataDebtBindingChanged { .. } => {
-                    XllErrorKind::MetadataDebtBindingChanged
-                }
-                BoxedXllError::LibraryLoad { .. } => XllErrorKind::LibraryLoad,
-                BoxedXllError::MissingSymbol { .. } => XllErrorKind::MissingSymbol,
+                BoxedXllError::WindowsApi { .. }
+                | BoxedXllError::RegistrationConflict { .. }
+                | BoxedXllError::MetadataDebtBindingChanged { .. }
+                | BoxedXllError::LibraryLoad { .. }
+                | BoxedXllError::MissingSymbol { .. }
+                | BoxedXllError::RtdSubscriptionShutdown { .. } => XllErrorKind::Framework,
                 BoxedXllError::Native { .. } => XllErrorKind::Native,
-                BoxedXllError::RtdSubscriptionShutdown { .. } => {
-                    XllErrorKind::RtdSubscriptionShutdown
-                }
                 BoxedXllError::RtdProducerFailure { .. } => XllErrorKind::RtdProducerFailure,
             },
         }
@@ -1232,6 +1260,42 @@ mod tests {
         assert!(message.contains("topic 42"));
         assert!(message.contains("stream:test"));
         assert!(message.contains("panic was caught"));
+    }
+
+    #[test]
+    fn argument_name_conversions_and_display_preserve_name() {
+        let name = ArgumentName::new("strike");
+        assert_eq!(name.as_str(), "strike");
+        assert_eq!(ArgumentName::from("strike"), name);
+        assert_eq!(<&'static str>::from(name), "strike");
+        assert_eq!(name.to_string(), "strike");
+
+        let error = XllError::input(name, InputError::OutOfRange);
+        assert_eq!(
+            error.input_details(),
+            Some(("strike", &InputError::OutOfRange))
+        );
+        let renamed = error.with_argument(ArgumentName::new("spot"));
+        assert_eq!(
+            renamed.input_details(),
+            Some(("spot", &InputError::OutOfRange))
+        );
+    }
+
+    #[test]
+    fn framework_errors_map_to_framework_kind() {
+        let errors = [
+            internal::abi_mismatch(2, 1),
+            internal::windows_api("CreateWindowExW", 5),
+            internal::registration_conflict("FUNC.A"),
+            internal::metadata_debt_binding_changed("FUNC.A"),
+            internal::library_load(PathBuf::from("missing.dll"), 126),
+            internal::missing_symbol("xlAutoOpen"),
+            internal::rtd_subscription_shutdown(1, 2, "topic".to_owned(), XllError::CLOSING),
+        ];
+        for error in errors {
+            assert_eq!(error.kind(), XllErrorKind::Framework);
+        }
     }
 }
 

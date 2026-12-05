@@ -1012,6 +1012,7 @@ pub(crate) mod tests {
     #[derive(Clone)]
     struct TestU32Addin;
 
+    impl crate::__private::v1::ExcelAddinDefinition for TestU32Addin {}
     impl crate::Addin for TestU32Addin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -1123,6 +1124,7 @@ pub(crate) mod tests {
         }
     }
 
+    impl crate::__private::v1::ExcelAddinDefinition for DrainPreparationAddin {}
     impl crate::Addin for DrainPreparationAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -2061,6 +2063,7 @@ pub(crate) mod tests {
             }
         }
         struct ProbeAddin;
+        impl crate::__private::v1::ExcelAddinDefinition for ProbeAddin {}
         impl crate::Addin for ProbeAddin {
             #[cfg(feature = "rtd")]
             type RtdSubscription = ();
@@ -2167,6 +2170,8 @@ pub(crate) mod tests {
     struct AsyncStopFailureAddin;
 
     #[cfg(feature = "async")]
+    impl crate::__private::v1::ExcelAddinDefinition for AsyncStopFailureAddin {}
+    #[cfg(feature = "async")]
     impl crate::Addin for AsyncStopFailureAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -2236,6 +2241,8 @@ pub(crate) mod tests {
         assert_eq!(cleanups.load(Ordering::Acquire), 0);
     }
 
+    #[cfg(feature = "async-builtin")]
+    impl crate::__private::v1::ExcelAddinDefinition for AsyncCalculationAddin {}
     #[cfg(feature = "async-builtin")]
     impl crate::Addin for AsyncCalculationAddin {
         #[cfg(feature = "rtd")]

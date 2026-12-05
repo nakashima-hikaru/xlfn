@@ -14,17 +14,17 @@ use xlfn::value::raw::{XlValueRef};
     pub struct MacroSheetContext<'call, A>(PhantomData<&'call A>);
 
     impl<'call, A> FromExcel<'call> for MainThreadContext<'call, A> {
-        fn from_excel(_: XlValueRef<'call>, _: &'static str) -> XllResult<Self> {
+        fn from_excel(_: XlValueRef<'call>, _: xlfn::value::ArgumentName) -> XllResult<Self> {
             Ok(Self(PhantomData))
         }
     }
     impl<'call, A> FromExcel<'call> for ThreadSafeContext<'call, A> {
-        fn from_excel(_: XlValueRef<'call>, _: &'static str) -> XllResult<Self> {
+        fn from_excel(_: XlValueRef<'call>, _: xlfn::value::ArgumentName) -> XllResult<Self> {
             Ok(Self(PhantomData))
         }
     }
     impl<'call, A> FromExcel<'call> for MacroSheetContext<'call, A> {
-        fn from_excel(_: XlValueRef<'call>, _: &'static str) -> XllResult<Self> {
+        fn from_excel(_: XlValueRef<'call>, _: xlfn::value::ArgumentName) -> XllResult<Self> {
             Ok(Self(PhantomData))
         }
     }

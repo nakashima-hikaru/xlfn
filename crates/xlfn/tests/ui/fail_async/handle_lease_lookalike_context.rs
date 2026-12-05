@@ -32,7 +32,7 @@ use xlfn::value::raw::{XlValueRef};
     pub struct AsyncContext<'call, A>(PhantomData<&'call A>);
 
     impl<'call, A> FromExcel<'call> for AsyncContext<'call, A> {
-        fn from_excel(_: XlValueRef<'call>, _: &'static str) -> XllResult<Self> {
+        fn from_excel(_: XlValueRef<'call>, _: xlfn::value::ArgumentName) -> XllResult<Self> {
             Ok(Self(PhantomData))
         }
     }

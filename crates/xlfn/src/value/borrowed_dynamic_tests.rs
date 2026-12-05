@@ -62,20 +62,23 @@ fn borrowed_dynamic_array_decodes_only_accessed_cells_and_retains_prior_borrows(
         assert_eq!((array.rows(), array.columns(), array.len()), (2, 2, 4));
         assert!(!array.is_empty());
         assert_eq!(scope.scratch().allocated_bytes(), 0);
-        assert_eq!(array.get(0, 0).unwrap(), Some(ExcelCellRef::Number(7.0)));
-        assert_eq!(array.get(1, 0).unwrap(), Some(ExcelCellRef::Blank));
+        assert_eq!(
+            array.try_get(0, 0).unwrap(),
+            Some(ExcelCellRef::Number(7.0))
+        );
+        assert_eq!(array.try_get(1, 0).unwrap(), Some(ExcelCellRef::Blank));
         for (row, column) in [(2, 0), (0, 2), (usize::MAX, usize::MAX)] {
-            assert_eq!(array.get(row, column).unwrap(), None);
+            assert_eq!(array.try_get(row, column).unwrap(), None);
         }
         assert_eq!(scope.scratch().allocated_bytes(), 0);
-        let Some(ExcelCellRef::String(first)) = array.get(0, 1).unwrap() else {
+        let Some(ExcelCellRef::String(first)) = array.try_get(0, 1).unwrap() else {
             panic!("expected text cell");
         };
         assert!(scope.scratch().allocated_bytes() > 0);
         // Exercise arena growth and repeated decoding while retaining first.
         for _ in 0..20 {
             assert_eq!(
-                array.get(1, 1).unwrap(),
+                array.try_get(1, 1).unwrap(),
                 Some(ExcelCellRef::String(&expected))
             );
         }
@@ -247,6 +250,102 @@ fn borrowed_dynamic_preserves_shape_and_aggregate_text_admission_limits() {
                 .unwrap();
             assert_eq!(actual.to_string(), expected.to_string());
             assert_eq!(scope.scratch().allocated_bytes(), 0);
+        });
+    }
+}
+
+#[test]
+fn borrowed_dynamic_conversions_materialize_owned_values_without_scratch() {
+    let fallback = ExcelCellOutput::Error(ExcelError::NotAvailable);
+    assert_eq!(
+        ExcelCellValue::Number(1.5).into_output(fallback.clone()),
+        ExcelCellOutput::Number(1.5)
+    );
+    assert_eq!(
+        ExcelCellValue::Boolean(true).into_output(fallback.clone()),
+        ExcelCellOutput::Boolean(true)
+    );
+    assert_eq!(
+        ExcelCellValue::String("ok".to_owned()).into_output(fallback.clone()),
+        ExcelCellOutput::String("ok".to_owned())
+    );
+    assert_eq!(
+        ExcelCellValue::Error(ExcelError::Value).into_output(fallback.clone()),
+        ExcelCellOutput::Error(ExcelError::Value)
+    );
+    assert_eq!(
+        ExcelCellValue::Blank.into_output(fallback.clone()),
+        fallback
+    );
+    assert_eq!(
+        ExcelCellValue::from(ExcelCellOutput::String("out".to_owned())),
+        ExcelCellValue::String("out".to_owned())
+    );
+    assert_eq!(
+        ExcelValue::from(ExcelCellValue::Boolean(false)),
+        ExcelValue::Scalar(ExcelCellValue::Boolean(false))
+    );
+    assert_eq!(
+        ExcelCellRef::String("borrowed").to_value(),
+        ExcelCellValue::String("borrowed".to_owned())
+    );
+    assert_eq!(ExcelCellRef::Blank.to_output(fallback.clone()), fallback);
+
+    let mut hello: Vec<u16> = std::iter::once("hello".encode_utf16().count() as u16)
+        .chain("hello".encode_utf16())
+        .collect();
+    let mut cells = [
+        XLOPER12::number(3.5),
+        text_raw(&mut hello),
+        XLOPER12::nil(),
+        XLOPER12::error(ExcelError::Number.code()),
+    ];
+    let raw = array_raw(&mut cells, 2, 2);
+    with_excel_call_scope_and_state(&raw, |raw, scope| {
+        let value = XlValueRef::from_array_cell(raw).unwrap();
+        let mut arguments = ArgumentContext::<PlainInputMode>::from_scope(scope, 1);
+        let borrowed = arguments
+            .decode::<ExcelValueRef<'_>>(0, "matrix", value)
+            .unwrap();
+        let expected_matrix = Matrix::new(
+            2,
+            2,
+            vec![
+                ExcelCellValue::Number(3.5),
+                ExcelCellValue::String("hello".to_owned()),
+                ExcelCellValue::Blank,
+                ExcelCellValue::Error(ExcelError::Number),
+            ],
+        )
+        .unwrap();
+        let ExcelValueRef::Array(array) = borrowed else {
+            panic!("expected dynamic array");
+        };
+        assert_eq!(array.try_to_matrix().unwrap(), expected_matrix);
+        assert_eq!(
+            borrowed.try_to_value().unwrap(),
+            ExcelValue::from(expected_matrix)
+        );
+        // Materializing owned cells must decode UTF-16 directly instead of
+        // allocating into the call-scoped scratch arena.
+        assert_eq!(scope.scratch().allocated_bytes(), 0);
+    });
+
+    for (raw, expected) in [
+        (XLOPER12::missing(), ExcelValue::Missing),
+        (XLOPER12::nil(), ExcelValue::Scalar(ExcelCellValue::Blank)),
+        (
+            XLOPER12::number(9.0),
+            ExcelValue::Scalar(ExcelCellValue::Number(9.0)),
+        ),
+    ] {
+        with_excel_call_scope_and_state(&raw, |raw, scope| {
+            let value = XlValueRef::from_array_cell(raw).unwrap();
+            let mut arguments = ArgumentContext::<PlainInputMode>::from_scope(scope, 1);
+            let borrowed = arguments
+                .decode::<ExcelValueRef<'_>>(0, "scalar", value)
+                .unwrap();
+            assert_eq!(borrowed.try_to_value().unwrap(), expected);
         });
     }
 }

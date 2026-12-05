@@ -98,9 +98,9 @@ worksheet argument name. A non-finite numeric input remains
 `InputError::NonFinite`, with the supplied argument name, and maps to `#VALUE!`.
 
 Ordinary numeric matrices, rows, and columns default to Q, including fallible
-returns. `NumericArrayOutput` and `return_abi = "fp12"` explicitly select FP12
+returns. `NumericArrayOutput` and `return_abi = fp12` explicitly select FP12
 (`K%`). Every FP12 failure returns null (`#NUM!`), including `ExcelValue`
-errors. `return_abi = "xloper12"` overrides a numeric output type to Q.
+errors. `return_abi = xloper12` overrides a numeric output type to Q.
 A diagnostic record cannot restore `IFNA` or other Excel formula semantics.
 If Excel fails native argument coercion before calling Rust, xlfn receives no
 call and cannot record that failure.

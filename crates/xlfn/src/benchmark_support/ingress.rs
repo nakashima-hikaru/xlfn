@@ -6,7 +6,7 @@ fn observe_dynamic_value(value: crate::value::ExcelValueRef<'_>, accessed_cells:
         for index in 0..accessed_cells.min(array.len()) {
             std::hint::black_box(
                 array
-                    .get(index / array.columns(), index % array.columns())
+                    .try_get(index / array.columns(), index % array.columns())
                     .unwrap(),
             );
         }

@@ -124,9 +124,13 @@ pub(crate) fn emit_excel_function(plan: &model::UdfPlan) -> proc_macro2::TokenSt
     };
     let volatile_assertion =
         volatile.then(|| quote_spanned!(generated=>#krate::__private::v1::assert_volatile_return::<#return_type>();));
+    let implicit_abi_assertion = plan.implicit_xloper12_return.then(|| {
+        quote_spanned!(generated=>#krate::__private::v1::assert_implicit_xloper12_return::<#return_type>();)
+    });
     let return_assertion = quote_spanned! {generated=>
         #mode_assertion
         #volatile_assertion
+        #implicit_abi_assertion
     };
     let wrapper = match execution {
         model::ExecutionSpec::Async { .. } => {

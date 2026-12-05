@@ -164,13 +164,13 @@ impl<'call> XlValueRef<'call> {
     /// Reads a finite number without text or Boolean coercion.
     #[inline]
     pub fn as_f64(self) -> XllResult<f64> {
-        <f64 as FromExcel>::from_excel(self, "<array cell>")
+        <f64 as FromExcel>::from_excel(self, "<array cell>".into())
     }
 
     /// Reads a Boolean without numeric or text coercion.
     #[inline]
     pub fn as_bool(self) -> XllResult<bool> {
-        <bool as FromExcel>::from_excel(self, "<array cell>")
+        <bool as FromExcel>::from_excel(self, "<array cell>".into())
     }
 
     /// Borrows the Excel UTF-16 string without decoding its payload.
@@ -285,8 +285,8 @@ impl Eq for XlStrRef<'_> {}
 impl<'call> XlStrRef<'call> {
     /// Attaches diagnostic context for later UTF-16 decoding.
     /// Equality and the borrowed code units are unchanged.
-    pub const fn with_argument(mut self, argument: &'static str) -> Self {
-        self.argument = argument;
+    pub const fn with_argument(mut self, argument: crate::value::ArgumentName) -> Self {
+        self.argument = argument.as_str();
         self
     }
 
@@ -433,8 +433,11 @@ impl<'call> XlArrayRef<'call> {
 }
 
 impl<'call> FromExcel<'call> for XlArrayRef<'call> {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
-        Self::from_value(value, argument)
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
+        Self::from_value(value, argument.as_str())
     }
 }
 
@@ -613,7 +616,7 @@ mod tests {
                 xltype: XLTYPE_MULTI,
             };
             let value = XlValueRef::from_array_cell(&raw).unwrap();
-            let array = XlArrayRef::from_excel(value, "values").unwrap();
+            let array = XlArrayRef::from_excel(value, "values".into()).unwrap();
             let fingerprint = |encode: &mut dyn FnMut(&mut InputIdentityEncoder)| {
                 let mut builder = InputFingerprintBuilder::new(1);
                 builder
@@ -675,16 +678,19 @@ mod tests {
         };
         let value = XlValueRef::from_array_cell(&raw).unwrap();
         assert_eq!(
-            XlArrayRef::from_excel(value, "values").unwrap().len(),
+            XlArrayRef::from_excel(value, "values".into())
+                .unwrap()
+                .len(),
             count
         );
         for prepared in [false, true] {
             let mut builder = InputFingerprintBuilder::new(1);
             let result = builder.with_argument(0, "values", |encoder| {
                 if prepared {
-                    <XlArrayRef<'_> as PrepareExcel>::prepare(value, "values", encoder).map(drop)
+                    <XlArrayRef<'_> as PrepareExcel>::prepare(value, "values".into(), encoder)
+                        .map(drop)
                 } else {
-                    XlArrayRef::from_excel_with_identity(value, "values", encoder).map(drop)
+                    XlArrayRef::from_excel_with_identity(value, "values".into(), encoder).map(drop)
                 }
             });
             assert!(
@@ -715,17 +721,17 @@ mod tests {
             .map(|value| XlValueRef::from_array_cell(value).unwrap());
         let left = left
             .as_str()
-            .map(|text| text.with_argument("left"))
+            .map(|text| text.with_argument("left".into()))
             .map_err(|error| error.with_argument("left"))
             .unwrap();
         let same = same
             .as_str()
-            .map(|text| text.with_argument("right"))
+            .map(|text| text.with_argument("right".into()))
             .map_err(|error| error.with_argument("right"))
             .unwrap();
         let different = different
             .as_str()
-            .map(|text| text.with_argument("left"))
+            .map(|text| text.with_argument("left".into()))
             .map_err(|error| error.with_argument("left"))
             .unwrap();
 
@@ -745,12 +751,12 @@ mod tests {
         let value = XlValueRef::from_array_cell(&raw).unwrap();
         let left = value
             .as_str()
-            .map(|text| text.with_argument("left"))
+            .map(|text| text.with_argument("left".into()))
             .map_err(|error| error.with_argument("left"))
             .unwrap();
         let right = value
             .as_str()
-            .map(|text| text.with_argument("right"))
+            .map(|text| text.with_argument("right".into()))
             .map_err(|error| error.with_argument("right"))
             .unwrap();
 
@@ -926,7 +932,7 @@ mod tests {
                 xltype: xlfn_sys::XLTYPE_MULTI,
             };
             let value = XlValueRef::from_array_cell(&raw).unwrap();
-            let result = XlArrayRef::from_excel(value, "values");
+            let result = XlArrayRef::from_excel(value, "values".into());
             assert!(
                 matches!((result).as_ref().map_err(crate::error::construct::view),
                     Err(crate::error::construct::ErrorView::Input {
@@ -958,7 +964,7 @@ mod tests {
             xltype: xlfn_sys::XLTYPE_MULTI,
         };
         let value = XlValueRef::from_array_cell(&raw).unwrap();
-        let array = XlArrayRef::from_excel(value, "values").unwrap();
+        let array = XlArrayRef::from_excel(value, "values".into()).unwrap();
         assert_eq!(array.get(0, 0).unwrap().value_type(), XlValueType::String);
         assert_eq!(
             array.cells().next().unwrap().value_type(),

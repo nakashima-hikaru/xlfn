@@ -17,6 +17,7 @@ use xlfn_sys::{
 
 struct EventAddin;
 
+impl crate::__private::v1::ExcelAddinDefinition for EventAddin {}
 impl crate::Addin for EventAddin {
     #[cfg(feature = "rtd")]
     type RtdSubscription = ();

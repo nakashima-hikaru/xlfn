@@ -107,10 +107,11 @@ unsafe impl RtdSubscription for BoxedRtdSubscription {
 
 /// Transfers a concrete subscription into an add-in's common subscription owner.
 ///
-/// A single subscription type already implements this conversion to itself.
-/// Use [`crate::rtd_subscriptions!`] to declare a closed enum of several types
-/// and generate their ownership-preserving conversions and barrier delegation.
-/// Ordinary `From` or `Into` implementations do not establish this contract.
+/// This is framework plumbing, not an extension point. A single subscription
+/// type converts to itself, the built-in channel and multiplexed subscriptions
+/// convert to [`BoxedRtdSubscription`], and [`crate::rtd_subscriptions!`]
+/// generates conversions into its closed enum. Ordinary `From` or `Into`
+/// implementations do not establish this contract.
 ///
 /// # Safety
 ///
@@ -127,6 +128,12 @@ unsafe impl RtdSubscription for BoxedRtdSubscription {
         unreachable_pub,
         reason = "Conversion is internal to handle transport and protocol tests without the RTD API"
     )
+)]
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be owned by the add-in's RTD subscription owner `{E}`",
+    label = "this source's subscriptions do not fit `Addin::RtdSubscription`",
+    note = "with `BoxedRtdSubscription`, wrap the source in `BoxedRtdSource::new(..)`; otherwise declare an owner that lists `{Self}` with `xlfn::rtd_subscriptions!`"
 )]
 pub unsafe trait IntoRtdSubscription<E: RtdSubscription>: RtdSubscription {
     /// Moves every subscription obligation into the returned common owner.

@@ -141,7 +141,7 @@ pub(super) fn prepare(input: DeriveInput) -> syn::Result<TokenStream> {
             type Prepared = Self;
             fn prepare(
                 value: #krate::value::raw::XlValueRef<#lifetime>,
-                argument: &'static ::core::primitive::str,
+                argument: #krate::value::ArgumentName,
                 identity: &mut #krate::value::InputIdentityEncoder,
             ) -> #krate::XllResult<Self> {
                 <Self as #krate::value::FromExcel<#lifetime>>::from_excel_with_identity(value, argument, identity)

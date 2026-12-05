@@ -124,21 +124,43 @@ impl<E: RtdSubscription> SourceRegistration<E> {
     }
 }
 
+/// Adapts any source to an add-in whose owner is
+/// [`BoxedRtdSubscription`](crate::rtd::BoxedRtdSubscription).
+///
+/// The built-in channel and multiplexed sources can be registered directly.
+/// Wrap other sources, including ones returned as `impl RtdSource`, so that
+/// each successful subscription is boxed into the common owner:
+/// `context.rtd().register(BoxedRtdSource::new(source))`. Boxing moves the
+/// original subscription's complete cancellation and shutdown barrier.
 #[cfg(feature = "rtd")]
-impl SourceRegistration<crate::BoxedRtdSubscription> {
-    pub(crate) fn register_erased<S: RtdSource>(&self, source: S) -> XllResult<RtdSourceHandle> {
-        self.register(BoxedSubscriptionSource(source))
-            .map(RtdSourceHandle::erase)
+pub struct BoxedRtdSource<S>(S);
+
+#[cfg(feature = "rtd")]
+impl<S: RtdSource> BoxedRtdSource<S> {
+    /// Wraps `source` so that its subscriptions are boxed.
+    #[must_use]
+    pub const fn new(source: S) -> Self {
+        Self(source)
+    }
+
+    /// Returns the wrapped source.
+    #[must_use]
+    pub fn into_inner(self) -> S {
+        self.0
     }
 }
 
 #[cfg(feature = "rtd")]
-struct BoxedSubscriptionSource<S>(S);
+impl<S> std::fmt::Debug for BoxedRtdSource<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BoxedRtdSource").finish_non_exhaustive()
+    }
+}
 
 // SAFETY: sink transfer and source shutdown delegate to the original source.
 // Boxing the successful subscription moves its complete barrier obligation.
 #[cfg(feature = "rtd")]
-unsafe impl<S: RtdSource> RtdSource for BoxedSubscriptionSource<S> {
+unsafe impl<S: RtdSource> RtdSource for BoxedRtdSource<S> {
     type Value = S::Value;
     type Subscription = crate::BoxedRtdSubscription;
 

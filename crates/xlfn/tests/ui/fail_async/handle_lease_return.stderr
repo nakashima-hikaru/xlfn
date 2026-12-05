@@ -81,5 +81,5 @@ error[E0277]: `xlfn::handle::HandleLease<'_, Dataset>` cannot be converted into 
              f32
              f64
            and $N others
-   = note: required for `xlfn::handle::HandleLease<'_, Dataset>` to implement `xlfn::__private::v1::ExcelReturn`
+   = note: required for `xlfn::handle::HandleLease<'_, Dataset>` to implement `ExcelReturn`
    = note: this error originates in the attribute macro `excel_function` (in Nightly builds, run with -Z macro-backtrace for more info)

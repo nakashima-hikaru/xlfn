@@ -240,11 +240,17 @@ impl std::iter::FusedIterator for ReferenceAreas<'_> {}
 )]
 pub trait FromExcelReference<'call>: Sized {
     /// Converts and validates a call-scoped reference, naming errors with `argument`.
-    fn from_excel_reference(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self>;
+    fn from_excel_reference(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self>;
 }
 
 impl<'call> FromExcelReference<'call> for ExcelReference<'call> {
-    fn from_excel_reference(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel_reference(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
         let kind = match value.value_type() {
             XlValueType::SimpleReference => {
                 // SAFETY: xltypeSRef selects the sref union member.
@@ -255,7 +261,7 @@ impl<'call> FromExcelReference<'call> for ExcelReference<'call> {
                         InputError::Malformed("SRef count must be one"),
                     ));
                 }
-                ReferenceKind::SameSheet(ReferenceArea::parse(sref.reference, argument)?)
+                ReferenceKind::SameSheet(ReferenceArea::parse(sref.reference, argument.as_str())?)
             }
             XlValueType::Reference => {
                 // SAFETY: xltypeRef selects the mref union member.
@@ -285,7 +291,7 @@ impl<'call> FromExcelReference<'call> for ExcelReference<'call> {
                 // SAFETY: Excel's variable-length XLMREF12 table contains count entries.
                 let areas = unsafe { slice::from_raw_parts(first, count) };
                 for area in areas {
-                    ReferenceArea::parse(*area, argument)?;
+                    ReferenceArea::parse(*area, argument.as_str())?;
                 }
                 ReferenceKind::Sheet {
                     sheet_id: SheetId(mref.sheet_id),
@@ -324,7 +330,7 @@ where
     // SAFETY: The generated wrapper forwards Excel's live call argument.
     let borrowed =
         unsafe { XlValueRef::from_raw(raw) }.map_err(|error| error.with_argument(argument))?;
-    T::from_excel_reference(borrowed, argument)
+    T::from_excel_reference(borrowed, argument.into())
 }
 
 #[cfg(test)]

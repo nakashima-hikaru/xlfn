@@ -232,7 +232,10 @@ fn prepared_matrix_ref_preserves_eager_policy_for_borrowed_text_and_custom_copy(
     #[derive(Clone, Copy)]
     struct Custom(f64);
     impl<'call> FromExcel<'call> for Custom {
-        fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+        fn from_excel(
+            value: XlValueRef<'call>,
+            argument: crate::value::ArgumentName,
+        ) -> XllResult<Self> {
             f64::from_excel(value, argument).map(Self)
         }
     }
@@ -245,7 +248,7 @@ fn prepared_matrix_ref_preserves_eager_policy_for_borrowed_text_and_custom_copy(
         type Prepared = Self;
         fn prepare(
             _: XlValueRef<'call>,
-            _: &'static str,
+            _: crate::value::ArgumentName,
             _: &mut InputIdentityEncoder,
         ) -> XllResult<Self::Prepared> {
             panic!("custom MatrixRef must retain its existing eager conversion")
@@ -297,7 +300,7 @@ fn prepared_matrix_ref_keeps_array_budget_errors_before_element_conversion() {
         _value: u8,
     }
     impl<'call> FromExcel<'call> for WideCell {
-        fn from_excel(_: XlValueRef<'call>, _: &'static str) -> XllResult<Self> {
+        fn from_excel(_: XlValueRef<'call>, _: crate::value::ArgumentName) -> XllResult<Self> {
             panic!("array budget must reject before element conversion")
         }
     }
@@ -310,7 +313,7 @@ fn prepared_matrix_ref_keeps_array_budget_errors_before_element_conversion() {
         type Prepared = ();
         fn prepare(
             _: XlValueRef<'call>,
-            _: &'static str,
+            _: crate::value::ArgumentName,
             _: &mut InputIdentityEncoder,
         ) -> XllResult<Self::Prepared> {
             panic!("array budget must reject before element preparation")

@@ -4,6 +4,7 @@ struct State;
 
 struct OldExportAddin;
 
+impl xlfn::__private::v1::ExcelAddinDefinition for OldExportAddin {}
 impl Addin for OldExportAddin {
     xlfn::__private::v1::__xlfn_addin_rtd_types!(@default);
     type SharedState = State;

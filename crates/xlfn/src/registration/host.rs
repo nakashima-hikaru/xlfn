@@ -374,7 +374,7 @@ fn decode_registration_id(
     }
     let id = result
         .borrow()
-        .and_then(|value| f64::from_excel(value, "registration"))?;
+        .and_then(|value| f64::from_excel(value, "registration".into()))?;
     if !valid_registration_id(id) {
         return Err(unexpected_result(ExcelApiFunction::Register));
     }
@@ -396,7 +396,7 @@ fn decode_registration_id_result(
         XlValueType::Number => {
             let id = result
                 .borrow()
-                .and_then(|value| f64::from_excel(value, "registration recovery"))?;
+                .and_then(|value| f64::from_excel(value, "registration recovery".into()))?;
             if !valid_registration_id(id) {
                 return Err(unexpected_result(ExcelApiFunction::Evaluate));
             }
@@ -489,6 +489,7 @@ pub(crate) struct ModuleName {
 impl<'call, M: InputMode> ExcelParameterSealed<'call, M> for ModuleName {}
 
 impl<'call, M: InputMode> ExcelParameter<'call, M> for ModuleName {
+    type ParameterKind = crate::value::input::WorksheetParameter;
     type Prepared = !;
     fn materialize_prepared(value: !) -> XllResult<Self> {
         match value {}

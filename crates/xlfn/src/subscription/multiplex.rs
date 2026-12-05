@@ -848,6 +848,16 @@ unsafe impl<T: Send + 'static, D: RtdDeliveryPolicy> RtdSubscription
     }
 }
 
+// SAFETY: boxing moves the exact owner and its complete barrier into
+// `BoxedRtdSubscription`, which delegates both operations to it.
+unsafe impl<T: Send + 'static, D: RtdDeliveryPolicy>
+    crate::IntoRtdSubscription<crate::BoxedRtdSubscription> for RtdMultiplexedSubscription<T, D>
+{
+    fn into_rtd_subscription(self) -> crate::BoxedRtdSubscription {
+        crate::BoxedRtdSubscription::new(self)
+    }
+}
+
 // SAFETY: an attached channel is locally owned until registration succeeds;
 // rollback and unwinding revoke its sink through Drop. The shared producer
 // receives only safe senders. Every successful subscription owns its channel

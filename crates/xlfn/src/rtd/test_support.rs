@@ -81,6 +81,8 @@ impl TestNotifierState {
 #[cfg(all(feature = "rtd", any(not(target_os = "windows"), feature = "handles")))]
 pub(crate) struct TestRtdAddin<E>(std::marker::PhantomData<fn() -> E>);
 #[cfg(all(feature = "rtd", any(not(target_os = "windows"), feature = "handles")))]
+impl<E: crate::RtdSubscription> crate::__private::v1::ExcelAddinDefinition for TestRtdAddin<E> {}
+#[cfg(all(feature = "rtd", any(not(target_os = "windows"), feature = "handles")))]
 impl<E: crate::RtdSubscription> crate::Addin for TestRtdAddin<E> {
     #[cfg(feature = "rtd")]
     type RtdSubscription = E;

@@ -1,10 +1,10 @@
-error[E0277]: the trait bound `xlfn::value::Matrix<xlfn::value::Matrix<f64>>: xlfn::__private::v1::ExcelReturn` is not satisfied
+error[E0277]: the trait bound `xlfn::value::Matrix<xlfn::value::Matrix<f64>>: ExcelReturn` is not satisfied
  --> tests/ui/fail/nested_return_array.rs:7:13
   |
 7 | fn bad() -> Matrix<Matrix<f64>> {
-  |             ^^^^^^^^^^^^^^^^^^^ the trait `xlfn::__private::v1::ExcelReturn` is not implemented for `xlfn::value::Matrix<xlfn::value::Matrix<f64>>`
+  |             ^^^^^^^^^^^^^^^^^^^ the trait `ExcelReturn` is not implemented for `xlfn::value::Matrix<xlfn::value::Matrix<f64>>`
   |
-help: the trait `xlfn::__private::v1::ExcelReturn` is conditionally implemented for `xlfn::value::Matrix<T>`
+help: the trait `ExcelReturn` is conditionally implemented for `xlfn::value::Matrix<T>`
  --> src/call_return/collections.rs
   |
   | impl<T: IntoExcel> crate::call_return::ExcelReturn for Matrix<T> {
@@ -38,13 +38,13 @@ note: required by a bound in `xlfn::__private::v1::assert_main_thread_return`
   | pub fn assert_main_thread_return<T: MainThreadReturn>() {}
   |                                     ^^^^^^^^^^^^^^^^ required by this bound in `assert_main_thread_return`
 
-error[E0277]: the trait bound `xlfn::value::Matrix<xlfn::value::Matrix<f64>>: xlfn::__private::v1::ExcelReturn` is not satisfied
+error[E0277]: the trait bound `xlfn::value::Matrix<xlfn::value::Matrix<f64>>: ExcelReturn` is not satisfied
  --> tests/ui/fail/nested_return_array.rs:6:1
   |
 6 | #[excel_function(name = "FAIL.NESTED.ARRAY")]
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `xlfn::__private::v1::ExcelReturn` is not implemented for `xlfn::value::Matrix<xlfn::value::Matrix<f64>>`
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `ExcelReturn` is not implemented for `xlfn::value::Matrix<xlfn::value::Matrix<f64>>`
   |
-help: the trait `xlfn::__private::v1::ExcelReturn` is conditionally implemented for `xlfn::value::Matrix<T>`
+help: the trait `ExcelReturn` is conditionally implemented for `xlfn::value::Matrix<T>`
  --> src/call_return/collections.rs
   |
   | impl<T: IntoExcel> crate::call_return::ExcelReturn for Matrix<T> {

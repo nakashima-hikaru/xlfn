@@ -24,7 +24,7 @@ impl Addin for ErasedAddin {
                 let _captured = initial;
                 Ok(())
             }),
-        ))?;
+        ))?.erase();
         let label = "captured source".to_owned();
         let shared = context.rtd().register(RtdMultiplexedSource::new(
             RtdLatest,
@@ -32,7 +32,7 @@ impl Addin for ErasedAddin {
                 drop(label);
                 Ok(())
             },
-        ))?;
+        ))?.erase();
         Ok(Opened::new(State { blocking, shared }))
     }
 }

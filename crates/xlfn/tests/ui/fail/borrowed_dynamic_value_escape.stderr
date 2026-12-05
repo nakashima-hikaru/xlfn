@@ -11,8 +11,8 @@ error: lifetime may not live long enough
    |
 10 | fn escape_cell<'call>(array: &ExcelArrayRef<'call>) -> XllResult<Option<ExcelCellRef<'static>>> {
    |                ----- lifetime `'call` defined here
-11 |     array.get(0, 0)
-   |     ^^^^^^^^^^^^^^^ returning this value requires that `'call` must outlive `'static`
+11 |     array.try_get(0, 0)
+   |     ^^^^^^^^^^^^^^^^^^^ returning this value requires that `'call` must outlive `'static`
 
 error: lifetime may not live long enough
   --> tests/ui/fail/borrowed_dynamic_value_escape.rs:18:9

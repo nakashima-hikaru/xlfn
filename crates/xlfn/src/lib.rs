@@ -116,6 +116,18 @@ mod registration;
 mod return_abi;
 #[cfg(feature = "rtd")]
 /// Typed real-time subscriptions, producers, and bounded delivery policies.
+///
+/// Build sources from [`RtdMultiplexedSource`](rtd::RtdMultiplexedSource) (one
+/// shared connection for many topics) or
+/// [`RtdChannelSource`](rtd::RtdChannelSource) (one blocking job per topic).
+/// Neither requires `unsafe`, and both work with
+/// [`BoxedRtdSubscription`].
+///
+/// [`RtdSource`](rtd::RtdSource) and [`RtdSubscription`]
+/// are the low-level protocol behind those adapters. They are `unsafe` to
+/// implement because an [`RtdSink`](rtd::RtdSink) does not keep the runtime
+/// alive: the implementation must prove that every sink user stops before
+/// disconnection returns.
 pub mod rtd;
 mod runtime;
 mod runtime_components;
@@ -320,13 +332,12 @@ pub mod task {
     pub use crate::cancellation::{CancellationGuarantee, CancellationToken, Cancelled};
 }
 
-/// Efficient construction of Excel array return values.
+/// Worksheet function return types and efficient array construction.
 pub mod output {
+    pub use crate::call_return::ExcelReturn;
     pub use crate::return_abi::{
-        ExcelArrayBuilder, ExcelArrayOutput, MAX_MODULE_NUMERIC_RETURN_BYTES,
-        MAX_NUMERIC_RETURN_BYTES, MAX_PROCESS_NUMERIC_RETURN_BYTES,
-        MAX_THREAD_NUMERIC_RETURN_BYTES, NumericArrayBuilder, NumericArrayOutput,
-        NumericReturnMemoryMetrics, numeric_return_memory_metrics,
+        ExcelArrayBuilder, ExcelArrayOutput, NumericArrayBuilder, NumericArrayOutput,
+        NumericReturnLimits, NumericReturnMemoryMetrics, numeric_return_memory_metrics,
     };
 }
 

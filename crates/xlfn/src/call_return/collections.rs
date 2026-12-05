@@ -10,6 +10,7 @@ impl crate::call_return::ExcelReturnSealed for crate::return_abi::ExcelArrayOutp
 impl crate::call_return::ExcelReturn for crate::return_abi::ExcelArrayOutput {
     type InputMode = PlainInputMode;
     type Payload = crate::return_abi::ExcelArrayOutput;
+    type ImplicitAbi = crate::call_return::Xloper12Return;
 
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         self,
@@ -30,6 +31,7 @@ impl<T: IntoExcel> crate::call_return::ExcelReturnSealed for Matrix<T> {}
 impl<T: IntoExcel> crate::call_return::ExcelReturn for Matrix<T> {
     type InputMode = PlainInputMode;
     type Payload = crate::return_abi::ExcelArrayOutput;
+    type ImplicitAbi = crate::call_return::Xloper12Return;
 
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         self,
@@ -56,6 +58,7 @@ impl<T: IntoExcel> crate::call_return::ExcelReturnSealed for Row<T> {}
 impl<T: IntoExcel> crate::call_return::ExcelReturn for Row<T> {
     type InputMode = PlainInputMode;
     type Payload = crate::return_abi::ExcelArrayOutput;
+    type ImplicitAbi = crate::call_return::Xloper12Return;
 
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         self,
@@ -80,6 +83,7 @@ impl<T: IntoExcel> crate::call_return::ExcelReturnSealed for Column<T> {}
 impl<T: IntoExcel> crate::call_return::ExcelReturn for Column<T> {
     type InputMode = PlainInputMode;
     type Payload = crate::return_abi::ExcelArrayOutput;
+    type ImplicitAbi = crate::call_return::Xloper12Return;
 
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         self,

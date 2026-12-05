@@ -47,6 +47,7 @@ pub(crate) fn expand_excel_handle_object(
         {
             type InputMode = #krate::__private::v1::FormulaInputMode;
             type Payload = #krate::__private::v1::XlScalarOutput;
+            type ImplicitAbi = #krate::__private::v1::Xloper12Return;
 
             fn invoke<__E: #krate::__private::v1::RtdSubscription, __C: #krate::__private::v1::RtdSourceCatalog<__E>>(
                 __context: &mut #krate::__private::v1::ReturnContext<'_, '_, Self::InputMode, __E, __C>,

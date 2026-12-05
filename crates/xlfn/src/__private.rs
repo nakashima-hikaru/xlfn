@@ -56,6 +56,8 @@ pub mod v1 {
     #[cfg(feature = "async")]
     use std::future::Future;
 
+    #[doc(hidden)]
+    pub use crate::addin_impl::ExcelAddinDefinition;
     use crate::addin_impl::{Addin, PhysicallyUnloadableAddin};
     use crate::boundary::host::{host_auto_close, host_auto_remove};
     pub use crate::call::{
@@ -163,12 +165,12 @@ pub mod v1 {
     #[doc(hidden)]
     pub use crate::call_return::{
         AsyncReturn, ExcelReturn, ExcelReturnSealed, MacroSheetReturn, MainThreadReturn,
-        ThreadSafeReturn, VolatileReturn,
+        ThreadSafeReturn, VolatileReturn, Xloper12Return,
     };
     #[doc(hidden)]
     pub use crate::call_return::{
-        assert_async_return, assert_macro_sheet_return, assert_main_thread_return,
-        assert_thread_safe_return, assert_volatile_return,
+        assert_async_return, assert_implicit_xloper12_return, assert_macro_sheet_return,
+        assert_main_thread_return, assert_thread_safe_return, assert_volatile_return,
     };
     pub use crate::return_abi::XlScalarOutput;
     #[doc(hidden)]
@@ -223,6 +225,7 @@ pub mod v1 {
     ) where
         R: ExcelReturn,
         T: ExcelParameter<'call, R::InputMode>,
+        T::ParameterKind: crate::value::input::ValidWorksheetParameter,
     {
     }
 
@@ -1411,6 +1414,7 @@ pub mod v1 {
 
         struct CallbackAddin;
 
+        impl crate::__private::v1::ExcelAddinDefinition for CallbackAddin {}
         impl crate::Addin for CallbackAddin {
             #[cfg(feature = "rtd")]
             type RtdSubscription = ();
@@ -1538,6 +1542,7 @@ pub mod v1 {
         static OPEN_CALLS: AtomicUsize = AtomicUsize::new(0);
         static QUIESCE_CALLS: AtomicUsize = AtomicUsize::new(0);
 
+        impl crate::__private::v1::ExcelAddinDefinition for ErrorBeforeState {}
         impl Addin for ErrorBeforeState {
             #[cfg(feature = "rtd")]
             type RtdSubscription = ();
@@ -1568,6 +1573,8 @@ pub mod v1 {
         #[cfg(any(not(target_os = "windows"), feature = "async", feature = "handles"))]
         struct ErrorAfterEventRegistration;
 
+        #[cfg(any(not(target_os = "windows"), feature = "async", feature = "handles"))]
+        impl crate::__private::v1::ExcelAddinDefinition for ErrorAfterEventRegistration {}
         #[cfg(any(not(target_os = "windows"), feature = "async", feature = "handles"))]
         impl Addin for ErrorAfterEventRegistration {
             #[cfg(feature = "rtd")]
@@ -1863,7 +1870,7 @@ mod tests {
         };
         // The raw root and its counted UTF-16 buffer remain live for decoding.
         let value = crate::value::XlValueRef::from_array_cell(&raw).unwrap();
-        Mode::from_excel(value, "mode")
+        Mode::from_excel(value, "mode".into())
     }
 
     #[test]

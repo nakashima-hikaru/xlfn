@@ -63,6 +63,7 @@ impl Drop for LifecycleState {
 
 struct ResidentEventAddin;
 
+impl crate::__private::v1::ExcelAddinDefinition for ResidentEventAddin {}
 impl Addin for ResidentEventAddin {
     #[cfg(feature = "rtd")]
     type RtdSubscription = ();

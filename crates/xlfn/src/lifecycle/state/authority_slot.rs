@@ -173,6 +173,7 @@ mod tests {
         }
     }
     struct PayloadAddin;
+    impl crate::__private::v1::ExcelAddinDefinition for PayloadAddin {}
     impl crate::Addin for PayloadAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();
@@ -227,6 +228,7 @@ mod tests {
     }
 
     struct StagedPayloadAddin;
+    impl crate::__private::v1::ExcelAddinDefinition for StagedPayloadAddin {}
     impl crate::Addin for StagedPayloadAddin {
         #[cfg(feature = "rtd")]
         type RtdSubscription = ();

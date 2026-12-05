@@ -24,7 +24,7 @@ impl Addin for CollectionConversionAddin {
 struct NumericMatrix(Matrix<f64>);
 
 impl<'call> FromExcel<'call> for NumericMatrix {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
         convert::matrix(value, argument, f64::from_excel).map(Self)
     }
 }
@@ -51,7 +51,7 @@ impl<'call> PrepareExcel<'call> for NumericMatrix {
 
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: xlfn::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self::Prepared> {
         Self::from_excel_with_identity(value, argument, identity)
@@ -65,7 +65,7 @@ impl<'call> PrepareExcel<'call> for NumericMatrix {
 struct OptionalMatrix(Option<Matrix<f64>>);
 
 impl<'call> FromExcel<'call> for OptionalMatrix {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
         convert::optional(value, argument, |value, argument| {
             convert::matrix(value, argument, f64::from_excel)
         })
@@ -76,7 +76,7 @@ impl<'call> FromExcel<'call> for OptionalMatrix {
 struct NumericVector(Vec<f64>);
 
 impl<'call> FromExcel<'call> for NumericVector {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
         convert::vector(value, argument, f64::from_excel).map(Self)
     }
 }
@@ -84,7 +84,7 @@ impl<'call> FromExcel<'call> for NumericVector {
 struct NumericColumn(Column<f64>);
 
 impl<'call> FromExcel<'call> for NumericColumn {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
         convert::column(value, argument, f64::from_excel).map(Self)
     }
 }
@@ -92,7 +92,7 @@ impl<'call> FromExcel<'call> for NumericColumn {
 struct TextRow<'call>(Row<XlStrRef<'call>>);
 
 impl<'call> FromExcel<'call> for TextRow<'call> {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
         convert::row(value, argument, |value, argument| value.as_str().map(|text| text.with_argument(argument)).map_err(|error| error.with_argument(argument))).map(Self)
     }
 }

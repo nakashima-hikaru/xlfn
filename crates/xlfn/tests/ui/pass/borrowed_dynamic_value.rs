@@ -17,7 +17,7 @@ impl Addin for App {
 }
 
 fn first_cell<'call>(array: &ExcelArrayRef<'call>) -> XllResult<Option<ExcelCellRef<'call>>> {
-    array.get(0, 0)
+    array.try_get(0, 0)
 }
 
 fn text_for_call<'call>(array: &ExcelArrayRef<'call>) -> XllResult<Option<&'call str>> {

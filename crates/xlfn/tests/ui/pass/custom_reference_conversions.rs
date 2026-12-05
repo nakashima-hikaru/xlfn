@@ -22,7 +22,7 @@ struct ReferenceMetadata {
 }
 
 impl<'call> FromExcelReference<'call> for ReferenceMetadata {
-    fn from_excel_reference(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel_reference(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
         let reference = ExcelReference::from_excel_reference(value, argument)?;
         let first = reference.areas().next().ok_or_else(|| {
             XllError::input(argument, xlfn::error::InputError::Malformed("empty reference"))
@@ -34,7 +34,7 @@ impl<'call> FromExcelReference<'call> for ReferenceMetadata {
 struct BorrowedReference<'call>(ExcelReference<'call>);
 
 impl<'call> FromExcelReference<'call> for BorrowedReference<'call> {
-    fn from_excel_reference(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel_reference(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
         ExcelReference::from_excel_reference(value, argument).map(Self)
     }
 }

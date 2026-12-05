@@ -2,6 +2,7 @@
 use super::{LogicalUnload, PhysicalUnload, Runtime, UnloadPolicy};
 
 struct PhysicalAddin;
+impl crate::__private::v1::ExcelAddinDefinition for PhysicalAddin {}
 impl crate::Addin for PhysicalAddin {
     crate::__private::v1::__xlfn_addin_rtd_types!(@default);
     type SharedState = ();

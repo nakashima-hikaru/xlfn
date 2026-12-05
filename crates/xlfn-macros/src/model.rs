@@ -353,6 +353,8 @@ pub(super) struct UdfSpecData {
     pub(super) arguments: Vec<ArgumentSpec>,
     pub(super) return_type: Type,
     pub(super) return_abi: xlfn_common::ReturnAbi,
+    /// No `return_abi` option chose XLOPER12, so the resolved type is checked.
+    pub(super) implicit_xloper12_return: bool,
     pub(super) handle_reuse: Option<bool>,
     pub(super) volatile: bool,
     pub(super) hidden: bool,
@@ -402,6 +404,8 @@ pub(super) struct UdfPlanData {
     pub(super) arguments: Vec<ArgumentPlan>,
     pub(super) return_type: Type,
     pub(super) return_abi: xlfn_common::ReturnAbi,
+    /// No `return_abi` option chose XLOPER12, so the resolved type is checked.
+    pub(super) implicit_xloper12_return: bool,
     pub(super) handle_reuse: Option<bool>,
     pub(super) volatile: bool,
     pub(super) hidden: bool,
@@ -651,6 +655,9 @@ pub(super) fn analyze(parsed: ParsedUdf) -> syn::Result<UdfSpec> {
         &execution,
         &crate_path,
     )?;
+    let implicit_xloper12_return = options.return_abi.is_none()
+        && !execution.is_async()
+        && return_abi == xlfn_common::ReturnAbi::Value12;
     let strict_inputs = match options.input_semantics.as_deref() {
         None => false,
         Some("strict") => true,
@@ -707,6 +714,7 @@ pub(super) fn analyze(parsed: ParsedUdf) -> syn::Result<UdfSpec> {
             arguments,
             return_type,
             return_abi,
+            implicit_xloper12_return,
             handle_reuse,
             volatile: options.volatile,
             hidden: options.hidden,
@@ -1359,6 +1367,7 @@ pub(super) fn lower(spec: UdfSpec) -> UdfPlan {
             arguments,
             return_type: spec.return_type,
             return_abi: spec.return_abi,
+            implicit_xloper12_return: spec.implicit_xloper12_return,
             handle_reuse: spec.handle_reuse,
             volatile: spec.volatile,
             hidden: spec.hidden,

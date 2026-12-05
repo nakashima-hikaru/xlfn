@@ -4,7 +4,7 @@ use crate::host_api::ExcelHost;
 pub use crate::source_catalog::{DynamicRtdSources, RtdSourceCatalog};
 #[cfg(feature = "rtd")]
 pub use crate::subscription::{
-    IntoRtdSubscription, IntoRtdValue, NoTopicValidator, RtdBatchSendError, RtdCapacity,
+    BoxedRtdSource, IntoRtdValue, NoTopicValidator, RtdBatchSendError, RtdCapacity,
     RtdChannelSource, RtdChannelSubscription, RtdDelivery, RtdDeliveryPolicy, RtdFifo, RtdLatest,
     RtdLimits, RtdMultiplexedSource, RtdMultiplexedSubscription, RtdPendingBatch, RtdPendingValue,
     RtdProducerErrorPolicy, RtdSendError, RtdSender, RtdSink, RtdSource, RtdSourceContext,
@@ -24,12 +24,8 @@ pub(crate) mod test_support;
 /// [`crate::addin_impl::MainThreadContext`] only exposes this narrow entry point and
 /// does not know how generation services are composed.
 #[cfg(feature = "rtd")]
-pub struct RtdCallContext<
-    'call,
-    E: crate::RtdSubscription = (),
-    C: crate::RtdSourceCatalog<E> = crate::DynamicRtdSources<E>,
-> {
-    generation: RtdGenerationAccess<'call, E, C>,
+pub struct RtdCallContext<'call, A: crate::Addin> {
+    generation: RtdGenerationAccess<'call, A::RtdSubscription, A::RtdSources>,
     host: ExcelHost<'call>,
 }
 
@@ -59,9 +55,9 @@ impl<'call, E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>>
 }
 
 #[cfg(feature = "rtd")]
-impl<'call, E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>> RtdCallContext<'call, E, C> {
+impl<'call, A: crate::Addin> RtdCallContext<'call, A> {
     pub(crate) const fn new(
-        generation: RtdGenerationAccess<'call, E, C>,
+        generation: RtdGenerationAccess<'call, A::RtdSubscription, A::RtdSources>,
         host: ExcelHost<'call>,
     ) -> Self {
         Self { generation, host }
@@ -114,9 +110,9 @@ pub(crate) fn observe_subscription<E: crate::RtdSubscription, C: crate::RtdSourc
 }
 
 #[cfg(feature = "rtd")]
-impl<E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>> Copy for RtdCallContext<'_, E, C> {}
+impl<A: crate::Addin> Copy for RtdCallContext<'_, A> {}
 #[cfg(feature = "rtd")]
-impl<E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>> Clone for RtdCallContext<'_, E, C> {
+impl<A: crate::Addin> Clone for RtdCallContext<'_, A> {
     fn clone(&self) -> Self {
         *self
     }

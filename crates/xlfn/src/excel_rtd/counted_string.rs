@@ -193,7 +193,9 @@ mod benchmark {
             let topic = CountedString::new(&format!("handle:{}", black_box(LIFETIME_KEY))).unwrap();
             with_rtd_arguments(&encoded, &topic, |arguments| {
                 black_box(arguments);
-                self.read_result(|value| String::from_excel(value, "RTD handle").unwrap() == TOKEN);
+                self.read_result(|value| {
+                    String::from_excel(value, "RTD handle".into()).unwrap() == TOKEN
+                });
             });
         }
 

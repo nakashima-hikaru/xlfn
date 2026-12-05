@@ -200,7 +200,7 @@ impl<'call> ExcelHost<'call> {
 
     pub(crate) fn coerce(&self, reference: &ExcelReference<'_>) -> XllResult<ExcelValue> {
         self.coerce_with(reference, |value| {
-            <ExcelValue as FromExcel>::from_excel(value, "reference")
+            <ExcelValue as FromExcel>::from_excel(value, "reference".into())
         })
     }
 
@@ -209,7 +209,7 @@ impl<'call> ExcelHost<'call> {
         T: for<'value> FromExcel<'value>,
     {
         self.coerce_with(reference, |value| {
-            convert::matrix(value, "reference", T::from_excel)
+            convert::matrix(value, "reference".into(), T::from_excel)
         })
     }
 
@@ -219,7 +219,7 @@ impl<'call> ExcelHost<'call> {
             XL_SHEET_NM,
             ExcelApiFunction::SheetName,
             &arguments,
-            |result| <String as FromExcel>::from_excel(result.borrow()?, "reference"),
+            |result| <String as FromExcel>::from_excel(result.borrow()?, "reference".into()),
         )
     }
 
@@ -265,15 +265,15 @@ impl<'call> ExcelHost<'call> {
             |result| {
                 let value = result.borrow()?;
                 match value.value_type() {
-                    crate::value::XlValueType::Boolean => {
-                        Ok(if <bool as FromExcel>::from_excel(value, "reference")? {
+                    crate::value::XlValueType::Boolean => Ok(
+                        if <bool as FromExcel>::from_excel(value, "reference".into())? {
                             ExcelDateSystem::Mac1904
                         } else {
                             ExcelDateSystem::Windows1900
-                        })
-                    }
+                        },
+                    ),
                     crate::value::XlValueType::Error => Err(XllError::excel_value(
-                        <crate::ExcelError as FromExcel>::from_excel(value, "reference")?,
+                        <crate::ExcelError as FromExcel>::from_excel(value, "reference".into())?,
                     )),
                     _ => Err(crate::error::construct::excel_api(
                         ExcelApiFunction::GetDocument,
@@ -417,7 +417,7 @@ fn caller_location(value: XlValueRef<'_>) -> XllResult<CallerLocation> {
             InputError::Malformed("handle-producing functions require a worksheet caller"),
         ));
     }
-    let reference = ExcelReference::from_excel_reference(value, "caller")?;
+    let reference = ExcelReference::from_excel_reference(value, "caller".into())?;
     let mut areas = reference.areas();
     let area = areas.next().ok_or_else(single_cell_caller_error)?;
     if areas.next().is_some() || area.row_count() != 1 || area.column_count() != 1 {
@@ -568,8 +568,11 @@ mod date_tests {
     }
 
     fn reference(raw: &XLOPER12) -> ExcelReference<'_> {
-        ExcelReference::from_excel_reference(XlValueRef::from_array_cell(raw).unwrap(), "reference")
-            .unwrap()
+        ExcelReference::from_excel_reference(
+            XlValueRef::from_array_cell(raw).unwrap(),
+            "reference".into(),
+        )
+        .unwrap()
     }
 
     fn text(units: &mut [u16]) -> XLOPER12 {
@@ -1033,8 +1036,11 @@ mod coerce_tests {
     }
 
     fn reference(raw: &XLOPER12) -> ExcelReference<'_> {
-        ExcelReference::from_excel_reference(XlValueRef::from_array_cell(raw).unwrap(), "reference")
-            .unwrap()
+        ExcelReference::from_excel_reference(
+            XlValueRef::from_array_cell(raw).unwrap(),
+            "reference".into(),
+        )
+        .unwrap()
     }
 
     fn callback_text(units: &mut [u16]) -> XLOPER12 {
@@ -1069,7 +1075,7 @@ mod coerce_tests {
         let sum = host
             .coerce_with(&reference, |value| {
                 visited.set(true);
-                let array = XlArrayRef::from_excel(value, "reference")?;
+                let array = XlArrayRef::from_excel(value, "reference".into())?;
                 assert_eq!(
                     array.shape(),
                     crate::value::Shape {
@@ -1157,7 +1163,7 @@ mod coerce_tests {
         assert!(matches!(
             (host.coerce_with(&reference, |value| XlArrayRef::from_excel(
                 value,
-                "reference"
+                "reference".into()
             )
             .map(|_| ())))
             .as_ref()

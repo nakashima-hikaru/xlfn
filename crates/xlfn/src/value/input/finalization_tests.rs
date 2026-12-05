@@ -124,7 +124,10 @@ impl Drop for Retained {
     }
 }
 impl<'call> super::FromExcel<'call> for Observed {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
         f64::from_excel(value, argument).map(Self)
     }
 }
@@ -137,7 +140,7 @@ impl<'call> PrepareExcel<'call> for Observed {
     type Prepared = Retained;
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Retained> {
         let value = f64::from_excel(value, argument)?;

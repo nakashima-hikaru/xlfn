@@ -353,7 +353,10 @@ impl InputMode for FormulaInputMode {
 )]
 pub trait FromExcel<'call>: Sized {
     /// Converts a validated input view using `argument` for error context.
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self>;
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self>;
 
     /// Converts an owned input while recording its semantic identity.
     ///
@@ -365,7 +368,7 @@ pub trait FromExcel<'call>: Sized {
     #[inline(always)]
     fn from_excel_with_identity(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self>
     where
@@ -420,7 +423,7 @@ pub trait PrepareExcel<'call>: FromExcel<'call> + ExcelInputIdentity {
     /// Validates the entire input and records its identity before lookup.
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self::Prepared>;
     /// Consumes prepared state once on a miss to produce the user argument.
@@ -434,7 +437,7 @@ pub trait PrepareExcel<'call>: FromExcel<'call> + ExcelInputIdentity {
         cells: ExcelInputCells<'call>,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<PreparedExcelSequence<'call, Self, Self::Prepared>> {
-        cells.retain(|value, argument| Self::prepare(value, argument, identity))
+        cells.retain(|value, argument| Self::prepare(value, argument.into(), identity))
     }
 }
 
@@ -506,7 +509,7 @@ impl<'call> ExcelInputCells<'call> {
             let value = super::raw::checked_grid_cell(cell, self.argument)?;
             budget.include(value)?;
             // Built-in preparations have no owned resource or side effect.
-            T::prepare(value, self.argument, identity)?;
+            T::prepare(value, self.argument.into(), identity)?;
         }
         Ok(PreparedExcelSequence {
             state: SequenceState::Borrowed(self),
@@ -530,7 +533,7 @@ impl<'call> ExcelInputCells<'call> {
             }
             let value = super::raw::checked_grid_cell(cell, argument)?;
             budget.include(value)?;
-            f64::from_excel(value, argument)
+            f64::from_excel(value, argument.into())
         }))?;
         Ok(PreparedExcelSequence {
             state: SequenceState::Borrowed(self),
@@ -629,7 +632,7 @@ impl<'call, T: PrepareExcel<'call>> SequenceMaterializer<'call, T, T::Prepared>
         T::materialize(value)
     }
     fn borrowed(value: XlValueRef<'call>, argument: &'static str) -> XllResult<T> {
-        T::from_excel(value, argument)
+        T::from_excel(value, argument.into())
     }
 }
 #[doc(hidden)]
@@ -740,11 +743,32 @@ impl<T, P, D: ArgumentMaterializer<T, P>> PreparedArgument<T, P, D> {
     }
 }
 
+/// Marks parameter types that are genuine worksheet arguments.
+#[doc(hidden)]
+pub struct WorksheetParameter;
+
+/// Marks execution-context types rejected when declared as worksheet arguments.
+#[doc(hidden)]
+pub struct ContextAsArgument;
+
+/// Satisfied only by real worksheet arguments, not injected execution contexts.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "an execution context was declared as a worksheet argument",
+    label = "`#[excel_function]` did not recognize this parameter as an injected context",
+    note = "an injected context must be the first parameter; mark an aliased or renamed context type with `#[excel_context(main_thread)]`, `thread_safe`, `macro_sheet`, or `async`"
+)]
+pub trait ValidWorksheetParameter {}
+
+impl ValidWorksheetParameter for WorksheetParameter {}
+
 /// Framework-side argument dispatch used by generated ABI wrappers.
 #[doc(hidden)]
 pub trait ExcelParameter<'call, M: InputMode>:
     sealed::ExcelParameterSealed<'call, M> + Sized
 {
+    /// Distinguishes real worksheet arguments from unrecognized context types.
+    type ParameterKind;
     // Only context-free built-ins may be decoded again after lookup. Custom
     // prepared ownership and call-scoped resources must stay retained.
     fn borrowed_elements() -> bool {
@@ -816,6 +840,7 @@ pub trait ExcelParameter<'call, M: InputMode>:
 impl<'call, T: FromExcel<'call>> sealed::ExcelParameterSealed<'call, PlainInputMode> for T {}
 
 impl<'call, T: FromExcel<'call>> ExcelParameter<'call, PlainInputMode> for T {
+    type ParameterKind = WorksheetParameter;
     type Prepared = !;
     fn materialize_prepared(value: !) -> XllResult<Self> {
         match value {}
@@ -855,7 +880,7 @@ impl<'call, T: FromExcel<'call>> ExcelParameter<'call, PlainInputMode> for T {
         _: &mut DecodeCallContext<'_, 'call>,
         _: &mut (),
     ) -> XllResult<Self> {
-        T::from_excel(value, argument)
+        T::from_excel(value, argument.into())
     }
 
     fn encode_decoded(&self, _: &mut ()) {}
@@ -872,6 +897,7 @@ impl<'call, T> ExcelParameter<'call, FormulaInputMode> for T
 where
     T: PrepareExcel<'call>,
 {
+    type ParameterKind = WorksheetParameter;
     fn borrowed_elements() -> bool {
         T::__borrowed_elements(PreparationDispatch)
     }
@@ -879,7 +905,7 @@ where
         value: XlValueRef<'call>,
         argument: &'static str,
     ) -> XllResult<Self> {
-        T::from_excel(value, argument)
+        T::from_excel(value, argument.into())
     }
     type Prepared = T::Prepared;
     fn materialize_prepared(value: T::Prepared) -> XllResult<Self> {
@@ -892,7 +918,9 @@ where
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<PreparedParameter<'call, Self, FormulaInputMode>> {
         Ok(PreparedArgument::prepared(T::prepare(
-            value, argument, identity,
+            value,
+            argument.into(),
+            identity,
         )?))
     }
     type ElementPrepared = Self::Prepared;
@@ -929,7 +957,7 @@ where
         _: &mut DecodeCallContext<'_, 'call>,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self> {
-        T::from_excel_with_identity(value, argument, identity)
+        T::from_excel_with_identity(value, argument.into(), identity)
     }
 
     fn materialize_elements_borrowed(
@@ -2196,7 +2224,7 @@ mod preparation_tests {
                 }
                 .retain::<f64, Resource, ResourceMaterializer>(|value, argument| {
                     Ok(Resource {
-                        value: f64::from_excel(value, argument)?,
+                        value: f64::from_excel(value, argument.into())?,
                         drops: Arc::clone(&drops),
                         _owned: Box::new([0; 32]),
                     })
@@ -2224,7 +2252,7 @@ mod preparation_tests {
             }
             .retain::<f64, Resource, ResourceMaterializer>(|value, argument| {
                 Ok(Resource {
-                    value: f64::from_excel(value, argument)?,
+                    value: f64::from_excel(value, argument.into())?,
                     drops: Arc::clone(&drops),
                     _owned: Box::new([0; 32]),
                 })
@@ -2468,7 +2496,10 @@ mod preparation_tests {
         #[derive(Clone, Copy)]
         struct Observed(f64);
         impl<'call> FromExcel<'call> for Observed {
-            fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+            fn from_excel(
+                value: XlValueRef<'call>,
+                argument: crate::value::ArgumentName,
+            ) -> XllResult<Self> {
                 f64::from_excel(value, argument).map(Self)
             }
         }
@@ -2481,7 +2512,7 @@ mod preparation_tests {
             type Prepared = Retained;
             fn prepare(
                 value: XlValueRef<'call>,
-                argument: &'static str,
+                argument: crate::value::ArgumentName,
                 identity: &mut InputIdentityEncoder,
             ) -> XllResult<Retained> {
                 let value = f64::from_excel(value, argument)?;
@@ -2572,7 +2603,10 @@ mod preparation_tests {
         static CONVERSIONS: AtomicUsize = AtomicUsize::new(0);
         struct Observed(f64);
         impl<'call> FromExcel<'call> for Observed {
-            fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+            fn from_excel(
+                value: XlValueRef<'call>,
+                argument: crate::value::ArgumentName,
+            ) -> XllResult<Self> {
                 CONVERSIONS.fetch_add(1, Ordering::Relaxed);
                 f64::from_excel(value, argument).map(Self)
             }
@@ -2581,7 +2615,7 @@ mod preparation_tests {
             type Prepared = Box<f64>;
             fn prepare(
                 value: XlValueRef<'call>,
-                argument: &'static str,
+                argument: crate::value::ArgumentName,
                 identity: &mut InputIdentityEncoder,
             ) -> XllResult<Self::Prepared> {
                 Self::from_excel_with_identity(value, argument, identity)
@@ -2663,7 +2697,10 @@ mod eager_derive_tests {
     #[derive(crate::ExcelInputIdentity, crate::ExcelPrepare)]
     struct Positive(f64);
     impl<'call> FromExcel<'call> for Positive {
-        fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+        fn from_excel(
+            value: XlValueRef<'call>,
+            argument: crate::value::ArgumentName,
+        ) -> XllResult<Self> {
             CONVERSIONS.fetch_add(1, Ordering::Relaxed);
             let value = f64::from_excel(value, argument)?;
             if value < 0.0 {
@@ -2748,7 +2785,7 @@ mod eager_derive_tests {
             let raw = xlfn_sys::XLOPER12::number(value);
             let view = XlValueRef::from_array_cell(&raw).unwrap();
             let mut encoder = InputIdentityEncoder::new("value");
-            let prepared = <Positive as PrepareExcel>::prepare(view, "value", &mut encoder);
+            let prepared = <Positive as PrepareExcel>::prepare(view, "value".into(), &mut encoder);
             assert_eq!(prepared.is_ok(), valid);
             if let Ok(prepared) = prepared {
                 assert_eq!(CONVERSIONS.load(Ordering::Relaxed), 1);

@@ -46,8 +46,8 @@ pub use event::{
     diagnostic_stats,
 };
 pub use history::{
-    DiagnosticCursor, DiagnosticErrorKind, DiagnosticHistory, DiagnosticHistoryLimits,
-    DiagnosticHistoryReader, DiagnosticHistoryStats, DiagnosticPage, DiagnosticRecord,
+    DiagnosticCursor, DiagnosticHistory, DiagnosticHistoryLimits, DiagnosticHistoryReader,
+    DiagnosticHistoryStats, DiagnosticPage, DiagnosticRecord,
 };
 use worker::{AsyncDiagnosticSink, DiagnosticEventMetadata, DiagnosticObserver};
 
@@ -1384,7 +1384,10 @@ mod tests {
         assert_eq!(page.errors.len(), 2);
         assert_eq!(page.errors[0].excel_error, crate::ExcelError::NotAvailable);
         assert_eq!(page.errors[0].call_id.unwrap().get(), 17);
-        assert_eq!(page.errors[1].error_kind, DiagnosticErrorKind::Panic);
+        assert_eq!(
+            page.errors[1].error_kind,
+            crate::execution::UdfErrorKind::Panic
+        );
         assert_eq!(page.errors[1].message, "calculation panic detail");
         clear_diagnostic_sink().unwrap();
         let expected: Vec<_> = page

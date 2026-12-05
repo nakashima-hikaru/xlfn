@@ -77,6 +77,7 @@ pub use input::{ExcelInputIdentity, FromExcel, PrepareExcel};
 pub(crate) use input::{InputMode, PlainInputMode};
 use input::{PreparedArgument, PreparedElement, PreparedParameter, PreparedParameterSequence};
 pub use output::IntoExcel;
+pub use xlfn_engine::error::ArgumentName;
 
 pub use date::{CalendarDate, ExcelDateSystem, ExcelSerialDate};
 pub(crate) use matrix::validate_matrix_dimensions;
@@ -228,15 +229,31 @@ impl<'call> ExcelArrayRef<'call> {
         self.raw.is_empty()
     }
 
-    /// Reads a cell at zero-based coordinates, returning `None` out of bounds.
+    /// Reads a cell at zero-based coordinates, returning `Ok(None)` out of bounds.
     ///
-    /// A string is decoded into call-local storage on each access. Previously
-    /// returned cells stay valid when later accesses allocate more storage.
-    pub fn get(&self, row: usize, column: usize) -> XllResult<Option<ExcelCellRef<'call>>> {
+    /// Unlike the infallible `get` of the typed matrix views, reading a cell can
+    /// fail: a string is decoded into call-local storage on each access and is
+    /// rejected if its UTF-16 is invalid. Previously returned cells stay valid
+    /// when later accesses allocate more storage.
+    pub fn try_get(&self, row: usize, column: usize) -> XllResult<Option<ExcelCellRef<'call>>> {
         self.raw
             .get(row, column)
             .map(|value| decode_cell_ref(value, self.argument, self.scratch))
             .transpose()
+    }
+
+    /// Copies every cell into an owned [`Matrix<ExcelCellValue>`] without
+    /// allocating call-local scratch storage.
+    ///
+    /// Array strings are decoded directly into owned `String` values, so this
+    /// fails on invalid UTF-16 or allocation failure.
+    pub fn try_to_matrix(&self) -> XllResult<Matrix<ExcelCellValue>> {
+        let mut cells = try_allocate_cells(self.raw.len())?;
+        let argument = ArgumentName::new(self.argument);
+        for cell in self.raw.cells() {
+            cells.push(ExcelCellValue::from_excel(cell, argument)?);
+        }
+        Matrix::new(self.rows(), self.columns(), cells)
     }
 }
 
@@ -267,6 +284,90 @@ pub enum ExcelCellOutput {
     Error(ExcelError),
 }
 
+impl ExcelCellValue {
+    /// Converts this input cell into a worksheet result, using `blank` for a
+    /// blank cell.
+    ///
+    /// Excel cannot return a blank cell, so the caller chooses its meaning,
+    /// for example `ExcelCellOutput::String(String::new())` or
+    /// `ExcelCellOutput::Error(ExcelError::NotAvailable)`.
+    #[must_use]
+    pub fn into_output(self, blank: ExcelCellOutput) -> ExcelCellOutput {
+        match self {
+            Self::Number(value) => ExcelCellOutput::Number(value),
+            Self::Boolean(value) => ExcelCellOutput::Boolean(value),
+            Self::String(value) => ExcelCellOutput::String(value),
+            Self::Error(value) => ExcelCellOutput::Error(value),
+            Self::Blank => blank,
+        }
+    }
+}
+
+impl<'call> ExcelCellRef<'call> {
+    /// Copies this borrowed cell into an owned [`ExcelCellValue`].
+    #[must_use]
+    pub fn to_value(&self) -> ExcelCellValue {
+        (*self).into()
+    }
+
+    /// Copies this cell into a worksheet result, using `blank` for a blank
+    /// cell. See [`ExcelCellValue::into_output`].
+    #[must_use]
+    pub fn to_output(&self, blank: ExcelCellOutput) -> ExcelCellOutput {
+        self.to_value().into_output(blank)
+    }
+}
+
+impl<'call> From<ExcelCellRef<'call>> for ExcelCellValue {
+    fn from(value: ExcelCellRef<'call>) -> Self {
+        match value {
+            ExcelCellRef::Number(value) => Self::Number(value),
+            ExcelCellRef::Boolean(value) => Self::Boolean(value),
+            ExcelCellRef::String(value) => Self::String(value.to_owned()),
+            ExcelCellRef::Error(value) => Self::Error(value),
+            ExcelCellRef::Blank => Self::Blank,
+        }
+    }
+}
+
+impl From<ExcelCellOutput> for ExcelCellValue {
+    fn from(value: ExcelCellOutput) -> Self {
+        match value {
+            ExcelCellOutput::Number(value) => Self::Number(value),
+            ExcelCellOutput::Boolean(value) => Self::Boolean(value),
+            ExcelCellOutput::String(value) => Self::String(value),
+            ExcelCellOutput::Error(value) => Self::Error(value),
+        }
+    }
+}
+
+impl From<ExcelCellValue> for ExcelValue {
+    fn from(value: ExcelCellValue) -> Self {
+        Self::Scalar(value)
+    }
+}
+
+impl From<Matrix<ExcelCellValue>> for ExcelValue {
+    fn from(value: Matrix<ExcelCellValue>) -> Self {
+        Self::Array(value)
+    }
+}
+
+impl ExcelValueRef<'_> {
+    /// Copies this borrowed argument into an owned [`ExcelValue`].
+    ///
+    /// Array strings are decoded directly into owned strings without touching
+    /// call-local scratch storage, so this fails on invalid UTF-16 or
+    /// allocation failure.
+    pub fn try_to_value(&self) -> XllResult<ExcelValue> {
+        match self {
+            Self::Scalar(cell) => Ok(ExcelValue::Scalar(cell.to_value())),
+            Self::Missing => Ok(ExcelValue::Missing),
+            Self::Array(array) => array.try_to_matrix().map(ExcelValue::Array),
+        }
+    }
+}
+
 /// An input-only distinction between an omitted and a blank Excel argument.
 ///
 /// Excel does not preserve these meanings for UDF return values: both are
@@ -289,15 +390,18 @@ pub enum OptionalExcelValue<T> {
 )]
 impl<'call> FromExcel<'call> for f64 {
     #[inline]
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
         let number = match value.value_type() {
             // SAFETY: The root type selects the corresponding union member.
             XlValueType::Number => unsafe { value.raw.value.number },
             // SAFETY: The root type selects the corresponding union member.
             XlValueType::Integer => (unsafe { value.raw.value.integer }) as f64,
-            _ => return Err(value.wrong_type(argument, "number")),
+            _ => return Err(value.wrong_type(argument.as_str(), "number")),
         };
-        validate_finite_number(number, argument)
+        validate_finite_number(number, argument.as_str())
     }
 }
 
@@ -320,9 +424,12 @@ impl ExcelInputIdentity for f64 {
     reason = "XLOPER12 boolean union projection is audited here"
 )]
 impl<'call> FromExcel<'call> for bool {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
         if value.value_type() != XlValueType::Boolean {
-            return Err(value.wrong_type(argument, "boolean"));
+            return Err(value.wrong_type(argument.as_str(), "boolean"));
         }
         // SAFETY: XLTYPE_BOOL selects the boolean member.
         Ok(unsafe { value.raw.value.boolean } != 0)
@@ -359,19 +466,22 @@ fn number_to_integer<T>(
     reason = "XLOPER12 integer union projection is audited here"
 )]
 impl<'call> FromExcel<'call> for i32 {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
         match value.value_type() {
             // SAFETY: XLTYPE_INT selects the integer member.
             XlValueType::Integer => Ok(unsafe { value.raw.value.integer }),
             // SAFETY: XLTYPE_NUM selects the number member.
             XlValueType::Number => number_to_integer(
                 unsafe { value.raw.value.number },
-                argument,
+                argument.as_str(),
                 i32::MIN as f64,
                 i32::MAX as f64,
                 |number| number as i32,
             ),
-            _ => Err(value.wrong_type(argument, "integer")),
+            _ => Err(value.wrong_type(argument.as_str(), "integer")),
         }
     }
 }
@@ -387,7 +497,10 @@ impl ExcelInputIdentity for i32 {
     reason = "XLOPER12 integer union projection is audited here"
 )]
 impl<'call> FromExcel<'call> for i64 {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
         match value.value_type() {
             // SAFETY: XLTYPE_INT selects the integer member.
             XlValueType::Integer => Ok((unsafe { value.raw.value.integer }) as i64),
@@ -395,12 +508,12 @@ impl<'call> FromExcel<'call> for i64 {
             // SAFETY: XLTYPE_NUM selects the number member.
             XlValueType::Number => number_to_integer(
                 unsafe { value.raw.value.number },
-                argument,
+                argument.as_str(),
                 -((1_u64 << 53) as f64),
                 (1_u64 << 53) as f64,
                 |number| number as i64,
             ),
-            _ => Err(value.wrong_type(argument, "integer")),
+            _ => Err(value.wrong_type(argument.as_str(), "integer")),
         }
     }
 }
@@ -412,8 +525,11 @@ impl ExcelInputIdentity for i64 {
 }
 
 impl<'call> FromExcel<'call> for String {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
-        crate::utf16::decode_owned(value.utf16(argument)?, argument)
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
+        crate::utf16::decode_owned(value.utf16(argument.as_str())?, argument.as_str())
     }
 }
 
@@ -427,7 +543,7 @@ impl<'call> PrepareExcel<'call> for XlArrayRef<'call> {
     type Prepared = Self;
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self> {
         Self::from_excel_with_identity(value, argument, identity)
@@ -443,7 +559,7 @@ impl<'call> PrepareExcel<'call> for f64 {
     }
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self> {
         Self::from_excel_with_identity(value, argument, identity)
@@ -465,7 +581,7 @@ impl<'call> PrepareExcel<'call> for bool {
     }
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self> {
         Self::from_excel_with_identity(value, argument, identity)
@@ -487,7 +603,7 @@ impl<'call> PrepareExcel<'call> for i32 {
     }
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self> {
         Self::from_excel_with_identity(value, argument, identity)
@@ -509,7 +625,7 @@ impl<'call> PrepareExcel<'call> for i64 {
     }
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self> {
         Self::from_excel_with_identity(value, argument, identity)
@@ -531,7 +647,7 @@ impl<'call> PrepareExcel<'call> for ExcelError {
     }
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self> {
         Self::from_excel_with_identity(value, argument, identity)
@@ -553,7 +669,7 @@ impl<'call> PrepareExcel<'call> for ExcelSerialDate {
     }
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self> {
         Self::from_excel_with_identity(value, argument, identity)
@@ -572,7 +688,7 @@ impl<'call> PrepareExcel<'call> for ExcelCellValue {
     type Prepared = Self;
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self> {
         Self::from_excel_with_identity(value, argument, identity)
@@ -585,7 +701,7 @@ impl<'call> PrepareExcel<'call> for ExcelValue {
     type Prepared = Self;
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self> {
         Self::from_excel_with_identity(value, argument, identity)
@@ -642,12 +758,15 @@ impl<'call> PrepareExcel<'call> for String {
     type Prepared = PreparedString<'call>;
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self::Prepared> {
-        let units = value.utf16(argument)?;
+        let units = value.utf16(argument.as_str())?;
         identity.semantic_utf16(units)?;
-        Ok(PreparedString { units, argument })
+        Ok(PreparedString {
+            units,
+            argument: argument.as_str(),
+        })
     }
     fn materialize(value: Self::Prepared) -> XllResult<Self> {
         crate::utf16::decode_owned(value.units, value.argument)
@@ -663,6 +782,7 @@ impl<'call> PrepareExcel<'call> for String {
 impl<'call, M: InputMode> input::sealed::ExcelParameterSealed<'call, M> for &'call str {}
 
 impl<'call, M: InputMode> ExcelParameter<'call, M> for &'call str {
+    type ParameterKind = input::WorksheetParameter;
     type Prepared = PreparedBorrowedString<'call>;
 
     type ElementPrepared = !;
@@ -746,9 +866,12 @@ impl<'call, M: InputMode> ExcelParameter<'call, M> for &'call str {
     reason = "XLOPER12 error union projection is audited here"
 )]
 impl<'call> FromExcel<'call> for ExcelError {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
         if value.value_type() != XlValueType::Error {
-            return Err(value.wrong_type(argument, "Excel error"));
+            return Err(value.wrong_type(argument.as_str(), "Excel error"));
         }
         // SAFETY: XLTYPE_ERR selects the error member.
         let code = unsafe { value.raw.value.error };
@@ -764,7 +887,10 @@ impl ExcelInputIdentity for ExcelError {
 }
 
 impl<'call> FromExcel<'call> for ExcelSerialDate {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
         Self::new(
             <f64 as FromExcel>::from_excel(value, argument)?,
             ExcelDateSystem::Workbook,
@@ -953,6 +1079,7 @@ where
     M: InputMode,
     T: ExcelParameter<'call, M>,
 {
+    type ParameterKind = T::ParameterKind;
     fn borrowed_elements() -> bool {
         T::borrowed_elements()
     }
@@ -960,7 +1087,9 @@ where
         value: XlValueRef<'call>,
         argument: &'static str,
     ) -> XllResult<Self> {
-        convert::optional_value(value, argument, T::decode_borrowed_element)
+        convert::optional_value(value, argument.into(), |value, argument| {
+            T::decode_borrowed_element(value, argument.as_str())
+        })
     }
     type Prepared = OptionalExcelValue<PreparedParameter<'call, T, M>>;
     fn prepare(
@@ -980,8 +1109,8 @@ where
                 _ => 2,
             },
         );
-        let prepared = convert::optional_value(value, argument, |value, argument| {
-            T::prepare(value, argument, context, identity)
+        let prepared = convert::optional_value(value, argument.into(), |value, argument| {
+            T::prepare(value, argument.as_str(), context, identity)
         })?;
         Ok(PreparedArgument::prepared(prepared))
     }
@@ -1004,8 +1133,8 @@ where
                 _ => 2,
             },
         );
-        let prepared = convert::optional_value(value, argument, |value, argument| {
-            T::prepare_element(value, argument, context, identity)
+        let prepared = convert::optional_value(value, argument.into(), |value, argument| {
+            T::prepare_element(value, argument.as_str(), context, identity)
         })?;
         Ok(PreparedArgument::prepared(prepared))
     }
@@ -1067,8 +1196,8 @@ where
                 _ => 2,
             },
         );
-        convert::optional_value(value, argument, |value, argument| {
-            T::decode(value, argument, context, identity)
+        convert::optional_value(value, argument.into(), |value, argument| {
+            T::decode(value, argument.as_str(), context, identity)
         })
     }
 
@@ -1096,6 +1225,7 @@ where
     M: InputMode,
     T: ExcelParameter<'call, M>,
 {
+    type ParameterKind = T::ParameterKind;
     fn borrowed_elements() -> bool {
         T::borrowed_elements()
     }
@@ -1103,7 +1233,9 @@ where
         value: XlValueRef<'call>,
         argument: &'static str,
     ) -> XllResult<Self> {
-        convert::optional(value, argument, T::decode_borrowed_element)
+        convert::optional(value, argument.into(), |value, argument| {
+            T::decode_borrowed_element(value, argument.as_str())
+        })
     }
     type Prepared = Option<PreparedParameter<'call, T, M>>;
     fn prepare(
@@ -1119,8 +1251,8 @@ where
             identity,
             !matches!(value.value_type(), XlValueType::Missing | XlValueType::Nil),
         );
-        let prepared = convert::optional(value, argument, |value, argument| {
-            T::prepare(value, argument, context, identity)
+        let prepared = convert::optional(value, argument.into(), |value, argument| {
+            T::prepare(value, argument.as_str(), context, identity)
         })?;
         Ok(PreparedArgument::prepared(prepared))
     }
@@ -1139,8 +1271,8 @@ where
             identity,
             !matches!(value.value_type(), XlValueType::Missing | XlValueType::Nil),
         );
-        let prepared = convert::optional(value, argument, |value, argument| {
-            T::prepare_element(value, argument, context, identity)
+        let prepared = convert::optional(value, argument.into(), |value, argument| {
+            T::prepare_element(value, argument.as_str(), context, identity)
         })?;
         Ok(PreparedArgument::prepared(prepared))
     }
@@ -1189,8 +1321,8 @@ where
             identity,
             !matches!(value.value_type(), XlValueType::Missing | XlValueType::Nil),
         );
-        convert::optional(value, argument, |value, argument| {
-            T::decode(value, argument, context, identity)
+        convert::optional(value, argument.into(), |value, argument| {
+            T::decode(value, argument.as_str(), context, identity)
         })
     }
 
@@ -1217,6 +1349,7 @@ where
     M: InputMode,
     T: ExcelParameter<'call, M>,
 {
+    type ParameterKind = T::ParameterKind;
     type Prepared = (usize, usize, T::Elements);
     fn prepare(
         value: XlValueRef<'call>,
@@ -1303,6 +1436,7 @@ where
     M: InputMode,
     T: ExcelParameter<'call, M> + Copy,
 {
+    type ParameterKind = T::ParameterKind;
     type Prepared = (
         usize,
         usize,
@@ -1402,6 +1536,7 @@ where
     M: InputMode,
     T: ExcelParameter<'call, M>,
 {
+    type ParameterKind = T::ParameterKind;
     type Prepared = T::Elements;
     fn prepare(
         value: XlValueRef<'call>,
@@ -1481,6 +1616,7 @@ where
     M: InputMode,
     T: ExcelParameter<'call, M>,
 {
+    type ParameterKind = T::ParameterKind;
     type Prepared = (&'static str, T::Elements);
     fn prepare(
         value: XlValueRef<'call>,
@@ -1563,6 +1699,7 @@ where
     M: InputMode,
     T: ExcelParameter<'call, M>,
 {
+    type ParameterKind = T::ParameterKind;
     type Prepared = T::Elements;
     fn prepare(
         value: XlValueRef<'call>,
@@ -1642,6 +1779,7 @@ where
     M: InputMode,
     T: ExcelParameter<'call, M>,
 {
+    type ParameterKind = T::ParameterKind;
     type Prepared = T::Elements;
     fn prepare(
         value: XlValueRef<'call>,
@@ -1710,7 +1848,10 @@ where
 }
 
 impl<'call> FromExcel<'call> for ExcelCellValue {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
         match value.value_type() {
             XlValueType::Number | XlValueType::Integer => {
                 <f64 as FromExcel>::from_excel(value, argument).map(Self::Number)
@@ -1721,7 +1862,7 @@ impl<'call> FromExcel<'call> for ExcelCellValue {
             XlValueType::String => String::from_excel(value, argument).map(Self::String),
             XlValueType::Error => ExcelError::from_excel(value, argument).map(Self::Error),
             XlValueType::Nil => Ok(Self::Blank),
-            _ => Err(value.wrong_type(argument, "worksheet value")),
+            _ => Err(value.wrong_type(argument.as_str(), "worksheet value")),
         }
     }
 }
@@ -1757,13 +1898,15 @@ fn decode_cell_ref<'call>(
 ) -> XllResult<ExcelCellRef<'call>> {
     match value.value_type() {
         XlValueType::Number | XlValueType::Integer => {
-            f64::from_excel(value, argument).map(ExcelCellRef::Number)
+            f64::from_excel(value, argument.into()).map(ExcelCellRef::Number)
         }
-        XlValueType::Boolean => bool::from_excel(value, argument).map(ExcelCellRef::Boolean),
+        XlValueType::Boolean => bool::from_excel(value, argument.into()).map(ExcelCellRef::Boolean),
         XlValueType::String => scratch
             .decode_utf16(value.utf16(argument)?, argument)
             .map(ExcelCellRef::String),
-        XlValueType::Error => ExcelError::from_excel(value, argument).map(ExcelCellRef::Error),
+        XlValueType::Error => {
+            ExcelError::from_excel(value, argument.into()).map(ExcelCellRef::Error)
+        }
         XlValueType::Nil => Ok(ExcelCellRef::Blank),
         _ => Err(value.wrong_type(argument, "worksheet cell")),
     }
@@ -1772,6 +1915,7 @@ fn decode_cell_ref<'call>(
 impl<'call, M: InputMode> input::sealed::ExcelParameterSealed<'call, M> for ExcelCellRef<'call> {}
 
 impl<'call, M: InputMode> ExcelParameter<'call, M> for ExcelCellRef<'call> {
+    type ParameterKind = input::WorksheetParameter;
     type Prepared = !;
 
     type ElementPrepared = Self::Prepared;
@@ -1901,12 +2045,12 @@ fn validate_dynamic_cell<M: InputMode>(
 ) -> XllResult<()> {
     match value.value_type() {
         XlValueType::Number | XlValueType::Integer => {
-            let number = f64::from_excel(value, argument)?;
+            let number = f64::from_excel(value, argument.into())?;
             M::tag(identity, 1);
             M::f64(identity, number);
         }
         XlValueType::Boolean => {
-            let boolean = bool::from_excel(value, argument)?;
+            let boolean = bool::from_excel(value, argument.into())?;
             M::tag(identity, 2);
             M::bool(identity, boolean);
         }
@@ -1916,7 +2060,7 @@ fn validate_dynamic_cell<M: InputMode>(
             M::semantic_utf16(identity, units, argument)?;
         }
         XlValueType::Error => {
-            let error = ExcelError::from_excel(value, argument)?;
+            let error = ExcelError::from_excel(value, argument.into())?;
             M::tag(identity, 4);
             M::i64(identity, i64::from(error.code()));
         }
@@ -1929,6 +2073,7 @@ fn validate_dynamic_cell<M: InputMode>(
 impl<'call, M: InputMode> input::sealed::ExcelParameterSealed<'call, M> for ExcelValueRef<'call> {}
 
 impl<'call, M: InputMode> ExcelParameter<'call, M> for ExcelValueRef<'call> {
+    type ParameterKind = input::WorksheetParameter;
     type Prepared = PreparedExcelValueRef<'call>;
     type ElementPrepared = Self::Prepared;
     type Elements = PreparedParameterSequence<'call, Self, M>;
@@ -2057,7 +2202,10 @@ fn convert_owned_grid_elements<'call, T>(
 }
 
 impl<'call> FromExcel<'call> for ExcelValue {
-    fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
         match value.value_type() {
             XlValueType::Missing => Ok(Self::Missing),
             XlValueType::Multi => {
@@ -2069,7 +2217,7 @@ impl<'call> FromExcel<'call> for ExcelValue {
 
     fn from_excel_with_identity(
         value: XlValueRef<'call>,
-        argument: &'static str,
+        argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self> {
         if value.value_type() != XlValueType::Multi {
@@ -2077,12 +2225,12 @@ impl<'call> FromExcel<'call> for ExcelValue {
             converted.encode_input_identity(identity);
             return Ok(converted);
         }
-        let grid = convert::grid::<convert::MatrixShape>(value, argument)?;
+        let grid = convert::grid::<convert::MatrixShape>(value, argument.as_str())?;
         let (rows, columns) = grid.shape();
         identity.tag(3);
         identity.u64(rows as u64);
         identity.u64(columns as u64);
-        let cells = convert_owned_grid_elements(&grid, argument, |cell| {
+        let cells = convert_owned_grid_elements(&grid, argument.as_str(), |cell| {
             ExcelCellValue::from_excel_with_identity(cell, argument, identity)
         })?;
         Matrix::new(rows, columns, cells).map(Self::Array)
@@ -2131,6 +2279,7 @@ where
     M: InputMode,
     T: crate::handle::ExcelHandleObject,
 {
+    type ParameterKind = input::WorksheetParameter;
     type Prepared = !;
 
     type ElementPrepared = Self::Prepared;
@@ -2559,7 +2708,7 @@ mod tests {
                     assert_eq!(
                         String::from_excel(
                             XlValueRef::from_array_cell(scalar.as_raw()).unwrap(),
-                            "text"
+                            "text".into()
                         )
                         .unwrap(),
                         text
@@ -2605,7 +2754,7 @@ mod tests {
         let output = builder.finish().unwrap();
         for (raw, expected) in output.cells.iter().zip(["Ready", "日本語💡"]) {
             let value = XlValueRef::from_array_cell(raw).unwrap();
-            assert_eq!(String::from_excel(value, "enum").unwrap(), expected);
+            assert_eq!(String::from_excel(value, "enum".into()).unwrap(), expected);
         }
     }
 
@@ -3164,7 +3313,7 @@ mod tests {
             let value = unsafe { XlValueRef::from_raw(&mut raw) }.unwrap();
             let string = value
                 .as_str()
-                .map(|text| text.with_argument("currency"))
+                .map(|text| text.with_argument("currency".into()))
                 .map_err(|error| error.with_argument("currency"))
                 .unwrap();
             assert!(matches!(
@@ -3364,7 +3513,10 @@ mod tests {
     fn bounded_varargs_rejects_oversized_input_before_converting_elements() {
         struct PanicOnConvert;
         impl<'call> FromExcel<'call> for PanicOnConvert {
-            fn from_excel(_value: XlValueRef<'call>, _argument: &'static str) -> XllResult<Self> {
+            fn from_excel(
+                _value: XlValueRef<'call>,
+                _argument: crate::value::ArgumentName,
+            ) -> XllResult<Self> {
                 panic!("element conversion should not occur for oversized inputs");
             }
         }
@@ -3522,7 +3674,10 @@ mod tests {
         struct FiniteNumber(f64);
 
         impl<'call> FromExcel<'call> for FiniteNumber {
-            fn from_excel(value: XlValueRef<'call>, argument: &'static str) -> XllResult<Self> {
+            fn from_excel(
+                value: XlValueRef<'call>,
+                argument: crate::value::ArgumentName,
+            ) -> XllResult<Self> {
                 <f64 as FromExcel>::from_excel(value, argument).map(Self)
             }
         }
@@ -3639,7 +3794,7 @@ mod tests {
             let mut builder = InputFingerprintBuilder::new(1);
             let prepared = builder
                 .with_argument(0, "values", |identity| {
-                    <XlArrayRef<'_> as PrepareExcel>::prepare(value, "values", identity)
+                    <XlArrayRef<'_> as PrepareExcel>::prepare(value, "values".into(), identity)
                 })
                 .unwrap();
             let view = <XlArrayRef<'_> as PrepareExcel>::materialize(prepared).unwrap();
@@ -3809,7 +3964,8 @@ mod tests {
         rejected
             .with_argument(0, "observations", |identity| {
                 assert!(
-                    ExcelValue::from_excel_with_identity(value, "observations", identity).is_err()
+                    ExcelValue::from_excel_with_identity(value, "observations".into(), identity)
+                        .is_err()
                 );
                 identity.u64(42);
                 Ok(())

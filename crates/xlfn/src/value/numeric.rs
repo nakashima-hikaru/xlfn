@@ -27,27 +27,27 @@ pub struct NumericMatrixRef<'call> {
 
 impl<'call> NumericMatrixRef<'call> {
     /// Number of rows in the matrix.
-    pub const fn rows(self) -> usize {
+    pub const fn rows(&self) -> usize {
         self.rows
     }
 
     /// Number of columns in the matrix.
-    pub const fn columns(self) -> usize {
+    pub const fn columns(&self) -> usize {
         self.columns
     }
 
     /// Number of elements in the matrix.
-    pub const fn len(self) -> usize {
+    pub const fn len(&self) -> usize {
         self.values.len()
     }
 
     /// Returns whether there are zero elements. Valid matrices are non-empty.
-    pub const fn is_empty(self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
 
     /// The matrix dimensions.
-    pub const fn shape(self) -> crate::value::Shape {
+    pub const fn shape(&self) -> crate::value::Shape {
         crate::value::Shape {
             rows: self.rows,
             columns: self.columns,
@@ -55,17 +55,17 @@ impl<'call> NumericMatrixRef<'call> {
     }
 
     /// All elements in row-major order, borrowing the current Excel call.
-    pub const fn as_slice(self) -> &'call [f64] {
+    pub const fn as_slice(&self) -> &'call [f64] {
         self.values
     }
 
     /// Iterates over all elements in row-major order.
-    pub fn iter(self) -> std::slice::Iter<'call, f64> {
+    pub fn iter(&self) -> std::slice::Iter<'call, f64> {
         self.values.iter()
     }
 
     /// Borrows a row, or returns `None` for an out-of-bounds row index.
-    pub fn row(self, row: usize) -> Option<&'call [f64]> {
+    pub fn row(&self, row: usize) -> Option<&'call [f64]> {
         (row < self.rows).then(|| {
             let start = row * self.columns;
             &self.values[start..start + self.columns]
@@ -73,7 +73,7 @@ impl<'call> NumericMatrixRef<'call> {
     }
 
     /// Looks up one element by its zero-based row and column.
-    pub fn get(self, row: usize, column: usize) -> Option<&'call f64> {
+    pub fn get(&self, row: usize, column: usize) -> Option<&'call f64> {
         if row >= self.rows || column >= self.columns {
             return None;
         }

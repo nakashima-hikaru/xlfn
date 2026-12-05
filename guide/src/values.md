@@ -169,7 +169,7 @@ fn first_is_text(value: ExcelValueRef<'_>) -> XllResult<bool> {
     let cell = match value {
         ExcelValueRef::Missing => return Ok(false),
         ExcelValueRef::Scalar(cell) => cell,
-        ExcelValueRef::Array(array) => match array.get(0, 0)? {
+        ExcelValueRef::Array(array) => match array.try_get(0, 0)? {
             Some(cell) => cell,
             None => return Ok(false),
         },
@@ -179,7 +179,7 @@ fn first_is_text(value: ExcelValueRef<'_>) -> XllResult<bool> {
 ```
 
 `ExcelArrayRef` provides `rows()`, `columns()`, `shape()`, `len()`, and checked
-`get(row, column)`. Input validation always checks every cell, dimensions,
+`try_get(row, column)`. Input validation always checks every cell, dimensions,
 size limits, and UTF-16, including cells the function never accesses. Text is
 decoded into call-local scratch only when accessed. Repeated access can decode
 the same cell again; use `MatrixRef<'_, ExcelCellRef<'_>>` when repeatedly
@@ -224,13 +224,16 @@ Ordinary `Matrix`, `Row`, and `Column` results use `XLOPER12*` (`Q`),
 including `Result` and `XllResult`, so the selected Excel error survives.
 `NumericArrayOutput` explicitly opts into `FP12*` (`K%`), including inside
 `Result<T, E>`. Scalars and mixed arrays also use Q.
-Unrecognized type aliases default to Q; `return_abi = "fp12"` can select the
-numeric ABI explicitly and requires a compatible numeric return type.
+A type alias of `NumericArrayOutput` cannot be recognized from its spelling;
+such a function fails to compile until `return_abi = fp12` (FP12) or
+`return_abi = xloper12` (an XLOPER12 copy) states the intended ABI. Other
+aliases keep Q. `return_abi = fp12` also selects the numeric ABI for an
+ordinary numeric matrix or vector and requires a compatible return type.
 Asynchronous functions keep the `xlAsyncReturn` completion path.
 
 ### Return numeric arrays directly
 
-`NumericArrayOutput::from_iter` writes a row-major iterator of finite doubles
+`NumericArrayOutput::try_from_iter` writes a row-major iterator of finite doubles
 directly into FP12-compatible contiguous storage.
 
 ```rust
@@ -240,7 +243,7 @@ use xlfn::output::NumericArrayOutput;
 
 #[excel_function(name = "ARRAY.PRICES", thread_safe)]
 fn prices(spot: f64, strikes: NumericMatrixRef<'_>) -> XllResult<NumericArrayOutput> {
-    NumericArrayOutput::from_iter(
+    NumericArrayOutput::try_from_iter(
         strikes.rows(),
         strikes.columns(),
         strikes.iter().map(|&strike| (spot - strike).max(0.0)),
@@ -252,7 +255,7 @@ The iterator must yield exactly one value per cell. Use
 `NumericArrayOutput::from_f64` for the bulk-copy path from an existing slice or
 `NumericArrayBuilder` for individual fallible writes.
 
-This registers `K%BK%$`. Use `return_abi = "fp12"` on an ordinary numeric matrix or vector to select
+This registers `K%BK%$`. Use `return_abi = fp12` on an ordinary numeric matrix or vector to select
 the FP12 publication path with a final copy into contiguous return storage.
 All FP12 failures, including input errors, `ExcelValue`, panics, non-finite
 numbers, and exceeded limits, return null, which Excel displays as `#NUM!`.
@@ -360,7 +363,7 @@ The builder rejects non-finite output as `#NUM!` and checks dimensions and
 return-storage limits.
 
 If the values already form a row-major iterator, pass it to
-`ExcelArrayOutput::from_iter(rows, columns, values)`. It converts each value
+`ExcelArrayOutput::try_from_iter(rows, columns, values)`. It converts each value
 directly into a cell and requires exactly one value per cell.
 
 For an existing row-major numeric slice,

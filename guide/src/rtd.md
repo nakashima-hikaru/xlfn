@@ -81,9 +81,17 @@ Keep the source handle in add-in state and subscribe from a main-thread function
 
 Place `#[excel_addin]` on the `Addin` implementation. The example selects
 `type RtdSubscription = BoxedRtdSubscription;` and calls
-`context.rtd().register(source)`. The returned `RtdSourceHandle` hides the
-producer, closure, value and subscription implementation types from state.
+`context.rtd().register(BoxedRtdSource::new(source))?.erase()`. The erased
+`RtdSourceHandle` hides the producer, closure, value and subscription
+implementation types from state.
 The macro supplies the dynamic catalog when `RtdSources` is omitted.
+
+`RtdOpenContext` has two registration methods:
+
+| Method | `Addin::RtdSources` | Use |
+| --- | --- | --- |
+| `register(source)` | dynamic (default) | add sources one at a time |
+| `register_sources((a, b))` | a tuple of source types | register a fixed set once |
 
 Each registered source has one boxed adapter; each boxed subscription has
 one allocation and delegates cancellation and its consuming shutdown barrier
@@ -118,14 +126,19 @@ and dispatches through their types, without a separate boxed adapter for each
 source. A one-source catalog uses `(Source,)`, including the trailing comma.
 
 For a source set assembled incrementally, or source types containing captured
-closures that cannot be named in an associated type, select
-`type RtdSources = xlfn::rtd::DynamicRtdSources<Self::RtdSubscription>;`.
-This mode also retains `register_source(source)` for typed handles and common
-subscription owners. It owns a boxed adapter per source. A typed handle can
-be stored without its concrete source type by calling `.erase()`; the erased
-handle keeps the exact source identity and generation. Both forms can be
-passed to `subscribe`. Erasure cannot issue a source identity or transfer a
-handle to another generation.
+closures that cannot be named in an associated type, keep the default
+dynamic catalog and call `register(source)` for each source. It owns a boxed
+adapter per source. `register` returns a typed handle; call `.erase()` to
+store it without its concrete source type. The erased handle keeps the exact
+source identity and generation. Both forms can be passed to `subscribe`.
+Erasure cannot issue a source identity or transfer a handle to another
+generation.
+
+With `BoxedRtdSubscription`, `register` accepts `RtdChannelSource` and
+`RtdMultiplexedSource` directly. Wrap any other source, including one
+returned as `impl RtdSource`, in `BoxedRtdSource::new(source)`. With another
+owner, list the source's subscription type in `rtd_subscriptions!`; the
+compiler reports which subscription type is missing.
 
 `context.rtd().subscribe(&source, &topic)` accepts an existing `RtdTopic`
 directly. Arrays, slices, and vectors of `String` or string references are
@@ -391,11 +404,10 @@ xlfn::rtd_subscriptions! {
 ```
 
 The macro generates direct enum construction and delegates each barrier to
-its concrete variant. A custom conversion must implement the unsafe
-`IntoRtdSubscription<E>` contract; an ordinary `From` implementation is not
-sufficient because it could lose or retain a separate sink owner, or panic
-before the barrier. Omit both RTD associated types for an add-in with no
-registered RTD sources.
+its concrete variant. It is the only way to declare a multi-type owner; an
+ordinary `From` implementation is not accepted because it could lose or retain
+a separate sink owner, or panic before the barrier. Omit both RTD associated
+types for an add-in with no registered RTD sources.
 
 An enum occupies enough space for its largest variant. This affects server
 entries and the cleanup queue, so keep unusually large producer data in the
