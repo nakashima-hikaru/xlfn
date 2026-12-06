@@ -387,6 +387,15 @@ pub trait FromExcel<'call>: Sized {
         converted.encode_input_identity(identity);
         Ok(converted)
     }
+
+    #[doc(hidden)]
+    #[inline(always)]
+    fn __decode_plain_numeric_cell(
+        _number: f64,
+        _argument: &'static str,
+    ) -> Option<XllResult<Self>> {
+        None
+    }
 }
 
 /// Encodes the semantic value observed by a formula-revision UDF.
@@ -854,6 +863,15 @@ pub trait ExcelParameter<'call, M: InputMode>:
         identity: &mut M::Identity,
     ) -> XllResult<Self>;
 
+    #[inline(always)]
+    fn decode_plain_numeric_cell(
+        _number: f64,
+        _argument: &'static str,
+        _identity: &mut M::Identity,
+    ) -> Option<XllResult<Self>> {
+        None
+    }
+
     fn encode_decoded(&self, identity: &mut M::Identity);
 }
 
@@ -901,6 +919,15 @@ impl<'call, T: FromExcel<'call>> ExcelParameter<'call, PlainInputMode> for T {
         _: &mut (),
     ) -> XllResult<Self> {
         T::from_excel(value, argument.into())
+    }
+
+    #[inline(always)]
+    fn decode_plain_numeric_cell(
+        number: f64,
+        argument: &'static str,
+        _: &mut (),
+    ) -> Option<XllResult<Self>> {
+        T::__decode_plain_numeric_cell(number, argument)
     }
 
     fn encode_decoded(&self, _: &mut ()) {}

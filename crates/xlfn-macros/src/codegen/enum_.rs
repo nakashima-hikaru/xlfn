@@ -103,28 +103,51 @@ pub(crate) fn expand_excel_enum(input: DeriveInput) -> syn::Result<proc_macro2::
         .insert(0, syn::parse_quote!('__xlfn_call));
     let (from_excel_impl_generics, _, from_excel_where_clause) =
         from_excel_generics.split_for_impl();
-    let comparisons = variants.iter().map(|(variant, name)| {
-        let units = name
-            .encode_utf16()
-            .map(|unit| quote!(#unit))
-            .collect::<Vec<_>>();
-        if ascii_case_insensitive {
-            quote! {
-                if #krate::__private::v1::utf16_eq_ignore_ascii_case(
-                    __text.as_utf16(),
-                    &[#(#units),*],
-                ) {
+    let matcher = if ascii_case_insensitive {
+        let mut by_len: std::collections::BTreeMap<usize, Vec<proc_macro2::TokenStream>> =
+            std::collections::BTreeMap::new();
+        for (variant, name) in &variants {
+            let units = name
+                .encode_utf16()
+                .map(|unit| quote!(#unit))
+                .collect::<Vec<_>>();
+            by_len.entry(units.len()).or_default().push(quote! {
+                if #krate::__private::v1::utf16_eq_ignore_ascii_case(__units, &[#(#units),*]) {
                     return ::core::result::Result::Ok(Self::#variant);
+                }
+            });
+        }
+        let arms = by_len.into_iter().map(|(len, checks)| {
+            quote! {
+                #len => {
+                    #(#checks)*
                 }
             }
-        } else {
-            quote! {
-                if __text.as_utf16() == &[#(#units),*] {
-                    return ::core::result::Result::Ok(Self::#variant);
-                }
+        });
+        quote! {
+            let __units = __text.as_utf16();
+            match __units.len() {
+                #(#arms)*
+                _ => {}
             }
         }
-    });
+    } else {
+        let arms = variants.iter().map(|(variant, name)| {
+            let units = name
+                .encode_utf16()
+                .map(|unit| quote!(#unit))
+                .collect::<Vec<_>>();
+            quote! {
+                &[#(#units),*] => return ::core::result::Result::Ok(Self::#variant),
+            }
+        });
+        quote! {
+            match __text.as_utf16() {
+                #(#arms)*
+                _ => {}
+            }
+        }
+    };
     let outputs = variants
         .iter()
         .map(|(variant, name)| quote!(Self::#variant => #name))
@@ -143,7 +166,7 @@ pub(crate) fn expand_excel_enum(input: DeriveInput) -> syn::Result<proc_macro2::
                 __argument: #krate::value::ArgumentName,
             ) -> #krate::error::XllResult<Self> {
                 let __text = __value.as_str().map_err(|error| error.with_argument(__argument))?.with_argument(__argument);
-                #(#comparisons)*
+                #matcher
                 ::core::result::Result::Err(#krate::__private::v1::unknown_enum_error(
                     __text,
                     __argument.as_str(),

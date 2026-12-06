@@ -698,23 +698,28 @@ impl<H: SubscriptionHost> PublishCore<H> {
                 return Err(XllError::CLOSING);
             }
             let was_committed = active.committed;
-            if let Some(obs) = observed_sequence {
-                for pending in pending.iter_mut() {
-                    if remove_queued_if(pending, topic_id, |update| update.sequence <= obs) {
+            let mut pending_count = 0usize;
+            for pending_map in pending.iter_mut() {
+                if let Some((&last_topic, last_update)) = pending_map.last()
+                    && last_topic == topic_id
+                {
+                    if observed_sequence.is_some_and(|obs| last_update.sequence <= obs) {
+                        pending_map.pop();
                         self.record_pending_removal(deliverable_count, shard_index, was_committed);
+                    } else if last_update.connection_generation == generation {
+                        pending_count += 1;
+                    }
+                } else if let indexmap::map::Entry::Occupied(entry) = pending_map.entry(topic_id) {
+                    let update = entry.get();
+                    if observed_sequence.is_some_and(|obs| update.sequence <= obs) {
+                        entry.swap_remove();
+                        self.record_pending_removal(deliverable_count, shard_index, was_committed);
+                    } else if update.connection_generation == generation {
+                        pending_count += 1;
                     }
                 }
             }
             let epoch = self.publish_epoch.load(Ordering::Acquire);
-            let pending_count = pending
-                .iter()
-                .filter(|pending| {
-                    pending.get(&topic_id).is_some_and(|update| {
-                        update.connection_generation == generation
-                            && observed_sequence.is_none_or(|seq| update.sequence > seq)
-                    })
-                })
-                .count();
             // The exact mutable entry stays borrowed throughout pending updates;
             // no second lookup or reconstructed presence assertion is required.
             active.committed = true;

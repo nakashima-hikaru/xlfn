@@ -5,11 +5,12 @@ use super::{CachePanicReporter, VersionedKey};
 use crate::cache::report_drop_panic;
 use crate::panic_boundary::catch_no_unwind;
 use crate::sync::Mutex;
+use crossbeam_utils::CachePadded;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) struct RetiredKeys<K> {
-    pending: AtomicBool,
+    pending: CachePadded<AtomicBool>,
     keys: Mutex<Vec<VersionedKey<K>>>,
     report: CachePanicReporter,
 }
@@ -17,7 +18,7 @@ pub(super) struct RetiredKeys<K> {
 impl<K> RetiredKeys<K> {
     pub(super) fn new(report: CachePanicReporter) -> Self {
         Self {
-            pending: AtomicBool::new(false),
+            pending: CachePadded::new(AtomicBool::new(false)),
             keys: Mutex::new(Vec::new()),
             report,
         }

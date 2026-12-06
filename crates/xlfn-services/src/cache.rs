@@ -1280,7 +1280,7 @@ struct CacheLookupDomain<V> {
     domain: RotatingRetirementDomain<PendingEntries<V>, DEFAULT_STRIPE_COUNT>,
     // Fast observation for readers that would otherwise lock on every release.
     // Writes occur only while holding pending_debt.
-    pending_nodes: AtomicUsize,
+    pending_nodes: CachePadded<AtomicUsize>,
     maintenance_requests: AtomicUsize,
     pending_debt: Mutex<PendingDebt>,
     #[cfg(any(test, feature = "bench-internals"))]
@@ -1345,7 +1345,7 @@ impl<V> CacheLookupDomain<V> {
         Self {
             report,
             domain: RotatingRetirementDomain::new(),
-            pending_nodes: AtomicUsize::new(0),
+            pending_nodes: CachePadded::new(AtomicUsize::new(0)),
             maintenance_requests: AtomicUsize::new(0),
             pending_debt: Mutex::new(PendingDebt {
                 nodes: 0,
@@ -1675,10 +1675,12 @@ where
     {
         let _operation = CacheOperationGuard::enter();
         let epoch = self.generation.snapshot();
-        let lease = self.domain.enter().ok().and_then(|permit| {
-            let resident = self.index.prepare(&VersionedKeyRef { epoch, key });
-            self.get_prepared(key, epoch, &resident, permit)
-        });
+        let resident = self.index.prepare(&VersionedKeyRef { epoch, key });
+        let lease = self
+            .domain
+            .enter()
+            .ok()
+            .and_then(|permit| self.get_prepared(key, epoch, &resident, permit));
         self.maintain(false);
         lease
     }
@@ -1693,9 +1695,12 @@ where
         K: std::borrow::Borrow<Q>,
         Q: Hash + Eq + ?Sized,
     {
-        let permit = self.domain.enter().ok();
         let resident = self.index.prepare(&VersionedKeyRef { epoch, key });
-        let lease = permit.and_then(|permit| self.get_prepared(key, epoch, &resident, permit));
+        let lease = self
+            .domain
+            .enter()
+            .ok()
+            .and_then(|permit| self.get_prepared(key, epoch, &resident, permit));
         (resident, lease)
     }
 

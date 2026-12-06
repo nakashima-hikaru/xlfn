@@ -58,7 +58,11 @@ impl EndpointCache {
     ) -> Option<NonNull<()>> {
         let index = set_index(registry, key);
         self.sets[index].iter().flatten().find_map(|entry| {
-            (entry.registry == registry && entry.key == key).then_some(entry.pointer)
+            let same_name = (std::ptr::eq(entry.key.1.as_ptr(), key.1.as_ptr())
+                && entry.key.1.len() == key.1.len())
+                || entry.key.1 == key.1;
+            (entry.registry == registry && entry.key.0 == key.0 && same_name)
+                .then_some(entry.pointer)
         })
     }
 

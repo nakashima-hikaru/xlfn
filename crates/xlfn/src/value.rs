@@ -403,6 +403,11 @@ impl<'call> FromExcel<'call> for f64 {
         };
         validate_finite_number(number, argument.as_str())
     }
+
+    #[inline(always)]
+    fn __decode_plain_numeric_cell(number: f64, argument: &'static str) -> Option<XllResult<Self>> {
+        Some(validate_finite_number(number, argument))
+    }
 }
 
 #[inline]
@@ -964,26 +969,27 @@ impl ArrayInputBudget {
 
     #[inline]
     fn include(&mut self, element: XlValueRef<'_>) -> XllResult<()> {
-        if element.value_type() == XlValueType::Multi {
-            return Err(XllError::input(
-                self.argument,
-                InputError::Malformed("nested arrays are not supported"),
-            ));
-        }
-        if element.value_type() == XlValueType::String {
-            // UTF-16 source storage plus the maximum UTF-8 bytes per unit.
-            let string_bytes = element
-                .utf16(self.argument)?
-                .len()
-                .checked_mul(std::mem::size_of::<u16>() + 3)
-                .ok_or_else(|| {
-                    XllError::input(
-                        self.argument,
-                        InputError::Malformed("array string byte-size overflow"),
-                    )
-                })?;
-            self.referenced_bytes =
-                self.referenced_bytes
+        match element.value_type() {
+            XlValueType::Multi => {
+                return Err(XllError::input(
+                    self.argument,
+                    InputError::Malformed("nested arrays are not supported"),
+                ));
+            }
+            XlValueType::String => {
+                // UTF-16 source storage plus the maximum UTF-8 bytes per unit.
+                let string_bytes = element
+                    .utf16(self.argument)?
+                    .len()
+                    .checked_mul(std::mem::size_of::<u16>() + 3)
+                    .ok_or_else(|| {
+                        XllError::input(
+                            self.argument,
+                            InputError::Malformed("array string byte-size overflow"),
+                        )
+                    })?;
+                self.referenced_bytes = self
+                    .referenced_bytes
                     .checked_add(string_bytes)
                     .ok_or_else(|| {
                         XllError::input(
@@ -991,7 +997,9 @@ impl ArrayInputBudget {
                             InputError::Malformed("array byte-size overflow"),
                         )
                     })?;
-            self.check_limit()?;
+                self.check_limit()?;
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -1028,9 +1036,21 @@ where
     M: InputMode,
     T: ExcelParameter<'call, M>,
 {
-    convert_owned_grid_elements(grid, argument, |element| {
-        T::decode(element, argument, context, identity)
-    })
+    let cells = grid.cells();
+    let mut budget = ArrayInputBudget::new::<T>(cells.len(), argument)?;
+    let mut data = try_allocate_cells(cells.len())?;
+    for cell in cells {
+        if let Some(number) = raw::plain_numeric_grid_cell(cell)
+            && let Some(decoded) = T::decode_plain_numeric_cell(number, argument, identity)
+        {
+            data.push(decoded?);
+            continue;
+        }
+        let element = raw::checked_grid_cell(cell, argument)?;
+        budget.include(element)?;
+        data.push(T::decode(element, argument, context, identity)?);
+    }
+    Ok(data)
 }
 
 fn convert_grid_elements_borrowed<'call, T, M>(
@@ -1046,7 +1066,13 @@ where
     let cells = grid.cells();
     let mut budget = ArrayInputBudget::new::<T>(cells.len(), argument)?;
     context.scratch().collect_copy(cells.len(), |index| {
-        let element = raw::checked_grid_cell(&cells[index], argument)?;
+        let cell = &cells[index];
+        if let Some(number) = raw::plain_numeric_grid_cell(cell)
+            && let Some(decoded) = T::decode_plain_numeric_cell(number, argument, identity)
+        {
+            return decoded;
+        }
+        let element = raw::checked_grid_cell(cell, argument)?;
         budget.include(element)?;
         T::decode(element, argument, context, identity)
     })

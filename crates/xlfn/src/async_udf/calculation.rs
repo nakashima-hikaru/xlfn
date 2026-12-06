@@ -1,7 +1,7 @@
 use super::task::{TaskControl, TaskControlBatch};
 use crate::sync::Mutex;
 use crossbeam_utils::CachePadded;
-use quiescent::operation_gate::{GateClosed, OperationGuard, TerminationWaitGuard};
+use quiescent::drain_gate::{Sealed, StripedDrainGate, StripedDrainPermit};
 use rustc_hash::FxHashMap;
 use std::ptr::NonNull;
 use std::sync::OnceLock;
@@ -39,6 +39,7 @@ impl From<CalculationEpoch> for crate::execution::CalculationId {
 }
 
 const TASK_SHARDS: usize = 32;
+const ADMISSION_STRIPES: usize = 8;
 
 fn task_shard(id: u64) -> usize {
     (id as usize) & (TASK_SHARDS - 1)
@@ -46,11 +47,15 @@ fn task_shard(id: u64) -> usize {
 
 struct TaskShard {
     tasks: Mutex<FxHashMap<u64, TaskControl>>,
+    // Updated under `tasks.lock()` (same cache line). After admission drains,
+    // no new insertions can occur, so reading `len` lock-free gives a sound
+    // upper bound and non-empty shard mask for `drain_tasks`.
+    len: AtomicUsize,
 }
 
 pub(crate) struct CalculationState {
     pub(crate) epoch: CalculationEpoch,
-    admission: quiescent::operation_gate::OperationGate,
+    admission: StripedDrainGate<ADMISSION_STRIPES>,
     /// Preparation snapshots, reservations, and completion guards, including
     /// canceled tasks whose controls have already been drained. This is the
     /// calculation allocation's reclamation authority.
@@ -64,7 +69,7 @@ impl CalculationState {
     pub(crate) fn new(epoch: CalculationEpoch) -> Self {
         Self {
             epoch,
-            admission: quiescent::operation_gate::OperationGate::new(),
+            admission: StripedDrainGate::new_open(),
             pins: CachePadded::new(AtomicUsize::new(0)),
             shards: OnceLock::new(),
         }
@@ -75,7 +80,15 @@ impl CalculationState {
         let Some(shards) = self.shards.get() else {
             return false;
         };
-        let removed = shards[index].tasks.lock().remove(&id);
+        let shard = &shards[index];
+        let removed = {
+            let mut tasks = shard.tasks.lock();
+            let removed = tasks.remove(&id);
+            if removed.is_some() {
+                shard.len.store(tasks.len(), Ordering::Relaxed);
+            }
+            removed
+        };
         let existed = removed.is_some();
         // Source destruction can wake executor/user wakers. Contain their
         // destructors after releasing the shard lock.
@@ -84,28 +97,26 @@ impl CalculationState {
         existed
     }
 
-    pub(crate) fn enter_admission(&self) -> Result<CalculationAdmission<'_>, GateClosed> {
+    pub(crate) fn enter_admission(&self) -> Result<CalculationAdmission<'_>, Sealed> {
         Ok(CalculationAdmission {
             state: self,
-            _guard: self.admission.enter()?,
+            _guard: self.admission.try_enter_current()?,
         })
     }
 
     pub(crate) fn seal_admission(&self) {
-        self.admission.begin_close();
+        drop(self.admission.control().seal());
     }
 
     pub(crate) fn is_closing(&self) -> bool {
-        self.admission.is_closing()
+        self.admission.is_sealed()
     }
 
     /// Seals future admissions immediately. Waiting is a separate transition,
     /// so callers can seal every calculation before waiting for any of them.
     pub(crate) fn close_admission(&self) -> ClosingCalculation<'_> {
-        ClosingCalculation {
-            state: self,
-            wait: self.admission.close(),
-        }
+        drop(self.admission.control().seal());
+        ClosingCalculation { state: self }
     }
 
     pub(crate) fn pin_count(&self) -> usize {
@@ -153,7 +164,7 @@ impl CalculationState {
 #[must_use = "retain calculation admission until task registration finishes"]
 pub(crate) struct CalculationAdmission<'a> {
     state: &'a CalculationState,
-    _guard: OperationGuard<'a>,
+    _guard: StripedDrainPermit<'a, ADMISSION_STRIPES>,
 }
 
 impl CalculationAdmission<'_> {
@@ -170,15 +181,16 @@ impl CalculationAdmission<'_> {
                 .map(|_| {
                     CachePadded::new(TaskShard {
                         tasks: Mutex::new(FxHashMap::default()),
+                        len: AtomicUsize::new(0),
                     })
                 })
                 .collect::<Vec<_>>()
                 .into_boxed_slice()
         });
-        shards[task_shard(id.value())]
-            .tasks
-            .lock()
-            .insert(id.value(), control);
+        let shard = &shards[task_shard(id.value())];
+        let mut tasks = shard.tasks.lock();
+        tasks.insert(id.value(), control);
+        shard.len.store(tasks.len(), Ordering::Relaxed);
     }
 }
 
@@ -187,12 +199,11 @@ impl CalculationAdmission<'_> {
 #[must_use = "wait for existing admissions before draining task controls"]
 pub(crate) struct ClosingCalculation<'a> {
     state: &'a CalculationState,
-    wait: TerminationWaitGuard<'a>,
 }
 
 impl<'a> ClosingCalculation<'a> {
     pub(crate) fn wait(self) -> AdmissionDrainedCalculation<'a> {
-        self.wait.wait();
+        drop(self.state.admission.control().wait_idle());
         AdmissionDrainedCalculation { state: self.state }
     }
 }
@@ -207,21 +218,37 @@ pub(crate) struct AdmissionDrainedCalculation<'a> {
 impl AdmissionDrainedCalculation<'_> {
     pub(crate) fn drain_tasks(self) -> TaskControlBatch {
         // The consumed capability proves there can be no further insertions,
-        // so controls can only disappear while lengths are sampled. This
-        // cold scan provides an upper bound without forcing every spawn and
-        // completion to update a shared allocation-hint counter.
+        // so controls can only disappear while lengths are sampled. Reading
+        // shard-local lengths lock-free provides a sound upper bound and
+        // skips empty shards without locking them.
         // As no admission remains, an absent table cannot be initialized
         // after this check. Removal never creates a table.
         let Some(shards) = self.state.shards.get() else {
             return TaskControlBatch::new();
         };
-        let capacity = shards.iter().map(|shard| shard.tasks.lock().len()).sum();
+        let mut capacity = 0usize;
+        let mut non_empty_mask = 0u32;
+        for (index, shard) in shards.iter().enumerate() {
+            let count = shard.len.load(Ordering::Relaxed);
+            if count != 0 {
+                capacity += count;
+                non_empty_mask |= 1u32 << index;
+            }
+        }
+        if non_empty_mask == 0 {
+            return TaskControlBatch::new();
+        }
         // Callers drop/wake the controls after releasing the registry control
         // lock. No TaskControl destructor runs while a shard lock is held.
         let mut result = TaskControlBatch::with_capacity(capacity);
-        for shard in shards.iter() {
+        let mut mask = non_empty_mask;
+        while mask != 0 {
+            let index = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            let shard = &shards[index];
             let mut tasks = shard.tasks.lock();
             result.extend(tasks.drain().map(|(_, task)| task));
+            shard.len.store(0, Ordering::Relaxed);
         }
         result
     }

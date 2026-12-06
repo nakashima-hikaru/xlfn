@@ -29,12 +29,44 @@ impl<K, V> Weighter<K, ResidentEntry<V>> for EntryWeight {
     }
 }
 
-// The keyed input is already well distributed. Keep a full 64-bit hash
-// even on 32-bit Excel: quick_cache uses it to identify evicted ghost entries.
-#[cfg(target_pointer_width = "64")]
-type PolicyHashBuilder = rustc_hash::FxBuildHasher;
-#[cfg(not(target_pointer_width = "64"))]
-type PolicyHashBuilder = RandomState;
+// The keyed input is already a full 64-bit foldhash digest. Pass it through
+// unchanged on both 32-bit and 64-bit targets without rehashing: quick_cache
+// uses all 64 bits to identify evicted ghost entries.
+#[derive(Clone, Default)]
+struct IdentityHashBuilder;
+
+struct IdentityHasher(u64);
+
+impl Hasher for IdentityHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        if let Ok(raw) = <[u8; 8]>::try_from(bytes) {
+            self.0 = u64::from_ne_bytes(raw);
+        } else {
+            debug_assert!(false, "HashedKey only hashes a single u64");
+        }
+    }
+
+    #[inline]
+    fn write_u64(&mut self, value: u64) {
+        self.0 = value;
+    }
+}
+
+impl BuildHasher for IdentityHashBuilder {
+    type Hasher = IdentityHasher;
+
+    #[inline]
+    fn build_hasher(&self) -> Self::Hasher {
+        IdentityHasher(0)
+    }
+}
+
+type PolicyHashBuilder = IdentityHashBuilder;
 
 type PolicyCache<K, V> =
     Cache<HashedKey<ResidentKey<K>>, ResidentEntry<V>, EntryWeight, PolicyHashBuilder>;
@@ -110,14 +142,10 @@ where
             .expect("valid resident cache options");
         // Only the keyed 64-bit output from hash_builder reaches the policy
         // table. User-provided Hash still runs before taking locks.
-        #[cfg(target_pointer_width = "64")]
-        let policy_hasher = rustc_hash::FxBuildHasher;
-        #[cfg(not(target_pointer_width = "64"))]
-        let policy_hasher = RandomState::default();
         let cache = Cache::with_options(
             options,
             EntryWeight,
-            policy_hasher,
+            PolicyHashBuilder::default(),
             DefaultLifecycle::default(),
         );
         Self {
