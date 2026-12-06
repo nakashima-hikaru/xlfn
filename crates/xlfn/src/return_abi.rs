@@ -514,7 +514,42 @@ impl SyncReturnAbi for NumericReturnAbi {
     }
 }
 
-/// Runs a generated Q UDF with common execution and shutdown protection.
+/// Runs a generated Q UDF with return admission selected by its Rust type.
+#[must_use]
+pub(crate) fn udf_boundary_for_return<A, R, F>(
+    runtime: &'static Runtime<A, impl crate::runtime::UnloadPolicy<A>>,
+    udf_id: &'static str,
+    excel_name: &'static str,
+    operation: F,
+) -> *mut XLOPER12
+where
+    A: crate::Addin,
+    R: crate::call_return::ExcelReturn,
+    F: for<'call> FnOnce(
+        &'call A::SharedState,
+        &'call crate::runtime::CallGuard<'call, A>,
+    ) -> XllResult<R::Payload>,
+{
+    if R::detached_numeric().is_some() {
+        sync_boundary_with::<A, ValueReturnAbi<R::Payload>, _, _>(
+            runtime,
+            udf_id,
+            excel_name,
+            operation,
+            || runtime.admits_detached_return().then_some(()),
+            |prepared, ()| {
+                let value = prepared
+                    .unowned_primitive()
+                    .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
+                ValuePublication::Scalar(value)
+            },
+        )
+    } else {
+        sync_boundary::<A, ValueReturnAbi<R::Payload>, F>(runtime, udf_id, excel_name, operation)
+    }
+}
+
+#[cfg(any(test, feature = "bench-internals"))]
 #[must_use]
 pub(crate) fn udf_boundary_named<A, F, P: crate::call_return::EncodedReturn>(
     runtime: &'static Runtime<A, impl crate::runtime::UnloadPolicy<A>>,
@@ -609,51 +644,6 @@ where
         },
         B::publish,
     )
-}
-
-#[cfg(feature = "bench-internals")]
-pub(crate) fn bench_scalar_return_producer<A: crate::Addin>(
-    runtime: &'static Runtime<A>,
-    track: bool,
-) -> *mut XLOPER12 {
-    // Both lanes share one boundary instantiation and can only publish a
-    // detached scalar. A replacement admission check would add its own cost.
-    sync_boundary_with::<A, ValueReturnAbi<XlScalarOutput>, _, _>(
-        runtime,
-        "bench_udf",
-        "BENCH.UDF",
-        |_, _| XlScalarOutput::encode(42.0),
-        || bench_return_admission(runtime, track),
-        |prepared, _producer| ValuePublication::Scalar(prepared.unowned_primitive().unwrap()),
-    )
-}
-
-#[cfg(feature = "bench-internals")]
-pub(crate) fn bench_fp12_return_producer<A: crate::Addin>(
-    runtime: &'static Runtime<A>,
-    track: bool,
-    operation: impl FnOnce() -> XllResult<numeric::NumericArrayOutput>,
-) -> *mut xlfn_sys::FP12 {
-    sync_boundary_with::<A, NumericReturnAbi, _, _>(
-        runtime,
-        "bench_fp12",
-        "BENCH.FP12",
-        |_, _| operation(),
-        || bench_return_admission(runtime, track),
-        |prepared, _producer| prepared,
-    )
-}
-
-#[cfg(feature = "bench-internals")]
-fn bench_return_admission<A: crate::Addin>(
-    runtime: &'static Runtime<A>,
-    track: bool,
-) -> Option<Option<ReturnProducerGuard<'static>>> {
-    if track {
-        runtime.enter_return_producer().map(Some)
-    } else {
-        Some(None)
-    }
 }
 
 fn sync_boundary_with<A, B, F, P>(
@@ -1940,6 +1930,59 @@ mod tests {
         drop(free_operation);
         drained_rx.recv_timeout(Duration::from_secs(1)).unwrap();
         closer.join().unwrap();
+    }
+
+    #[test]
+    fn detached_numeric_admission_rejects_after_sealing_and_finishes_an_admitted_call() {
+        let _test = test_lock();
+        let fixture = open_static_test_runtime();
+        let runtime = fixture.runtime();
+        let (entered_tx, entered_rx) = mpsc::sync_channel(1);
+        let (resume_tx, resume_rx) = mpsc::sync_channel(1);
+        let admitted = std::thread::spawn(move || {
+            type FallibleNumber = Result<f64, XllError>;
+            let pointer = udf_boundary_for_return::<_, FallibleNumber, _>(
+                runtime,
+                "detached_admission",
+                "DETACHED.ADMISSION",
+                |_, _| {
+                    assert!(runtime.returns_are_quiescent());
+                    entered_tx.send(()).unwrap();
+                    resume_rx.recv().unwrap();
+                    XlScalarOutput::encode(42.0)
+                },
+            );
+            // SAFETY: The scalar slot is still live on this worker.
+            unsafe { (*pointer).xltype }
+        });
+        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        runtime.seal_return_admission_for_test();
+        let rejected = udf_boundary_for_return::<_, f64, _>(
+            runtime,
+            "detached_admission",
+            "DETACHED.ADMISSION",
+            |_, _| panic!("sealed admission must reject before execution"),
+        );
+        assert_eq!(rejected, closing_error_pointer());
+        assert!(runtime.returns_are_quiescent());
+        resume_tx.send(()).unwrap();
+        assert_eq!(admitted.join().unwrap(), xlfn_sys::XLTYPE_NUM);
+        assert!(runtime.returns_are_quiescent());
+    }
+
+    #[test]
+    fn detached_numeric_admission_keeps_string_returns_tracked() {
+        let _test = test_lock();
+        let fixture = open_static_test_runtime();
+        let runtime = fixture.runtime();
+        let pointer = udf_boundary_for_return::<_, String, _>(runtime, "owned", "OWNED", |_, _| {
+            assert!(!runtime.returns_are_quiescent());
+            XlScalarOutput::encode("text")
+        });
+        assert!(!runtime.returns_are_quiescent());
+        // SAFETY: The boundary returned a live string block to this test.
+        drop(unsafe { free_return_boundary(pointer) });
+        assert!(runtime.returns_are_quiescent());
     }
 
     #[test]

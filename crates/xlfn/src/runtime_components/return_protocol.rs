@@ -3,7 +3,7 @@
 use crate::sync::Mutex;
 use std::cell::Cell;
 use std::num::NonZeroU64;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 // A stamp is never reused, including when a ReturnProtocol is moved or its
 // address is reused. Only lifecycle management issues stamps; admission is unchanged.
@@ -214,6 +214,7 @@ fn return_quiescence_error() -> crate::XllError {
 pub(crate) struct ReturnProtocol {
     returns: crate::return_abi::ReturnTracker,
     admission_epoch: Mutex<u64>,
+    detached_admission: AtomicBool,
     call_ids: CallIds,
     #[cfg(not(feature = "async"))]
     pub(crate) calculation_id: AtomicU64,
@@ -224,6 +225,7 @@ impl ReturnProtocol {
         Self {
             returns: crate::return_abi::ReturnTracker::new_closed(),
             admission_epoch: Mutex::new(0),
+            detached_admission: AtomicBool::new(false),
             call_ids: CallIds::new(),
             #[cfg(not(feature = "async"))]
             calculation_id: AtomicU64::new(1),
@@ -235,6 +237,7 @@ impl ReturnProtocol {
         if *epoch == 0 {
             *epoch = next_return_epoch();
         }
+        self.detached_admission.store(false, Ordering::Release);
         self.returns.close_admission();
         ClosedReturns {
             protocol: self,
@@ -246,7 +249,15 @@ impl ReturnProtocol {
         let mut epoch = self.admission_epoch.lock();
         self.returns.reopen_admission()?;
         *epoch = next_return_epoch();
+        self.detached_admission.store(true, Ordering::Release);
         Ok(())
+    }
+
+    // Module ingress protects an admitted synchronous call through handoff.
+    // Its detached result cannot produce an obligation for the return drain.
+    #[inline]
+    pub(crate) fn admits_detached_return(&self) -> bool {
+        self.detached_admission.load(Ordering::Acquire)
     }
 
     pub(crate) fn enter_producer(
@@ -295,6 +306,20 @@ impl ReturnProtocol {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn detached_numeric_admission_is_open_only_during_an_open_return_epoch() {
+        let protocol = super::ReturnProtocol::new();
+        assert!(!protocol.admits_detached_return());
+        for _ in 0..2 {
+            protocol.reopen_admission().unwrap();
+            assert!(protocol.admits_detached_return());
+            assert!(protocol.returns_are_quiescent());
+            let closed = protocol.close_admission();
+            assert!(!protocol.admits_detached_return());
+            assert!(closed.wait().unwrap().matches(&protocol));
+        }
+    }
+
     use super::*;
     use std::sync::Barrier;
 

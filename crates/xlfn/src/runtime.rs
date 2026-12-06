@@ -643,10 +643,20 @@ impl<A: crate::Addin, P: UnloadPolicy<A>> Runtime<A, P> {
     }
 
     #[inline]
+    pub(crate) fn admits_detached_return(&self) -> bool {
+        self.return_protocol.admits_detached_return()
+    }
+
+    #[inline]
     pub(crate) fn enter_return_producer(
         &'static self,
     ) -> Option<crate::return_abi::ReturnProducerGuard<'static>> {
         self.return_protocol.enter_producer()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seal_return_admission_for_test(&self) {
+        self.return_protocol.close_admission();
     }
 
     #[inline]

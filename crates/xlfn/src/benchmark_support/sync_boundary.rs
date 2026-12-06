@@ -9,9 +9,7 @@ pub enum SyncBenchKind {
     ScalarArguments(usize),
     ReturnTrackerOnly,
     ScalarWithReturnProducer,
-    ScalarWithoutReturnProducer,
-    Fp12WithReturnProducer,
-    Fp12WithoutReturnProducer,
+    ScalarWithDetachedAdmission,
 }
 
 #[derive(Clone, Copy)]
@@ -43,29 +41,17 @@ fn install_benchmark_subscriber() -> tracing::dispatcher::DefaultGuard {
     tracing::dispatcher::set_default(&dispatch)
 }
 
-fn bench_scalar<const TRACK: bool>(
+fn bench_scalar(
     runtime: &'static crate::runtime::Runtime<super::BenchmarkAddin>,
     iterations: usize,
+    run: impl Fn(&'static crate::runtime::Runtime<super::BenchmarkAddin>) -> *mut xlfn_sys::XLOPER12,
 ) {
-    let track = std::hint::black_box(TRACK);
     for _ in 0..iterations {
-        let pointer = crate::return_abi::bench_scalar_return_producer(runtime, track);
+        let pointer = run(runtime);
         // SAFETY: The fixture returns a live detached scalar, read before the
         // next call can reuse the thread's result slot.
         let kind = unsafe { (*pointer).xltype };
         assert_eq!(std::hint::black_box(kind), xlfn_sys::XLTYPE_NUM);
-    }
-}
-
-fn bench_fp12<const TRACK: bool>(
-    runtime: &'static crate::runtime::Runtime<super::BenchmarkAddin>,
-    iterations: usize,
-) {
-    let track = std::hint::black_box(TRACK);
-    for _ in 0..iterations {
-        let build = || crate::output::NumericArrayBuilder::from_f64(1, 1, &[42.0])?.finish();
-        let pointer = crate::return_abi::bench_fp12_return_producer(runtime, track, build);
-        assert!(!std::hint::black_box(pointer).is_null());
     }
 }
 
@@ -139,7 +125,7 @@ impl SyncBoundaryWorkerPool {
                         | SyncBenchKind::WorksheetErrorNoSubscriber
                         | SyncBenchKind::DomainErrorNoSubscriber => {
                             for _ in 0..iterations_per_thread {
-                                let ptr = crate::return_abi::udf_boundary_named(
+                                let ptr = crate::return_abi::udf_boundary_for_return::<_, f64, _>(
                                     r,
                                     "bench_udf",
                                     "BENCH.UDF",
@@ -180,21 +166,29 @@ impl SyncBoundaryWorkerPool {
                             }
                         }
                         SyncBenchKind::ScalarWithReturnProducer => {
-                            bench_scalar::<true>(r, iterations_per_thread);
+                            bench_scalar(r, iterations_per_thread, |runtime| {
+                                crate::return_abi::udf_boundary_named(
+                                    runtime,
+                                    "bench_udf",
+                                    "BENCH.UDF",
+                                    |_, _| crate::return_abi::XlScalarOutput::encode(42.0),
+                                )
+                            });
                         }
-                        SyncBenchKind::ScalarWithoutReturnProducer => {
-                            bench_scalar::<false>(r, iterations_per_thread);
-                        }
-                        SyncBenchKind::Fp12WithReturnProducer => {
-                            bench_fp12::<true>(r, iterations_per_thread);
-                        }
-                        SyncBenchKind::Fp12WithoutReturnProducer => {
-                            bench_fp12::<false>(r, iterations_per_thread);
+                        SyncBenchKind::ScalarWithDetachedAdmission => {
+                            bench_scalar(r, iterations_per_thread, |runtime| {
+                                crate::return_abi::udf_boundary_for_return::<_, f64, _>(
+                                    runtime,
+                                    "bench_udf",
+                                    "BENCH.UDF",
+                                    |_, _| crate::return_abi::XlScalarOutput::encode(42.0),
+                                )
+                            });
                         }
                         SyncBenchKind::ScalarArguments(argument_count) => {
                             assert!((1..=arguments.len()).contains(&argument_count));
                             for _ in 0..iterations_per_thread {
-                                let pointer = crate::return_abi::udf_boundary_named(
+                                let pointer = crate::return_abi::udf_boundary_for_return::<_, f64, _>(
                                     r,
                                     "bench_arguments",
                                     "BENCH.ARGUMENTS",

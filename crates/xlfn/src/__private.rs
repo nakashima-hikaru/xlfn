@@ -71,7 +71,7 @@ pub mod v1 {
     use crate::registration::{RegistrationDescriptor, RegistrationSignature};
     use crate::return_abi::ffi_boundary_void;
     pub use crate::return_abi::metadata::AddinMetadata;
-    use crate::return_abi::{free_return_boundary, udf_boundary_named};
+    use crate::return_abi::{free_return_boundary, udf_boundary_for_return};
     use crate::runtime::Runtime;
     #[doc(hidden)]
     pub use crate::runtime::{LogicalUnload, PhysicalUnload, UnloadPolicy};
@@ -85,7 +85,7 @@ pub mod v1 {
         cell_presence_from_raw,
     };
     #[doc(hidden)]
-    pub use crate::value::output::ExcelCellSink;
+    pub use crate::value::output::{DetachedNumeric, ExcelCellSink};
     #[doc(hidden)]
     pub use crate::{__xlfn_addin_async_type, __xlfn_addin_rtd_types};
 
@@ -1152,7 +1152,7 @@ pub mod v1 {
             >,
         ) -> XllResult<R::Payload>,
     {
-        udf_boundary_named(runtime.runtime(), udf_id, excel_name, |_, call| {
+        udf_boundary_for_return::<A, R, _>(runtime.runtime(), udf_id, excel_name, |_, call| {
             let callbacks = crate::host_callback::HostCallbackSession::new();
             crate::call::with_excel_callback_scope_and_call(
                 call,
