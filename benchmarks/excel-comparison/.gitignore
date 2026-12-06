@@ -11,3 +11,4 @@ excel_dna/obj/
 control-tests/bin/
 control-tests/obj/
 xlfn/target/
+emulated-host/target/

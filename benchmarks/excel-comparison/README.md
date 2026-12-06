@@ -4,11 +4,13 @@ This suite runs matching worksheet workloads in separate Excel processes with
 xlfn or Excel-DNA loaded. It writes one JSON record per case and a paired CSV.
 Running it requires **64-bit Excel for Windows with dynamic arrays**, Python
 3.15, `pywin32`, and `psutil` (provided by the uv commands below). CI builds and checks the fixtures; it does not
-run Excel. The `smoke` profile checks the harness, while `full` supplies the
-comparison workloads.
+run Excel. CI measures only add-in startup, using an
+[emulated Excel host](#startup-without-excel-emulated-host). The `smoke` profile
+checks the harness, while `full` supplies the comparison workloads.
 
 Results depend on the Excel build and machine. Keep generated measurements
-outside version control. Compare both implementations on the
+outside version control; the root README holds one reviewed emulated-host
+snapshot from CI. Compare both implementations on the
 same computer, Excel build, power mode, calculation settings, and trust settings.
 Repeat independent sessions and reverse implementation order when evaluating a
 performance change.
@@ -118,6 +120,57 @@ also bypass the Rust allocator counters.
 M05 enables allocation tracking after warmup and disables it in `finally`.
 Other ordinary workloads run with Rust allocation tracking disabled.
 
+## Startup without Excel (emulated host)
+
+GitHub-hosted runners have no Excel, so CI measures the part of add-in startup
+that belongs to the add-in. [`emulated-host`](emulated-host) is a small
+executable that exports `MdCallBack12`, `MdCallBack`, and `LPenHelper` as
+`EXCEL.EXE` does. xlfn and Excel-DNA both find Excel's callback with
+`GetProcAddress(GetModuleHandle(NULL), "MdCallBack12")`, so both XLLs load
+unmodified. Each sample starts a fresh host process, which:
+
+1. initializes OLE on its main thread,
+2. calls `LoadLibraryW` and then `xlAutoOpen`, and
+3. records elapsed time, process CPU time, and private bytes, working set, and
+   threads added.
+
+During `xlAutoOpen` the host answers registration (`xlfRegister`,
+`xlfUnregister`), name (`xlfEvaluate` for registered names, `xlfSetName`),
+`xlGetName`, `xlGetHwnd` (0), `xlfGetWorkspace` (1 and 2), `xlcMessage`,
+`xlcOnTime`, `xlAbort`, and `xlEventRegister` callbacks. It refuses all other
+callbacks with `xlretFailed` and records each one. A sample fails unless
+`xlAutoOpen` returns nonzero, all 26 shared `BENCH.*` functions register, and
+the `BENCH.EXTRA.*` count matches the variant.
+
+H01 runs the baseline XLLs and the 10/100/1,000/5,000 registration variants,
+alternating which implementation goes first. It excludes Excel's own startup,
+Excel's processing of each registration, recalculation, worksheet calls, COM,
+async, and RTD. Do not compare H01 with C01/C02 from real Excel. The xlfn
+fixture registers 18 more worksheet functions than Excel-DNA, for the
+within-xlfn N01–N05, M06, and allocation workloads. Excel-DNA also registers
+its own internal entries. The report lists both counts.
+
+The [XLL workflow](../../.github/workflows/excel-comparison-xll.yml) runs H01 on
+`windows-2025`. A push to `main` or a manual dispatch runs 3 jobs × 20 rounds;
+a pull request runs 1 job × 3 rounds as a smoke check. The
+`emulated-startup-report` artifact and the job summary contain the report. To
+refresh the root README from a completed run:
+
+```sh
+gh run download RUN_ID -n emulated-startup-report -D ./emulated-report
+uv run --locked excel-comparison emulated-report ./emulated-report/emulated-results/*.jsonl --update-readme ../../README.md
+```
+
+The report refuses records from different CI runs, host builds, or runner
+sources. To measure locally on Windows, without Excel:
+
+```powershell
+cargo build --manifest-path emulated-host/Cargo.toml --release --locked
+./fetch-ci.ps1 -RunId 123456789
+uv run --locked excel-comparison emulated-run --host emulated-host/target/release/emulated-excel-host.exe --out ./results-emulated.jsonl
+uv run --locked excel-comparison emulated-report ./results-emulated.jsonl
+```
+
 ## Local checks
 
 From the repository root:
@@ -127,6 +180,7 @@ uv run --project benchmarks/excel-comparison --locked ruff check benchmarks/exce
 uv run --project benchmarks/excel-comparison --locked ty check --project benchmarks/excel-comparison --error-on-warning
 uv run --project benchmarks/excel-comparison --locked python -B -m unittest discover -s benchmarks/excel-comparison/tests -p 'test_*.py'
 cargo test --manifest-path benchmarks/excel-comparison/xlfn/Cargo.toml --locked --lib
+cargo test --manifest-path benchmarks/excel-comparison/emulated-host/Cargo.toml --locked
 dotnet run --project benchmarks/excel-comparison/control-tests/ControlTests.csproj -- normal
 dotnet run --project benchmarks/excel-comparison/control-tests/ControlTests.csproj --no-build -- emergency
 ```

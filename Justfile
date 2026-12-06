@@ -207,6 +207,7 @@ features partition="1/1":
 deny:
     cargo deny --locked check
     cargo deny --manifest-path benchmarks/excel-comparison/xlfn/Cargo.toml --locked --config deny.toml check
+    cargo deny --manifest-path benchmarks/excel-comparison/emulated-host/Cargo.toml --locked --config deny.toml check
     cargo deny --manifest-path examples/basic-xll/Cargo.toml --locked --config deny.toml check
     cargo deny --manifest-path examples/rtd-source/Cargo.toml --locked --config deny.toml check
     cargo deny --manifest-path probes/excel-abi-probe/Cargo.toml --locked --config deny.toml check

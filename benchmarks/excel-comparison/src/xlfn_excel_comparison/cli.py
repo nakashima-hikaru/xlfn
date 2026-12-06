@@ -10,7 +10,13 @@ from typing import Annotated
 
 import typer
 
-from xlfn_excel_comparison import artifact_manifest, generate_registration, runner, summarize
+from xlfn_excel_comparison import (
+    artifact_manifest,
+    emulated,
+    generate_registration,
+    runner,
+    summarize,
+)
 
 app = typer.Typer(
     name="excel-comparison",
@@ -144,6 +150,91 @@ def summarize_cmd(
     output = summarize.write_summary_csv(input_path, csv_out)
     rows = summarize.summarize(summarize.load_records(input_path))
     typer.echo(f"{len(rows)} pairs -> {output}")
+
+
+@app.command("emulated-run")
+def emulated_run_cmd(
+    host: Annotated[
+        Path, typer.Option(help="Path to emulated-excel-host.exe built from emulated-host/.")
+    ],
+    artifacts: Annotated[
+        Path, typer.Option(help="Directory containing xlfn and excel_dna XLL artifacts.")
+    ] = runner.ROOT / "artifacts",
+    out: Annotated[Path, typer.Option(help="Output JSONL file path.")] = runner.ROOT
+    / "results-emulated.jsonl",
+    rounds: Annotated[int, typer.Option(min=1, help="Measured rounds per variant.")] = 20,
+    warmup: Annotated[int, typer.Option(min=0, help="Discarded rounds before measuring.")] = 2,
+    variant: Annotated[
+        list[int] | None,
+        typer.Option(help="Extra registration count (0, 10, 100, 1000, 5000); may be repeated."),
+    ] = None,
+    timeout_s: Annotated[
+        float, typer.Option("--timeout-s", min=1, help="Timeout for one host process.")
+    ] = 120.0,
+    shard: Annotated[str, typer.Option(help="Label for this machine or CI job.")] = "local",
+    allow_local_artifacts: Annotated[
+        bool,
+        typer.Option(
+            "--allow-local-artifacts",
+            help="Development only: measure locally built XLLs without a CI manifest.",
+        ),
+    ] = False,
+    append: Annotated[
+        bool, typer.Option("--append", help="Append to an existing JSONL result file.")
+    ] = False,
+) -> None:
+    """Measure XLL load and xlAutoOpen in the emulated Excel host (no Excel needed)."""
+    try:
+        code = emulated.run(
+            host_command=[str(host)],
+            artifacts=artifacts,
+            out=out,
+            rounds=rounds,
+            warmup=warmup,
+            variants=variant or emulated.VARIANTS,
+            timeout_s=timeout_s,
+            shard=shard,
+            allow_local_artifacts=allow_local_artifacts,
+            append=append,
+        )
+    except (FileNotFoundError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    if code != 0:
+        raise typer.Exit(code)
+
+
+@app.command("emulated-report")
+def emulated_report_cmd(
+    inputs: Annotated[
+        list[Path], typer.Argument(metavar="INPUT...", help="emulated-run JSONL files.")
+    ],
+    markdown_out: Annotated[
+        Path | None, typer.Option("--markdown", help="Write the Markdown report here.")
+    ] = None,
+    json_out: Annotated[
+        Path | None, typer.Option("--json", help="Write the summary as JSON here.")
+    ] = None,
+    update_readme: Annotated[
+        Path | None,
+        typer.Option(
+            "--update-readme",
+            help="Replace the emulated-startup marker block in this Markdown file.",
+        ),
+    ] = None,
+) -> None:
+    """Summarize emulated-host startup measurements from one CI run."""
+    try:
+        summary = emulated.summarize(emulated.load(inputs))
+        report = emulated.markdown(summary)
+        if update_readme is not None:
+            emulated.update_readme(update_readme, report)
+    except (KeyError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    if markdown_out is not None:
+        markdown_out.write_text(report, encoding="utf-8")
+    if json_out is not None:
+        json_out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    typer.echo(report, nl=False)
 
 
 @app.command("generate-registration")
