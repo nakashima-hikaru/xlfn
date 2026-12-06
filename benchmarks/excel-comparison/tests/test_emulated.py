@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -170,6 +172,34 @@ class EmulatedRunTests(unittest.TestCase):
             self.assertEqual([row["variant"] for row in summary["rows"]], [0])
             self.assertEqual(summary["failures"], 4)
             self.assertIn("4 failed sample(s) were excluded.", emulated.markdown(summary))
+
+    def test_run_stops_after_consecutive_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            artifacts = root / "artifacts"
+            write_artifacts(artifacts)
+            out = root / "results.jsonl"
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                code = emulated.run(
+                    host_command=fake_host(root, fail_extras=0),
+                    artifacts=artifacts,
+                    out=out,
+                    rounds=10,
+                    warmup=0,
+                    variants=(0,),
+                    annotate=True,
+                )
+            self.assertEqual(code, 1)
+            records = emulated.load([out])
+            failed = [r for r in records if r["status"] != "ok"]
+            self.assertEqual(len(failed), emulated.MAX_CONSECUTIVE_FAILURES)
+            self.assertLess(len(records), 20)
+            output = stdout.getvalue()
+            self.assertEqual(
+                output.count("::error title=Emulated startup sample failed (excel_dna)::"), 1
+            )
+            self.assertIn("stopping: excel_dna failed 3 consecutive samples", output)
 
     def test_run_rejects_missing_manifest_and_unknown_variants(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

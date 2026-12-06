@@ -63,6 +63,8 @@ CONDITIONS = ("ci_commit", "ci_run_id", "host_sha256", "tool_version", "runner_s
 README_START = "<!-- emulated-startup:start -->"
 README_END = "<!-- emulated-startup:end -->"
 BOOTSTRAP_RESAMPLES = 2_000
+# Stop instead of spending the job timeout on an add-in that cannot open.
+MAX_CONSECUTIVE_FAILURES = 3
 
 
 def xll_path(artifacts: Path, implementation: str, extras: int) -> Path:
@@ -238,44 +240,62 @@ def run(
     digests: dict[str, str] = {}
     written: list[dict[str, Any]] = []
     errors = 0
+    consecutive = dict.fromkeys(IMPLEMENTATIONS, 0)
+    schedule = [
+        (round_index, extras, slot, implementation)
+        for round_index in range(-warmup, rounds)
+        for position, extras in enumerate(variants)
+        for slot, implementation in enumerate(order(round_index, position))
+    ]
     with out.open("a", encoding="utf-8") as stream:
-        for round_index in range(-warmup, rounds):
-            for position, extras in enumerate(variants):
-                for slot, implementation in enumerate(order(round_index, position)):
-                    xll = xll_path(artifacts, implementation, extras)
-                    relative = xll.relative_to(artifacts).as_posix()
-                    if relative not in digests:
-                        listed = files.get(relative, {}).get("sha256")
-                        digests[relative] = listed or sha256(xll)
-                    record = run_host(host_command, xll, timeout_s)
-                    error = validation_error(record, extras)
-                    record.update(
-                        common,
-                        variant=str(extras),
-                        implementation=implementation,
-                        round=round_index,
-                        warmup=round_index < 0,
-                        order=slot,
-                        xll_bytes=xll.stat().st_size,
-                        xll_sha256=digests[relative],
-                        measured_at=datetime.now(UTC).isoformat(timespec="seconds"),
-                    )
-                    if error is not None:
-                        record.update(status="error", error=error)
-                        errors += 1
-                    stream.write(json.dumps(record, ensure_ascii=False) + "\n")
-                    stream.flush()
-                    written.append(record)
-                    if progress:
-                        detail = (
-                            f"{record['startup_s'] * 1e3:.2f} ms"
-                            if record["status"] == "ok"
-                            else record["error"]
-                        )
-                        print(
-                            f"round {round_index:>3} {extras:>5} {implementation:<9} {detail}",
-                            flush=True,
-                        )
+        for round_index, extras, slot, implementation in schedule:
+            xll = xll_path(artifacts, implementation, extras)
+            relative = xll.relative_to(artifacts).as_posix()
+            if relative not in digests:
+                listed = files.get(relative, {}).get("sha256")
+                digests[relative] = listed or sha256(xll)
+            record = run_host(host_command, xll, timeout_s)
+            error = validation_error(record, extras)
+            record.update(
+                common,
+                variant=str(extras),
+                implementation=implementation,
+                round=round_index,
+                warmup=round_index < 0,
+                order=slot,
+                xll_bytes=xll.stat().st_size,
+                xll_sha256=digests[relative],
+                measured_at=datetime.now(UTC).isoformat(timespec="seconds"),
+            )
+            if error is None:
+                consecutive[implementation] = 0
+            else:
+                record.update(status="error", error=error)
+                errors += 1
+                consecutive[implementation] += 1
+            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+            stream.flush()
+            written.append(record)
+            if progress:
+                detail = f"{record['startup_s'] * 1e3:.2f} ms" if error is None else record["error"]
+                print(
+                    f"round {round_index:>3} {extras:>5} {implementation:<9} {detail}",
+                    flush=True,
+                )
+            if annotate and error is not None and consecutive[implementation] == 1:
+                # Report at once: a hung add-in can exhaust the job timeout.
+                print(
+                    f"::error title=Emulated startup sample failed ({implementation})::"
+                    + workflow_data(f"variant {extras}: {error}"),
+                    flush=True,
+                )
+            if consecutive[implementation] >= MAX_CONSECUTIVE_FAILURES:
+                print(
+                    f"stopping: {implementation} failed {MAX_CONSECUTIVE_FAILURES} "
+                    "consecutive samples",
+                    flush=True,
+                )
+                break
     if annotate:
         for line in annotations(written):
             print(line, flush=True)
