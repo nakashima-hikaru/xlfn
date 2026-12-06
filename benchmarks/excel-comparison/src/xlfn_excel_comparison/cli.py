@@ -186,7 +186,7 @@ def emulated_run_cmd(
     """Measure XLL load and xlAutoOpen in the emulated Excel host (no Excel needed)."""
     try:
         code = emulated.run(
-            host_command=[str(host)],
+            host_command=[str(host.resolve())],
             artifacts=artifacts,
             out=out,
             rounds=rounds,
