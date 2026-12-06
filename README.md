@@ -120,8 +120,9 @@ registration scaling.
 
 These numbers exclude Excel's own startup, its processing of registrations,
 recalculation, worksheet calls, COM, async, and RTD, so they are not end-to-end
-Excel performance. The suite's [Excel runner](benchmarks/excel-comparison)
-measures those on a machine with Excel.
+Excel performance. The xlfn fixture configures 32 async poller threads (the
+default is 4). The suite's [Excel runner](benchmarks/excel-comparison) measures
+end-to-end behaviour on a machine with Excel.
 
 ## Learn more
 

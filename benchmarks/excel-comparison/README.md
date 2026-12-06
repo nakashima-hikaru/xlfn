@@ -131,8 +131,9 @@ unmodified. Each sample starts a fresh host process, which:
 
 1. initializes OLE on its main thread,
 2. calls `LoadLibraryW` and then `xlAutoOpen`, and
-3. records elapsed time, process CPU time, and private bytes, working set, and
-   threads added.
+3. records elapsed time and the private bytes, working set, and threads added.
+   It also stores process CPU time in the JSON, but Windows accounts CPU time
+   in 15.6 ms ticks, so the report omits it.
 
 During `xlAutoOpen` the host answers registration (`xlfRegister`,
 `xlfUnregister`), name (`xlfEvaluate` for registered names, `xlfSetName`),
@@ -148,7 +149,11 @@ Excel's processing of each registration, recalculation, worksheet calls, COM,
 async, and RTD. Do not compare H01 with C01/C02 from real Excel. The xlfn
 fixture registers 18 more worksheet functions than Excel-DNA, for the
 within-xlfn N01–N05, M06, and allocation workloads. Excel-DNA also registers
-its own internal entries. The report lists both counts.
+its own internal entries. The report lists both counts. The xlfn fixture
+configures 32 async poller threads (the default is 4), which raises its
+thread count. xlfn also checks each name with `xlfEvaluate` before registering
+it, so it makes about twice as many C API calls as Excel-DNA. The host answers
+a call far faster than Excel does, so H01 understates that cost.
 
 The [XLL workflow](../../.github/workflows/excel-comparison-xll.yml) runs H01 on
 `windows-2025`. A push to `main` or a manual dispatch runs 3 jobs × 20 rounds;

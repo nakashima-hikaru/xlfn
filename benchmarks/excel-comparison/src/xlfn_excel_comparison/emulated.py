@@ -377,6 +377,12 @@ def summarize(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
                 "threads_median": statistics.median(delta(r, "threads") for r in group),
                 "xll_bytes": group[0]["xll_bytes"],
                 "registrations": group[0]["registrations"],
+                # Registration callbacks are deterministic; xlFree only releases results.
+                "callbacks": {
+                    name: count
+                    for name, count in group[0].get("callbacks", {}).items()
+                    if name != "xlFree"
+                },
                 "refused_callbacks": sorted(
                     {name for r in group for name in r.get("refused_callbacks", {})}
                 ),
@@ -445,8 +451,9 @@ def markdown(summary: dict[str, Any]) -> str:
     if not rows:
         raise ValueError("no variant has successful records for both implementations")
     lines = [
-        "| Extra registered functions | xlfn | Excel-DNA (NativeAOT) | Excel-DNA ÷ xlfn (95% CI) |",
-        "|---:|---:|---:|---:|",
+        "| Extra registered functions | xlfn | Excel-DNA (NativeAOT) "
+        "| Excel-DNA ÷ xlfn (95% CI) | Per-job ratios |",
+        "|---:|---:|---:|---:|---:|",
     ]
     for row in rows:
         cells = []
@@ -458,9 +465,11 @@ def markdown(summary: dict[str, Any]) -> str:
             )
         low, high = row["ratio_ci"]
         label = "0 (fixture only)" if row["variant"] == 0 else f"{row['variant']:,}"
+        jobs = row["shard_ratios"]
         lines.append(
             f"| {label} | {cells[0]} | {cells[1]} | "
-            f"{format_ratio(row['ratio'])} ({format_ratio(low)}–{format_ratio(high)}) |"
+            f"{format_ratio(row['ratio'])} ({format_ratio(low)}–{format_ratio(high)}) | "
+            f"{format_ratio(min(jobs))}–{format_ratio(max(jobs))} |"
         )
     baseline = next((row for row in rows if row["variant"] == 0), rows[0])
     xlfn, dna = baseline["xlfn"], baseline["excel_dna"]
@@ -479,8 +488,6 @@ def markdown(summary: dict[str, Any]) -> str:
         f"| XLL file size | {format_bytes(xlfn['xll_bytes'])} | {format_bytes(dna['xll_bytes'])} |",
         "| Registered worksheet functions + internal registrations | "
         f"{counts(xlfn)} | {counts(dna)} |",
-        f"| CPU time for load and `xlAutoOpen` | {format_seconds(xlfn['cpu_median_s'])} | "
-        f"{format_seconds(dna['cpu_median_s'])} |",
         "| Private bytes added | "
         f"{format_bytes(xlfn['private_bytes_median'])} | "
         f"{format_bytes(dna['private_bytes_median'])} |",
@@ -488,8 +495,9 @@ def markdown(summary: dict[str, Any]) -> str:
         f"{format_bytes(xlfn['working_set_bytes_median'])} | "
         f"{format_bytes(dna['working_set_bytes_median'])} |",
         f"| Threads added | {xlfn['threads_median']:.0f} | {dna['threads_median']:.0f} |",
+        "| Excel C API calls, excluding `xlFree` | "
+        f"{format_calls(xlfn['callbacks'])} | {format_calls(dna['callbacks'])} |",
     ]
-    shard_ratios = [ratio for row in rows for ratio in row["shard_ratios"]]
     conditions = summary["conditions"]
     commit = (conditions["ci_commit"] or "local")[:12]
     images = ", ".join(summary["runner_images"]) or "unknown runner image"
@@ -497,14 +505,35 @@ def markdown(summary: dict[str, Any]) -> str:
     lines += [
         "",
         f"Medians with 10th–90th percentiles of {len(summary['shards'])} job(s) × "
-        f"{summary['rounds_per_shard']} rounds; each sample is a fresh process. "
-        f"Job-level ratios ranged from {format_ratio(min(shard_ratios))} "
-        f"to {format_ratio(max(shard_ratios))}. "
+        f"{summary['rounds_per_shard']} rounds; each sample is a fresh process, and each job "
+        "is a separate runner VM. "
         f"Measured {summary['measured_on']} at commit `{commit}` on {images} ({processors}).",
+    ]
+    largest = rows[-1]
+    host_time = largest["xlfn"]["callback_median_s"] + largest["excel_dna"]["callback_median_s"]
+    host_calls = sum(largest["xlfn"]["callbacks"].values()) + sum(
+        largest["excel_dna"]["callbacks"].values()
+    )
+    lines += [
+        "",
+        f"With {largest['variant']:,} extra functions, xlfn made "
+        f"{format_calls(largest['xlfn']['callbacks'])} calls and Excel-DNA made "
+        f"{format_calls(largest['excel_dna']['callbacks'])}. The host answered a call in "
+        f"about {format_seconds(host_time / max(1, host_calls))}; Excel answers more slowly, "
+        "so these times understate the cost of every call, most for the add-in that makes "
+        "more of them.",
     ]
     if summary["failures"]:
         lines.append(f"{summary['failures']} failed sample(s) were excluded.")
     return "\n".join(lines) + "\n"
+
+
+def format_calls(callbacks: dict[str, int]) -> str:
+    detail = ", ".join(
+        f"{count:,} `{name}`"
+        for name, count in sorted(callbacks.items(), key=lambda item: (-item[1], item[0]))
+    )
+    return f"{sum(callbacks.values()):,} ({detail})" if detail else "0"
 
 
 def update_readme(path: Path, content: str) -> None:

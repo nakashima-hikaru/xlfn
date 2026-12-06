@@ -43,6 +43,7 @@ FAKE_HOST = textwrap.dedent(
         "callback_s": startup / 10,
         "before": {{"private_bytes": 1000, "working_set_bytes": 2000, "threads": 1}},
         "after": {{"private_bytes": 5000, "working_set_bytes": 9000, "threads": 3}},
+        "callbacks": {{"xlfRegister": len(CORE) + extras, "xlFree": 3, "xlGetName": 1}},
         "refused_callbacks": {{"function 16386 (0x4002)": 1}} if implementation == "excel_dna" else {{}},
         "registrations": {{"total": len(CORE) + extras + 2, "worksheet_functions": len(CORE) + extras,
                            "commands": 1, "hidden": 1, "bench_extra": extras}},
@@ -139,9 +140,11 @@ class EmulatedRunTests(unittest.TestCase):
             report = emulated.markdown(summary)
             self.assertIn("| 0 (fixture only) | 10 ms", report)
             self.assertIn("| 5,000 | 60 ms", report)
-            self.assertIn("5×", report)
+            self.assertIn("| 5× (5×–5×) | 5×–5× |", report)
             self.assertIn("1 job(s) × 3 rounds", report)
             self.assertIn("`aaaaaaaaaaaa`", report)
+            self.assertIn("| 27 (26 `xlfRegister`, 1 `xlGetName`) |", report)
+            self.assertIn("xlfn made 5,027 (5,026 `xlfRegister`, 1 `xlGetName`) calls", report)
 
     def test_failed_and_invalid_samples_are_kept_but_excluded(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
