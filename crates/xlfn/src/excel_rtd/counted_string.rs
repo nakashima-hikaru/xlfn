@@ -16,7 +16,7 @@ impl CountedString {
         Ok(Self(PublishedOwner::from_box(units.into_boxed_slice())))
     }
 
-    #[cfg(any(test, all(feature = "bench-internals", feature = "handles")))]
+    #[cfg(any(test, all(feature = "bench-internals", feature = "handles", feature = "rtd")))]
     pub(super) fn concat([prefix, suffix]: [&str; 2]) -> XllResult<Self> {
         use crate::utf16::{EXCEL_STRING_LIMIT, checked_utf16_len};
 
