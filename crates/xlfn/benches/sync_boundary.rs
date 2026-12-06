@@ -50,22 +50,11 @@ fn sync_boundary_benchmarks(c: &mut Criterion) {
     group_no_sub.finish();
 
     for (kind, name) in [
-        (
-            SyncBenchKind::ScalarWithReturnProducer,
-            "scalar_with_producer",
-        ),
-        (
-            SyncBenchKind::ScalarWithoutReturnProducer,
-            "scalar_without_producer",
-        ),
-        (SyncBenchKind::Fp12WithReturnProducer, "fp12_with_producer"),
-        (
-            SyncBenchKind::Fp12WithoutReturnProducer,
-            "fp12_without_producer",
-        ),
+        (SyncBenchKind::ScalarWithReturnProducer, "producer"),
+        (SyncBenchKind::ScalarWithDetachedAdmission, "read_only"),
     ] {
         let mut group =
-            c.benchmark_group(format!("sync_boundary/return_producer_upper_bound/{name}"));
+            c.benchmark_group(format!("sync_boundary/detached_scalar_admission/{name}"));
         group.measurement_time(benchmark_measurement_time());
         for threads in THREAD_COUNTS {
             group.throughput(Throughput::Elements(

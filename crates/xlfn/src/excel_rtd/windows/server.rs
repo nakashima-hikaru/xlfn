@@ -1452,7 +1452,7 @@ unsafe fn connect_data_inner<E: RtdSubscription, C: crate::RtdSourceCatalog<E>>(
                 return E_FAIL;
             }
         }
-    } else if let Ok(sub_key) = crate::subscription::SubscriptionKey::parse_transport(&key) {
+    } else if let Ok(sub_key) = crate::subscription::SubscriptionKey::parse_transport(key) {
         let Some(subscriptions) = subscriptions.as_ref() else {
             return E_FAIL;
         };

@@ -42,18 +42,15 @@ admission cases within `argument_ingress`. Representative pairs also run in
 [Excel comparison harness](../../../benchmarks/excel-comparison/README.md).
 
 ```sh
-just bench-one-filter sync_boundary '^sync_boundary/return_producer_upper_bound/'
-just bench-one-filter cache_miss_concurrency '^cache_shard_' 'bench-internals cache'
+just bench-one-filter sync_boundary '^sync_boundary/detached_scalar_admission/'
+just bench-one-filter cache_miss_concurrency '^cache_shard_candidate/' 'bench-internals cache'
 just bench-one-filter async_spawn '^async_spawn/mixed_reschedule_and_drain/' 'bench-internals async-builtin'
 ```
 
-The return-producer group pairs scalars and FP12 results with and without
-tracker acquisition in an open Rust fixture. The difference estimates the
-upper bound before accounting for a replacement admission check. The cache
-groups compare the current resident index with the sharded benchmark candidate
-and record hit counts, recomputations, and request latency on weighted traces.
-The mixed executor group submits short ready tasks alongside tasks that wake
-themselves. Use native Windows x86 and x64 runs for adoption decisions.
+The scalar admission group compares the producer gate with the read-only
+check used for primitive numeric returns. The cache group compares a
+single resident index with fixed shards for unit-weight entries. The mixed
+executor group submits short ready tasks alongside tasks that wake themselves.
 
 Criterion targets normally measure for ten seconds per case.
 `XLFN_BENCH_MEASUREMENT_MS` provides a local override; Criterion warmup and sample

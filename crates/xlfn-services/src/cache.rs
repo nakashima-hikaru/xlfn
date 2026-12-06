@@ -1511,15 +1511,12 @@ where
     #[cfg(any(test, feature = "bench-internals"))]
     #[doc(hidden)]
     #[must_use]
-    pub fn with_sharded_resident_index_for_benchmark(
+    pub fn with_unit_weight_shards_for_benchmark(
         weight_budget: CacheBudget,
-        weigher: fn(&V) -> usize,
-        representative_weight: std::num::NonZeroU64,
         report: CachePanicReporter,
     ) -> Self {
-        let index =
-            ResidentIndex::sharded(weight_budget.get() as u64, representative_weight, report);
-        Self::with_index(weight_budget, weigher, report, index)
+        let index = ResidentIndex::unit_weight_shards(weight_budget.get() as u64, report);
+        Self::with_index(weight_budget, unit_weight::<V>, report, index)
     }
 
     fn with_index(

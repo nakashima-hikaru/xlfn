@@ -37,6 +37,16 @@ pub trait ExcelCellSink {
     fn push_error(&mut self, value: crate::ExcelError) -> XllResult<()>;
 }
 
+/// Identifies a return type whose encoding always produces a number or an error.
+#[doc(hidden)]
+pub struct DetachedNumeric<T>(std::marker::PhantomData<fn(T) -> T>);
+
+impl<T> DetachedNumeric<T> {
+    pub(crate) const fn new() -> Self {
+        Self(std::marker::PhantomData)
+    }
+}
+
 /// Converts an ordinary Rust value into a semantic Excel cell.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be converted into an Excel return value",
@@ -48,6 +58,15 @@ pub trait IntoExcel {
     ///
     /// Return storage additionally enforces Excel's UTF-16 string limits.
     fn into_excel(self) -> XllResult<ExcelCellOutput>;
+
+    #[doc(hidden)]
+    #[inline]
+    fn detached_numeric() -> Option<DetachedNumeric<Self>>
+    where
+        Self: Sized,
+    {
+        None
+    }
 
     /// Writes directly into a semantic cell sink when the value has a
     /// primitive representation. Custom conversions keep the semantic

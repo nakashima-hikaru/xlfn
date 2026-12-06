@@ -170,8 +170,8 @@ where
     }
 
     #[cfg(any(test, feature = "bench-internals"))]
-    pub(super) fn sharded(capacity: u64, representative_weight: std::num::NonZeroU64) -> Self {
-        match sharded::ShardedPolicy::new(capacity, representative_weight) {
+    pub(super) fn unit_weight_shards(capacity: u64) -> Self {
+        match sharded::ShardedPolicy::new(capacity) {
             Some(policy) => Self {
                 policy: Policy::Sharded(policy),
                 hash_builder: RandomState::default(),

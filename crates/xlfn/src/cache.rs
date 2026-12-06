@@ -233,16 +233,10 @@ where
     #[cfg(feature = "bench-internals")]
     #[doc(hidden)]
     #[must_use]
-    pub fn with_sharded_resident_index_for_benchmark(
-        weight_budget: CacheBudget,
-        weigher: fn(&V) -> usize,
-        representative_weight: std::num::NonZeroU64,
-    ) -> Self {
+    pub fn with_unit_weight_shards_for_benchmark(weight_budget: CacheBudget) -> Self {
         Self {
-            inner: services::CalculationCache::with_sharded_resident_index_for_benchmark(
+            inner: services::CalculationCache::with_unit_weight_shards_for_benchmark(
                 weight_budget,
-                weigher,
-                representative_weight,
                 report_drop_panic,
             ),
         }
