@@ -271,11 +271,18 @@ jobs:
       - name: Summarize
         shell: bash
         run: |
-          uv run --project benchmarks/excel-comparison --locked excel-comparison emulated-report \
+          escape() { local text="${1//'%'/'%25'}"; printf '%s' "${text//$'\n'/'%0A'}"; }
+          if ! output="$(uv run --project benchmarks/excel-comparison --locked excel-comparison emulated-report \
             emulated-results/*.jsonl \
             --markdown emulated-startup.md \
-            --json emulated-startup.json
+            --json emulated-startup.json 2>&1)"; then
+            printf '%s\n' "$output"
+            echo "::error title=Emulated-host report failed::$(escape "${output: -4000}")"
+            exit 1
+          fi
           cat emulated-startup.md >> "$GITHUB_STEP_SUMMARY"
+          # Annotations keep the report readable through the checks API.
+          echo "::notice title=Emulated-host startup report::$(escape "$(cat emulated-startup.md)")"
 
       - name: Upload report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

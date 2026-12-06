@@ -196,6 +196,44 @@ class EmulatedRunTests(unittest.TestCase):
                 )
 
 
+class AnnotationTests(unittest.TestCase):
+    def test_annotations_report_failures_and_refused_callbacks(self) -> None:
+        records = [
+            {
+                "implementation": "xlfn",
+                "variant": "0",
+                "status": "ok",
+                "callbacks": {"xlfRegister": 3},
+                "refused_callbacks": {},
+                "registrations": {"total": 3},
+                "internal_registrations": ["handler"],
+            },
+            {
+                "implementation": "excel_dna",
+                "variant": "10",
+                "status": "error",
+                "error": "100% broken\nsecond line",
+            },
+            {
+                "implementation": "excel_dna",
+                "variant": "0",
+                "status": "ok",
+                "callbacks": {"xlfRegister": 2},
+                "refused_callbacks": {"xlCoerce": 1},
+            },
+        ]
+        lines = emulated.annotations(records)
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0].startswith("::notice title=Emulated host callbacks (xlfn)::"))
+        self.assertIn("Refused: none%0A", lines[0])
+        self.assertIn(
+            "::error title=Emulated startup failed (excel_dna)::1 of 2 sample(s) failed. "
+            "First, variant 10: 100%25 broken%0Asecond line",
+            lines,
+        )
+        self.assertIn("Refused: xlCoerce%0A", lines[2])
+
+
 class EmulatedReportTests(unittest.TestCase):
     def test_summarize_rejects_records_from_different_runs(self) -> None:
         base = {"id": emulated.ID, "warmup": False, "status": "ok", "shard": "1", "round": 0}

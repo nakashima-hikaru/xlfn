@@ -144,6 +144,41 @@ def run_host(command: Sequence[str], xll: Path, timeout_s: float) -> dict[str, A
     return record
 
 
+def workflow_data(text: str) -> str:
+    """Escape a GitHub Actions workflow-command message."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def annotations(records: Sequence[dict[str, Any]]) -> list[str]:
+    """Summarize failures and host compatibility as workflow commands."""
+    lines = []
+    for implementation in IMPLEMENTATIONS:
+        mine = [r for r in records if r["implementation"] == implementation]
+        failed = [r for r in mine if r["status"] != "ok"]
+        if failed:
+            lines.append(
+                f"::error title=Emulated startup failed ({implementation})::"
+                + workflow_data(
+                    f"{len(failed)} of {len(mine)} sample(s) failed. "
+                    f"First, variant {failed[0]['variant']}: {failed[0]['error']}"
+                )
+            )
+        reported = [r for r in mine if "callbacks" in r]
+        if reported:
+            last = reported[-1]
+            refused = sorted({name for r in reported for name in r.get("refused_callbacks", {})})
+            lines.append(
+                f"::notice title=Emulated host callbacks ({implementation})::"
+                + workflow_data(
+                    f"Callbacks: {json.dumps(last['callbacks'], sort_keys=True)}\n"
+                    f"Refused: {', '.join(refused) or 'none'}\n"
+                    f"Registrations: {json.dumps(last.get('registrations'), sort_keys=True)}\n"
+                    f"Internal: {', '.join(last.get('internal_registrations', [])[:20])}"
+                )
+            )
+    return lines
+
+
 def validation_error(record: dict[str, Any], extras: int) -> str | None:
     if record.get("status") != "ok":
         return str(record.get("error", "host reported failure"))
@@ -171,8 +206,11 @@ def run(
     allow_local_artifacts: bool = False,
     append: bool = False,
     progress: bool = True,
+    annotate: bool | None = None,
 ) -> int:
     """Run every variant in fresh host processes and append JSONL records."""
+    if annotate is None:
+        annotate = os.environ.get("GITHUB_ACTIONS") == "true"
     manifest: dict[str, Any] = {"commit": None, "run_id": None, "files": {}}
     if (artifacts / "manifest.json").is_file():
         manifest = artifact_manifest.verify(artifacts)
@@ -198,6 +236,7 @@ def run(
     out.parent.mkdir(parents=True, exist_ok=True)
     files: dict[str, dict[str, Any]] = manifest["files"]
     digests: dict[str, str] = {}
+    written: list[dict[str, Any]] = []
     errors = 0
     with out.open("a", encoding="utf-8") as stream:
         for round_index in range(-warmup, rounds):
@@ -226,6 +265,7 @@ def run(
                         errors += 1
                     stream.write(json.dumps(record, ensure_ascii=False) + "\n")
                     stream.flush()
+                    written.append(record)
                     if progress:
                         detail = (
                             f"{record['startup_s'] * 1e3:.2f} ms"
@@ -236,6 +276,9 @@ def run(
                             f"round {round_index:>3} {extras:>5} {implementation:<9} {detail}",
                             flush=True,
                         )
+    if annotate:
+        for line in annotations(written):
+            print(line, flush=True)
     return 1 if errors else 0
 
 
