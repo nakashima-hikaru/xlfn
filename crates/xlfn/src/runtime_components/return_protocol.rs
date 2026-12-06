@@ -214,6 +214,8 @@ fn return_quiescence_error() -> crate::XllError {
 pub(crate) struct ReturnProtocol {
     returns: crate::return_abi::ReturnTracker,
     admission_epoch: Mutex<u64>,
+    #[cfg(any(test, feature = "bench-internals"))]
+    detached_admission: std::sync::atomic::AtomicBool,
     call_ids: CallIds,
     #[cfg(not(feature = "async"))]
     pub(crate) calculation_id: AtomicU64,
@@ -224,6 +226,8 @@ impl ReturnProtocol {
         Self {
             returns: crate::return_abi::ReturnTracker::new_closed(),
             admission_epoch: Mutex::new(0),
+            #[cfg(any(test, feature = "bench-internals"))]
+            detached_admission: std::sync::atomic::AtomicBool::new(false),
             call_ids: CallIds::new(),
             #[cfg(not(feature = "async"))]
             calculation_id: AtomicU64::new(1),
@@ -235,6 +239,8 @@ impl ReturnProtocol {
         if *epoch == 0 {
             *epoch = next_return_epoch();
         }
+        #[cfg(any(test, feature = "bench-internals"))]
+        self.detached_admission.store(false, Ordering::Release);
         self.returns.close_admission();
         ClosedReturns {
             protocol: self,
@@ -246,7 +252,17 @@ impl ReturnProtocol {
         let mut epoch = self.admission_epoch.lock();
         self.returns.reopen_admission()?;
         *epoch = next_return_epoch();
+        #[cfg(any(test, feature = "bench-internals"))]
+        self.detached_admission.store(true, Ordering::Release);
         Ok(())
+    }
+
+    // For an ingress-pinned synchronous endpoint whose result cannot create
+    // an Excel-owned return block. A successful load admits the call even
+    // if close starts before the detached result is handed off.
+    #[cfg(any(test, feature = "bench-internals"))]
+    pub(crate) fn admits_detached_return(&self) -> bool {
+        self.detached_admission.load(Ordering::Acquire)
     }
 
     pub(crate) fn enter_producer(
@@ -295,6 +311,20 @@ impl ReturnProtocol {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn detached_admission_tracks_the_return_epoch_without_retaining_a_block() {
+        let protocol = super::ReturnProtocol::new();
+        assert!(!protocol.admits_detached_return());
+        for _ in 0..2 {
+            protocol.reopen_admission().unwrap();
+            assert!(protocol.admits_detached_return());
+            assert!(protocol.returns_are_quiescent());
+            let closed = protocol.close_admission();
+            assert!(!protocol.admits_detached_return());
+            assert!(closed.wait().unwrap().matches(&protocol));
+        }
+    }
+
     use super::*;
     use std::sync::Barrier;
 

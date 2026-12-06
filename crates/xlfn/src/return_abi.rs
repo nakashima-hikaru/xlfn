@@ -612,18 +612,30 @@ where
 }
 
 #[cfg(feature = "bench-internals")]
+#[derive(Clone, Copy)]
+pub(crate) enum BenchScalarAdmission {
+    Producer,
+    Unchecked,
+    ReadOnly,
+}
+
+#[cfg(feature = "bench-internals")]
 pub(crate) fn bench_scalar_return_producer<A: crate::Addin>(
     runtime: &'static Runtime<A>,
-    track: bool,
+    admission: BenchScalarAdmission,
 ) -> *mut XLOPER12 {
-    // Both lanes share one boundary instantiation and can only publish a
-    // detached scalar. A replacement admission check would add its own cost.
+    // These lanes share one boundary instantiation and can only publish a
+    // detached scalar. The boundary holds module ingress through handoff.
     sync_boundary_with::<A, ValueReturnAbi<XlScalarOutput>, _, _>(
         runtime,
         "bench_udf",
         "BENCH.UDF",
         |_, _| XlScalarOutput::encode(42.0),
-        || bench_return_admission(runtime, track),
+        || match admission {
+            BenchScalarAdmission::Producer => bench_return_admission(runtime, true),
+            BenchScalarAdmission::Unchecked => Some(None),
+            BenchScalarAdmission::ReadOnly => runtime.admits_detached_return().then_some(None),
+        },
         |prepared, _producer| ValuePublication::Scalar(prepared.unowned_primitive().unwrap()),
     )
 }
@@ -1940,6 +1952,41 @@ mod tests {
         drop(free_operation);
         drained_rx.recv_timeout(Duration::from_secs(1)).unwrap();
         closer.join().unwrap();
+    }
+
+    #[cfg(feature = "bench-internals")]
+    #[test]
+    fn detached_admission_rejects_after_sealing_and_preserves_an_admitted_scalar() {
+        let _test = test_lock();
+        let fixture = open_static_test_runtime();
+        let runtime = fixture.runtime();
+        let (entered_tx, entered_rx) = mpsc::sync_channel(1);
+        let (resume_tx, resume_rx) = mpsc::sync_channel(1);
+        let admitted = std::thread::spawn(move || {
+            let pointer = sync_boundary_with::<_, ValueReturnAbi<XlScalarOutput>, _, _>(
+                runtime,
+                "detached_admission",
+                "DETACHED.ADMISSION",
+                |_, _| {
+                    entered_tx.send(()).unwrap();
+                    resume_rx.recv().unwrap();
+                    XlScalarOutput::encode(42.0)
+                },
+                || runtime.admits_detached_return().then_some(()),
+                |prepared, ()| ValuePublication::Scalar(prepared.unowned_primitive().unwrap()),
+            );
+            // SAFETY: The handoff remains alive on this thread until another
+            // detached scalar call reuses its slot.
+            unsafe { (*pointer).xltype }
+        });
+        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let _sealed = runtime.shutdown_deps().returns().close_admission();
+        let rejected = bench_scalar_return_producer(runtime, BenchScalarAdmission::ReadOnly);
+        assert_eq!(rejected, closing_error_pointer());
+        assert!(runtime.returns_are_quiescent());
+        resume_tx.send(()).unwrap();
+        assert_eq!(admitted.join().unwrap(), xlfn_sys::XLTYPE_NUM);
+        assert!(runtime.returns_are_quiescent());
     }
 
     #[test]

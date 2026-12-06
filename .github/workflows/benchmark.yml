@@ -18,6 +18,11 @@ name: Benchmarks
         description: Measure the return-producer and cache-sharding candidates on Windows x64 and x86
         type: boolean
         default: false
+      windows_workload:
+        description: Candidate benchmarks to run when windows_candidates is enabled
+        type: choice
+        options: [all, detached-returns]
+        default: all
 
 permissions:
   contents: read
@@ -99,6 +104,7 @@ jobs:
         target: [x86_64-pc-windows-msvc, i686-pc-windows-msvc]
     env:
       BENCH_TARGET: ${{ matrix.target }}
+      WINDOWS_WORKLOAD: ${{ inputs.windows_workload }}
       XLFN_BENCH_MEASUREMENT_MS: 3000
     steps:
       - name: Check out repository
@@ -110,11 +116,22 @@ jobs:
         shell: bash
         run: rustup target add "$BENCH_TARGET"
 
-      - name: Build both benchmark executables
+      - name: Verify detached return admission
+        if: inputs.windows_workload == 'detached-returns'
         shell: bash
         run: |
+          cargo test --locked -p xlfn --target "$BENCH_TARGET" \
+            --features 'bench-internals cache' --lib detached_admission
+
+      - name: Build benchmark executables
+        shell: bash
+        run: |
+          targets=(--bench sync_boundary)
+          if [[ "$WINDOWS_WORKLOAD" != detached-returns ]]; then
+            targets+=(--bench cache_miss_concurrency)
+          fi
           cargo bench --locked -p xlfn --target "$BENCH_TARGET" \
-            --features 'bench-internals cache' --bench sync_boundary --bench cache_miss_concurrency --no-run
+            --features 'bench-internals cache' "${targets[@]}" --no-run
 
       - name: Run paired comparisons in both orders
         shell: bash
@@ -148,6 +165,18 @@ jobs:
             round_dir="$results/round-$round"
             mkdir -p "$round_dir"
             export CRITERION_HOME="$(cygpath -w "$round_dir/criterion")"
+            if [[ "$WINDOWS_WORKLOAD" == detached-returns ]]; then
+              scalar_order=(with_producer with_read_only_admission)
+              if [[ "$round" == 2 ]]; then
+                scalar_order=(with_read_only_admission with_producer)
+              fi
+              for admission in "${scalar_order[@]}"; do
+                measure sync_boundary \
+                  "^sync_boundary/return_producer_upper_bound/scalar_$admission/" \
+                  "$round_dir/scalar-$admission.txt"
+              done
+              continue
+            fi
             for pair in "${order[@]}"; do
               producer=${pair%:*}
               policy=${pair#*:}

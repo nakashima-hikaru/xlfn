@@ -643,6 +643,12 @@ impl<A: crate::Addin, P: UnloadPolicy<A>> Runtime<A, P> {
     }
 
     #[inline]
+    #[cfg(feature = "bench-internals")]
+    pub(crate) fn admits_detached_return(&self) -> bool {
+        self.return_protocol.admits_detached_return()
+    }
+
+    #[inline]
     pub(crate) fn enter_return_producer(
         &'static self,
     ) -> Option<crate::return_abi::ReturnProducerGuard<'static>> {

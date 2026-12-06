@@ -58,6 +58,10 @@ fn sync_boundary_benchmarks(c: &mut Criterion) {
             SyncBenchKind::ScalarWithoutReturnProducer,
             "scalar_without_producer",
         ),
+        (
+            SyncBenchKind::ScalarWithReadOnlyReturnAdmission,
+            "scalar_with_read_only_admission",
+        ),
         (SyncBenchKind::Fp12WithReturnProducer, "fp12_with_producer"),
         (
             SyncBenchKind::Fp12WithoutReturnProducer,

@@ -1,3 +1,5 @@
+use crate::return_abi::BenchScalarAdmission;
+
 #[derive(Clone, Copy, Debug)]
 pub enum SyncBenchKind {
     IngressUdfOnly,
@@ -10,6 +12,7 @@ pub enum SyncBenchKind {
     ReturnTrackerOnly,
     ScalarWithReturnProducer,
     ScalarWithoutReturnProducer,
+    ScalarWithReadOnlyReturnAdmission,
     Fp12WithReturnProducer,
     Fp12WithoutReturnProducer,
 }
@@ -43,13 +46,14 @@ fn install_benchmark_subscriber() -> tracing::dispatcher::DefaultGuard {
     tracing::dispatcher::set_default(&dispatch)
 }
 
-fn bench_scalar<const TRACK: bool>(
+fn bench_scalar(
     runtime: &'static crate::runtime::Runtime<super::BenchmarkAddin>,
     iterations: usize,
+    admission: BenchScalarAdmission,
 ) {
-    let track = std::hint::black_box(TRACK);
+    let admission = std::hint::black_box(admission);
     for _ in 0..iterations {
-        let pointer = crate::return_abi::bench_scalar_return_producer(runtime, track);
+        let pointer = crate::return_abi::bench_scalar_return_producer(runtime, admission);
         // SAFETY: The fixture returns a live detached scalar, read before the
         // next call can reuse the thread's result slot.
         let kind = unsafe { (*pointer).xltype };
@@ -180,10 +184,13 @@ impl SyncBoundaryWorkerPool {
                             }
                         }
                         SyncBenchKind::ScalarWithReturnProducer => {
-                            bench_scalar::<true>(r, iterations_per_thread);
+                            bench_scalar(r, iterations_per_thread, BenchScalarAdmission::Producer);
                         }
                         SyncBenchKind::ScalarWithoutReturnProducer => {
-                            bench_scalar::<false>(r, iterations_per_thread);
+                            bench_scalar(r, iterations_per_thread, BenchScalarAdmission::Unchecked);
+                        }
+                        SyncBenchKind::ScalarWithReadOnlyReturnAdmission => {
+                            bench_scalar(r, iterations_per_thread, BenchScalarAdmission::ReadOnly);
                         }
                         SyncBenchKind::Fp12WithReturnProducer => {
                             bench_fp12::<true>(r, iterations_per_thread);
