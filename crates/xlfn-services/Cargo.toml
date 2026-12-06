@@ -11,11 +11,11 @@ description = "Host-independent service backends for xlfn"
 [features]
 default = []
 rtd = ["dep:rustc-hash", "dep:smallvec"]
-cache = ["dep:crossbeam-utils", "dep:foldhash", "dep:hashbrown", "dep:papaya", "dep:quick_cache", "dep:rustc-hash", "dep:smallvec", "dep:triomphe", "dep:xlfn-engine"]
+cache = ["dep:crossbeam-utils", "dep:foldhash", "dep:hashbrown", "dep:papaya", "dep:quick_cache", "dep:rustc-hash", "dep:smallvec", "dep:triomphe", "dep:xlfn-engine", "quiescent/smallvec"]
 bench-internals = []
 
 [dependencies]
-quiescent = { workspace = true, features = ["smallvec"] }
+quiescent.workspace = true
 parking_lot.workspace = true
 xlfn-common.workspace = true
 xlfn-engine = { workspace = true, optional = true }

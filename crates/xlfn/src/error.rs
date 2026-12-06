@@ -56,17 +56,21 @@ assert_excel_error_codes!(
 pub(crate) fn map_service_slot_error(
     error: quiescent::service_slot::ServiceSlotError<XllError>,
 ) -> XllError {
+    use quiescent::service_slot::{ServiceFault, ServiceSlotError};
     match error {
         // An out-of-phase arm/disarm reports the slot as unavailable, as a
         // closed slot does.
-        quiescent::service_slot::ServiceSlotError::Closed
-        | quiescent::service_slot::ServiceSlotError::InvalidState => XllError::CLOSING,
-        quiescent::service_slot::ServiceSlotError::Fault(
-            quiescent::service_slot::ServiceFault::Error(error),
-        ) => error,
-        // A panicked callback, or any fault kind added later, is reported as
-        // an internal failure rather than as a recoverable domain error.
-        _ => XllError::PANIC,
+        ServiceSlotError::Closed | ServiceSlotError::InvalidState => XllError::CLOSING,
+        ServiceSlotError::Fault(fault) => match fault {
+            ServiceFault::Error(error) => error,
+            ServiceFault::Panicked => XllError::PANIC,
+            // Future fault kinds are reported as internal failures rather than
+            // as recoverable domain errors.
+            _ => construct::internal(crate::diagnostics::catalog::SERVICE_SLOT_ERROR),
+        },
+        // Future top-level slot errors are reported as internal failures rather
+        // than as panics.
+        _ => construct::internal(crate::diagnostics::catalog::SERVICE_SLOT_ERROR),
     }
 }
 
@@ -84,4 +88,33 @@ pub(crate) const fn callback_status_is_terminal(status: ExcelCallbackStatus) -> 
         status,
         ExcelCallbackStatus::Abort | ExcelCallbackStatus::Uncalced
     )
+}
+
+#[cfg(all(test, any(feature = "handles", feature = "rtd")))]
+mod tests {
+    use super::{XllError, XllErrorKind, map_service_slot_error};
+    use quiescent::service_slot::{ServiceFault, ServiceSlotError};
+
+    #[test]
+    fn map_service_slot_error_preserves_closing_domain_and_panic_categories() {
+        assert_eq!(
+            map_service_slot_error(ServiceSlotError::Closed).kind(),
+            XllErrorKind::Closing
+        );
+        assert_eq!(
+            map_service_slot_error(ServiceSlotError::InvalidState).kind(),
+            XllErrorKind::Closing
+        );
+        assert_eq!(
+            map_service_slot_error(ServiceSlotError::Fault(ServiceFault::Error(
+                XllError::OVERLOADED
+            )))
+            .kind(),
+            XllErrorKind::Overloaded
+        );
+        assert_eq!(
+            map_service_slot_error(ServiceSlotError::Fault(ServiceFault::Panicked)).kind(),
+            XllErrorKind::Panic
+        );
+    }
 }

@@ -129,7 +129,7 @@ compile-fail test with default features disabled. Both Windows artifact
 targets still run same-process runtime tests, the FP12 DLL reload checks,
 and XLL validation; the Excel SDK ABI probe runs on both targets separately.
 
-The Miri RTD, handles/async, and kernel/host/cache lanes together run the same
+The Miri RTD, handles/async, and core/host/cache lanes together run the same
 set as `just miri`.
 The feature matrix keeps all 288 library checks in four shards and all 96
 production library tests in eight shards. Test schedules use normalized Windows

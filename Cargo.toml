@@ -34,7 +34,7 @@ xlfn-engine = { version = "=0.3.0", path = "crates/xlfn-engine" }
 xlfn-services = { version = "=0.3.0", path = "crates/xlfn-services" }
 xlfn-host = { version = "=0.3.0", path = "crates/xlfn-host" }
 xlfn-macros = { version = "=0.4.0", path = "crates/xlfn-macros" }
-xlfn-package = { version = "=0.3.1", path = "crates/xlfn-package" }
+xlfn-package = { version = "=0.3.2", path = "crates/xlfn-package" }
 xlfn-sys = { version = "=0.2.1", path = "crates/xlfn-sys" }
 
 # Third-party dependencies

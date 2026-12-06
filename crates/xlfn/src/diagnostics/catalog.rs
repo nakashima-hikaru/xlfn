@@ -86,4 +86,5 @@ pub(crate) const HANDLE_NO_CONTEXT: DiagnosticId = from_ascii8(*b"HANDNOCT");
 pub(crate) const RTD_WINDOW_STATUS: DiagnosticId = from_ascii8(*b"RTDW\0\0\0\0");
 pub(crate) const RTD_WINDOW_FAILURE: DiagnosticId = from_ascii8(*b"RTDWFAIL");
 pub(crate) const RTD_SERVER_GENERATION_EXHAUSTED: DiagnosticId = from_ascii8(*b"SRVGENEX");
+pub(crate) const SERVICE_SLOT_ERROR: DiagnosticId = from_ascii8(*b"SRVSLOTE");
 pub(crate) const TEST_SENTINEL: DiagnosticId = from_u64(0xDEAD_BEEF);
