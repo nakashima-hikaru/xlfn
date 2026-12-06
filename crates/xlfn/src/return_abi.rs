@@ -1980,7 +1980,7 @@ mod tests {
             unsafe { (*pointer).xltype }
         });
         entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        let _sealed = runtime.shutdown_deps().returns().close_admission();
+        runtime.seal_return_admission_for_test();
         let rejected = bench_scalar_return_producer(runtime, BenchScalarAdmission::ReadOnly);
         assert_eq!(rejected, closing_error_pointer());
         assert!(runtime.returns_are_quiescent());

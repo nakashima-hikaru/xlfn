@@ -655,6 +655,11 @@ impl<A: crate::Addin, P: UnloadPolicy<A>> Runtime<A, P> {
         self.return_protocol.enter_producer()
     }
 
+    #[cfg(all(test, feature = "bench-internals"))]
+    pub(crate) fn seal_return_admission_for_test(&self) {
+        self.return_protocol.close_admission();
+    }
+
     #[inline]
     #[cfg(test)]
     pub(crate) fn wait_for_returns(&self) {
