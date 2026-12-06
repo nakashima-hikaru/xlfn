@@ -10,13 +10,13 @@ use crate::cancellation::CancellationSource;
 use crate::cancellation::TaskCancellationOwner;
 use crate::sync::{Condvar, Mutex};
 use crate::{XllError, XllResult};
+use quiescent::drain_gate::{DrainGate, DrainPermit};
+use quiescent::published_owner::PublishedOwner;
 use std::future::Future;
 use std::ops::Deref;
 use std::ptr::NonNull;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicPtr, Ordering};
-use xlfn_kernel::drain_gate::{DrainGate, DrainPermit};
-use xlfn_kernel::published_owner::PublishedOwner;
 
 #[derive(Debug)]
 pub(crate) struct AsyncStopped {

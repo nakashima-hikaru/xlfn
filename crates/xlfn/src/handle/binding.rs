@@ -23,10 +23,10 @@ use crate::generation::BindingGeneration;
 use crate::sync::RwLockReadGuard;
 use crate::sync::{RwLock, RwLockWriteGuard};
 use crate::{XllError, XllResult};
+use quiescent::published_owner::PublishedOwner;
 use std::ptr::NonNull;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicPtr, AtomicU8, Ordering};
-use xlfn_kernel::published_owner::PublishedOwner;
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -205,7 +205,7 @@ impl BindingWriter<'_> {
         let pointer = BindingPtr::from_ref(record.as_ref());
         let slot = id.slot as usize;
         let Some(page) = self.published.pages.get(slot / BINDINGS_PER_PAGE) else {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         };
         let page = page.get_or_init(|| {
             Box::new([const { AtomicPtr::new(std::ptr::null_mut()) }; BINDINGS_PER_PAGE])
@@ -213,7 +213,7 @@ impl BindingWriter<'_> {
         let entry = &page[slot % BINDINGS_PER_PAGE];
         protocol::publish_binding!(
             entry.load(Ordering::Acquire).is_null(),
-            xlfn_kernel::invariant::fail_stop(),
+            xlfn_common::invariant::fail_stop(),
             entry.store(pointer.0.as_ptr(), Ordering::Release)
         );
     }
@@ -227,7 +227,7 @@ impl BindingWriter<'_> {
             .state
             .store(BindingState::Retired as u8, Ordering::Release);
         let Some(entry) = self.published.entry(record.id.slot) else {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         };
         // This validation concerns the shared atomic publication itself. The
         // matching guard, slot owner and expected pointer are derived here.
@@ -240,7 +240,7 @@ impl BindingWriter<'_> {
             )
             .is_err()
         {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
         record
     }
@@ -298,7 +298,7 @@ impl BindingTable {
     ) -> XllResult<BindingReadLease<'domain>> {
         protocol::read_binding!(record, record_ref;
             witness.domain() == NonNull::from(self.read_domain()),
-            xlfn_kernel::invariant::fail_stop(),
+            xlfn_common::invariant::fail_stop(),
             self.published.load(id.slot).record,
             return Err(XllError::STALE_HANDLE),
             // SAFETY: authorization precedes loading and dereferencing a pointer

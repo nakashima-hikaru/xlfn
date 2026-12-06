@@ -1,12 +1,12 @@
 use super::task::{TaskControl, TaskControlBatch};
 use crate::sync::Mutex;
 use crossbeam_utils::CachePadded;
+use quiescent::operation_gate::{GateClosed, OperationGuard, TerminationWaitGuard};
 use rustc_hash::FxHashMap;
 use std::ptr::NonNull;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
-use xlfn_kernel::operation_gate::{GateClosed, OperationGuard, TerminationWaitGuard};
 
 /// Identity of one calculation admission domain. Zero is never published.
 #[repr(transparent)]
@@ -50,7 +50,7 @@ struct TaskShard {
 
 pub(crate) struct CalculationState {
     pub(crate) epoch: CalculationEpoch,
-    admission: xlfn_kernel::operation_gate::OperationGate,
+    admission: quiescent::operation_gate::OperationGate,
     /// Preparation snapshots, reservations, and completion guards, including
     /// canceled tasks whose controls have already been drained. This is the
     /// calculation allocation's reclamation authority.
@@ -64,7 +64,7 @@ impl CalculationState {
     pub(crate) fn new(epoch: CalculationEpoch) -> Self {
         Self {
             epoch,
-            admission: xlfn_kernel::operation_gate::OperationGate::new(),
+            admission: quiescent::operation_gate::OperationGate::new(),
             pins: AtomicUsize::new(0),
             shards: OnceLock::new(),
         }
@@ -104,7 +104,7 @@ impl CalculationState {
     pub(crate) fn close_admission(&self) -> ClosingCalculation<'_> {
         ClosingCalculation {
             state: self,
-            wait: self.admission.close_and_wait_begin(),
+            wait: self.admission.close(),
         }
     }
 
@@ -243,7 +243,7 @@ impl CalculationPin {
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |pins| {
                 pins.checked_add(1)
             })
-            .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
         Self(NonNull::from(state))
     }
 
@@ -262,7 +262,7 @@ impl Drop for CalculationPin {
         // No calculation access may follow the release: a concurrent advance
         // can immediately reclaim the Box when this was its final pin. Its
         // Acquire zero observation must see every pin holder's prior accesses.
-        let _ = xlfn_kernel::invariant::checked_atomic_dec_release(&self.get().pins);
+        let _ = xlfn_common::invariant::checked_atomic_dec_release(&self.get().pins);
     }
 }
 
@@ -272,7 +272,7 @@ unsafe impl Send for CalculationPin {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xlfn_kernel::published_owner::PublishedOwner;
+    use quiescent::published_owner::PublishedOwner;
 
     #[test]
     fn miri_calculation_final_pin_release_can_race_owner_reclamation() {

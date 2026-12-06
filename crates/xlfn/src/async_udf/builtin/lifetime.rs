@@ -7,13 +7,13 @@ use crate::{XllError, XllResult};
 use async_task::Runnable;
 use crossbeam_deque::Worker;
 use crossbeam_utils::sync::Parker;
+use quiescent::operation_gate::OperationGate;
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::mem::DropGuard;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use triomphe::Arc;
-use xlfn_kernel::invariant::{checked_atomic_dec_release, fail_stop};
-use xlfn_kernel::operation_gate::OperationGate;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use xlfn_common::invariant::{checked_atomic_dec_release, fail_stop};
 
 // A panic before either OS operation returns leaves its outcome unknown.
 // Abort before unwinding can release allocations used by a live poller.
@@ -215,7 +215,7 @@ impl RunningPool {
         let self_callback = is_current_scheduler(&shared);
         shared.scheduler_callbacks.begin_close();
         if !self_callback {
-            shared.scheduler_callbacks.close_and_wait_begin().wait();
+            shared.scheduler_callbacks.close().wait();
         }
         shared.queue.seal_and_wake_all();
         // A rejected runnable's destructor may own the final executor. The

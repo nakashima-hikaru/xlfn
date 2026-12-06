@@ -26,6 +26,9 @@ use super::value::StoredRtdValue;
 use crate::generation::{ConnectionGeneration, RuntimeGeneration, ServerGeneration};
 use crate::sync::Mutex;
 use crate::{XllError, XllResult};
+use quiescent::operation_gate::OperationGuard;
+use quiescent::published_owner::PublishedOwner;
+use quiescent::rollback::{Rollback, RollbackGuard};
 use rustc_hash::FxHashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::NonNull;
@@ -33,9 +36,6 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use termination::{RuntimeTermination, RuntimeTerminationAdmission, RuntimeTerminationControl};
-use xlfn_kernel::operation_gate::OperationGuard;
-use xlfn_kernel::published_owner::PublishedOwner;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 #[cfg(test)]
 pub(crate) type OperationEnterHook = Arc<dyn Fn() + Send + Sync + 'static>;
@@ -182,10 +182,10 @@ impl<H: SubscriptionHost, E: RtdSubscription, C: crate::RtdSourceCatalog<E>>
         // declaration order keeps every server/core alive before those fields
         // are reclaimed. `register_server` also carries the runtime lifetime
         // contract for the returned handle.
-        let publish = xlfn_kernel::published_owner::PublishedOwner::new(unsafe {
+        let publish = quiescent::published_owner::PublishedOwner::new(unsafe {
             PublishCore::new(self.host.clone(), &self.services)
         });
-        let server = xlfn_kernel::published_owner::PublishedOwner::new(SubscriptionServer {
+        let server = quiescent::published_owner::PublishedOwner::new(SubscriptionServer {
             generation,
             publish,
             subscriptions: Mutex::new(FxHashMap::default()),
@@ -677,7 +677,7 @@ impl<H: SubscriptionHost, E: RtdSubscription, C: crate::RtdSourceCatalog<E>>
     /// host barrier waits for deferred disconnects. Those jobs retain both
     /// host and runtime admission until their sink-user barriers complete.
     pub(crate) fn request_stop_before_host_drain(&self) {
-        let _closing = self.services.runtime_gate.close_and_wait_begin();
+        let _closing = self.services.runtime_gate.close();
         self.record_cleanup_result(self.sources.request_stop());
     }
 

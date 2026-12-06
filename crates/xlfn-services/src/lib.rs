@@ -17,10 +17,10 @@ pub mod cache;
 #[cfg(feature = "rtd")]
 pub mod rtd;
 #[cfg(feature = "cache")]
-use xlfn_engine::panic_boundary;
+use parking_lot as sync;
+use parking_lot::Mutex;
 #[cfg(feature = "cache")]
-use xlfn_kernel::sync;
-use xlfn_kernel::sync::Mutex;
+use xlfn_engine::panic_boundary;
 
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
 pub struct Usage {
@@ -123,22 +123,22 @@ impl Accounting {
     #[inline]
     pub fn release_buffered(&self, values: usize, bytes: usize) {
         let mut state = self.state.lock();
-        state.used.values = xlfn_kernel::invariant::checked_sub_or_abort(state.used.values, values);
-        state.used.bytes = xlfn_kernel::invariant::checked_sub_or_abort(state.used.bytes, bytes);
+        state.used.values = xlfn_common::invariant::checked_sub_or_abort(state.used.values, values);
+        state.used.bytes = xlfn_common::invariant::checked_sub_or_abort(state.used.bytes, bytes);
     }
 
     pub fn release(&self, amount: Usage) {
         let mut state = self.state.lock();
-        state.used.subscriptions = xlfn_kernel::invariant::checked_sub_or_abort(
+        state.used.subscriptions = xlfn_common::invariant::checked_sub_or_abort(
             state.used.subscriptions,
             amount.subscriptions,
         );
         state.used.values =
-            xlfn_kernel::invariant::checked_sub_or_abort(state.used.values, amount.values);
+            xlfn_common::invariant::checked_sub_or_abort(state.used.values, amount.values);
         state.used.bytes =
-            xlfn_kernel::invariant::checked_sub_or_abort(state.used.bytes, amount.bytes);
+            xlfn_common::invariant::checked_sub_or_abort(state.used.bytes, amount.bytes);
         state.used.workers =
-            xlfn_kernel::invariant::checked_sub_or_abort(state.used.workers, amount.workers);
+            xlfn_common::invariant::checked_sub_or_abort(state.used.workers, amount.workers);
     }
 }
 

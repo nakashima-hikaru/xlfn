@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "cargo-xlfn"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "cargo_metadata",
@@ -831,6 +831,17 @@ dependencies = [
  "equivalent",
  "hashbrown",
  "parking_lot 0.12.5",
+]
+
+[[package]]
+name = "quiescent"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d677d0174b3c1d624ecb5bdfb4e05b81942d0ebdb5fd433b05b8f2bca6c40448"
+dependencies = [
+ "crossbeam-utils",
+ "parking_lot 0.13.0",
+ "smallvec",
 ]
 
 [[package]]
@@ -1536,6 +1547,7 @@ dependencies = [
  "papaya",
  "parking_lot 0.13.0",
  "proptest",
+ "quiescent",
  "rustc-hash",
  "serde",
  "serde_json",
@@ -1551,7 +1563,6 @@ dependencies = [
  "xlfn-common",
  "xlfn-engine",
  "xlfn-host",
- "xlfn-kernel",
  "xlfn-macros",
  "xlfn-services",
  "xlfn-sys",
@@ -1559,13 +1570,14 @@ dependencies = [
 
 [[package]]
 name = "xlfn-common"
-version = "0.2.1"
+version = "0.2.2"
 
 [[package]]
 name = "xlfn-engine"
 version = "0.3.0"
 dependencies = [
  "parking_lot 0.13.0",
+ "quiescent",
  "serde",
  "thiserror",
 ]
@@ -1574,24 +1586,13 @@ dependencies = [
 name = "xlfn-host"
 version = "0.3.0"
 dependencies = [
+ "parking_lot 0.13.0",
+ "quiescent",
  "smallvec",
  "windows-link 0.100.0",
  "xlfn-common",
  "xlfn-engine",
- "xlfn-kernel",
  "xlfn-sys",
-]
-
-[[package]]
-name = "xlfn-kernel"
-version = "0.2.0"
-dependencies = [
- "crossbeam-utils",
- "loom",
- "parking_lot 0.13.0",
- "smallvec",
- "static_assertions",
- "triomphe",
 ]
 
 [[package]]
@@ -1608,7 +1609,7 @@ dependencies = [
 
 [[package]]
 name = "xlfn-package"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "blake3",
  "fs-err",
@@ -1634,13 +1635,15 @@ dependencies = [
  "hashbrown",
  "loom",
  "papaya",
+ "parking_lot 0.13.0",
  "quick_cache",
+ "quiescent",
  "rustc-hash",
  "smallvec",
  "static_assertions",
  "triomphe",
+ "xlfn-common",
  "xlfn-engine",
- "xlfn-kernel",
 ]
 
 [[package]]

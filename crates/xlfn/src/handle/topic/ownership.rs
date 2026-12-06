@@ -2,8 +2,8 @@
 //! unwind. Only this adapter detaches their own reader-drained generation and
 //! exposes ordinary destruction, after all kernel/table locks have ended.
 use super::*;
+use quiescent::published_owner::PublishedOwner;
 use std::mem::ManuallyDrop;
-use xlfn_kernel::published_owner::PublishedOwner;
 
 #[cfg(test)]
 mod tests;
@@ -117,7 +117,7 @@ pub(super) fn commit_publication(
 
 impl TopicTable {
     fn account_retired(&self, retired: RetiredTopics) -> DrainedTopics {
-        xlfn_kernel::invariant::checked_atomic_sub_relaxed(&self.queued, retired.len());
+        xlfn_common::invariant::checked_atomic_sub_relaxed(&self.queued, retired.len());
         DrainedTopics { topics: retired }
     }
 
@@ -156,7 +156,7 @@ impl TopicTable {
             .try_update(Ordering::AcqRel, Ordering::Acquire, |requests| {
                 requests.checked_add(1)
             })
-            .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
         if previous != 0 {
             return;
         }
@@ -175,7 +175,7 @@ impl TopicTable {
                 drop(retired);
             }
             let requested =
-                xlfn_kernel::invariant::checked_atomic_sub(&self.maintenance_requests, consumed);
+                xlfn_common::invariant::checked_atomic_sub(&self.maintenance_requests, consumed);
             if requested == consumed {
                 return;
             }

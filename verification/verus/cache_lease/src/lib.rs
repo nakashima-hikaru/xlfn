@@ -327,12 +327,12 @@ pub proof fn tr_step_reclaim_preserves_inv(s: CacheTemporalState, s_next: CacheT
 
 } // verus!
 
-#[path = "../../published_owner/src/heap_permission.rs"]
+#[path = "../../quiescent/verification/verus/published_owner/src/heap_permission.rs"]
 mod heap_permission;
 
 mod scope_ownership;
 
-#[path = "../../rotating_read_domain/src/lib.rs"]
+#[path = "../../quiescent/verification/verus/rotating_read_domain/src/lib.rs"]
 mod rotation;
 
 mod retirement;

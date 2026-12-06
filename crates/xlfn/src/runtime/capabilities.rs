@@ -12,10 +12,22 @@ use crate::runtime::open_txn::{OpeningTxn, PreparedGeneration};
 use crate::runtime_components::{
     GenerationServices, HostLedger, ModuleResidency, QuarantineVault, ReturnProtocol,
 };
-use xlfn_kernel::thread_affine::{
-    BindingEmpty, BindingOccupied, BindingState, BindingTxn, ThreadAffineError,
-    ThreadAffineInstallError, ThreadAffineSlot,
+use quiescent::thread_affine::{
+    BindingEmpty, BindingOccupied, BindingState, BindingTxn, ThreadAffineError, ThreadAffineSlot,
 };
+
+/// A lifecycle state that could not be installed, returned with the reason.
+#[derive(Debug)]
+pub(crate) struct LifecycleInstallError<T> {
+    pub(crate) value: T,
+    pub(crate) reason: ThreadAffineError,
+}
+
+impl<T> LifecycleInstallError<T> {
+    pub(crate) fn into_parts(self) -> (T, ThreadAffineError) {
+        (self.value, self.reason)
+    }
+}
 
 impl<A: Addin> OpeningTxn<'_, A, PreparedGeneration<A>> {
     pub(in crate::runtime) fn ensure_calculation_events(
@@ -405,20 +417,20 @@ impl<'a, A: Addin> OpenDeps<'a, A> {
         &self,
         access: &AddinLifecycleAccess<'_, A>,
         state: A::LifecycleState,
-    ) -> Result<InstalledLifecycle<'a, A>, ThreadAffineInstallError<A::LifecycleState>> {
+    ) -> Result<InstalledLifecycle<'a, A>, LifecycleInstallError<A::LifecycleState>> {
         match self.addin_lifecycle.binding(access) {
             Ok(BindingState::Empty(transaction)) => transaction
                 .install(state)
                 .map(|binding| InstalledLifecycle { binding })
-                .map_err(|error| ThreadAffineInstallError {
+                .map_err(|error| LifecycleInstallError {
                     value: error.value,
                     reason: error.reason,
                 }),
-            Ok(BindingState::Occupied(_transaction)) => Err(ThreadAffineInstallError {
+            Ok(BindingState::Occupied(_transaction)) => Err(LifecycleInstallError {
                 value: state,
                 reason: ThreadAffineError::Occupied,
             }),
-            Err(reason) => Err(ThreadAffineInstallError {
+            Err(reason) => Err(LifecycleInstallError {
                 value: state,
                 reason,
             }),
@@ -567,7 +579,7 @@ impl<'a, A: Addin> ShutdownDeps<'a, A> {
         &self,
         access: &AddinLifecycleAccess<'_, A>,
         operation: impl FnOnce(&mut A::LifecycleState) -> R,
-    ) -> Result<R, xlfn_kernel::thread_affine::ThreadAffineError> {
+    ) -> Result<R, quiescent::thread_affine::ThreadAffineError> {
         self.addin_lifecycle.with_mut(access, operation)
     }
 
@@ -600,14 +612,14 @@ impl<'a, A: Addin> ShutdownDeps<'a, A> {
     pub(in crate::runtime) fn has_addin_lifecycle(
         &self,
         access: &AddinLifecycleAccess<'_, A>,
-    ) -> Result<bool, xlfn_kernel::thread_affine::ThreadAffineError> {
+    ) -> Result<bool, quiescent::thread_affine::ThreadAffineError> {
         self.addin_lifecycle.has_value(access)
     }
 
     pub(in crate::runtime) fn release_empty_addin_lifecycle(
         &self,
         access: &AddinLifecycleAccess<'_, A>,
-    ) -> Result<(), xlfn_kernel::thread_affine::ThreadAffineError> {
+    ) -> Result<(), quiescent::thread_affine::ThreadAffineError> {
         match self.addin_lifecycle.binding(access)? {
             BindingState::Empty(transaction) => transaction
                 .release()

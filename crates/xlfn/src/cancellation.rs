@@ -1,6 +1,8 @@
 use crate::panic_boundary::catch_no_unwind;
 use crate::sync::Mutex;
 use crossbeam_utils::CachePadded;
+use quiescent::drain_gate::{DEFAULT_STRIPE_COUNT, current_thread_stripe};
+use quiescent::published_owner::PublishedOwner;
 use rustc_hash::FxHashMap;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -9,8 +11,6 @@ use std::pin::Pin;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::task::{Context, Poll};
-use xlfn_kernel::drain_gate::{DEFAULT_STRIPE_COUNT, current_thread_stripe};
-use xlfn_kernel::published_owner::PublishedOwner;
 
 #[cfg(feature = "bench-internals")]
 pub(crate) mod benchmark;

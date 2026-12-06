@@ -695,6 +695,14 @@ jobs:
                   ./tools/install_verus.sh "${RUNNER_TEMP}/xlfn-verus"
                   echo "${RUNNER_TEMP}/xlfn-verus" >> "$GITHUB_PATH"
 
+            - name: Restore Cargo cache
+              uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+              with:
+                  key: verus
+                  cache-targets: false
+                  cache-bin: false
+                  save-if: ${{ github.ref == 'refs/heads/main' }}
+
             - name: Audit Verus TCB compliance (assumes and unapproved external_bodies)
               run: just verus-audit
 

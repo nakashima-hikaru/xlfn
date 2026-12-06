@@ -17,11 +17,11 @@ mod lifetime;
 use lifetime::DiagnosticWorker;
 
 #[cfg(test)]
+use quiescent::published_owner::PublishedOwner;
+#[cfg(test)]
 use std::panic::AssertUnwindSafe;
 #[cfg(test)]
 use std::sync::mpsc;
-#[cfg(test)]
-use xlfn_kernel::published_owner::PublishedOwner;
 
 pub(crate) struct DiagnosticEventMetadata {
     pub(crate) udf_id: &'static str,
@@ -141,13 +141,13 @@ impl DiagnosticObserver {
 
     fn release_slot(&self) {
         if self.reserved.fetch_sub(1, Ordering::Relaxed) == 0 {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
     }
 
     fn release_payload(&self, bytes: usize) {
         if bytes != 0 && self.payload_bytes.fetch_sub(bytes, Ordering::Relaxed) < bytes {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
     }
 
@@ -163,7 +163,7 @@ impl DiagnosticObserver {
 
     fn decrement_pending(&self) {
         #[cfg(any(test, feature = "refinement"))]
-        let _ = xlfn_kernel::invariant::checked_atomic_dec_u64(&self.pending);
+        let _ = xlfn_common::invariant::checked_atomic_dec_u64(&self.pending);
     }
 
     fn take_pending(&self) -> u64 {

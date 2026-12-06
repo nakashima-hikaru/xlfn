@@ -130,7 +130,7 @@ fn next_codec_id() -> u64 {
             std::sync::atomic::Ordering::Relaxed,
             |id| id.checked_add(1),
         )
-        .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop())
+        .unwrap_or_else(|_| xlfn_common::invariant::fail_stop())
 }
 
 impl TokenCodec {

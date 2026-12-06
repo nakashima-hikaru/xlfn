@@ -5,9 +5,13 @@ production connection, proof composition and relevant validation are present.
 Model proofs and shared source expressions do not establish native field
 identity or weak-memory correctness by themselves.
 
+Surfaces without a crate path belong to the
+[`quiescent`](https://github.com/nakashima-hikaru/quiescent) crate. They stay
+on this list because the cache and handle proofs compose their models.
+
 | Requirement | Production surface | Current connection | Remaining work |
 | --- | --- | --- | --- |
-| Checked admission/release and widths | `crates/xlfn-kernel/src/sealable_counter/transitions.rs` | Shared 32/64-bit transition expressions | Native atomic location and concurrent-history correspondence |
+| Checked admission/release and widths | `sealable_counter/transitions.rs` | Shared 32/64-bit transition expressions | Native atomic location and concurrent-history correspondence |
 | Final release and wait observation | `drain_gate.rs`, `drain_gate/protocol.rs` | Shared lock/release/notify/unlock and reobservation control; vstd permits | Native guard identity, wait/notify, RAII and unwind composition |
 | Striped drain and idle rollback | `drain_gate.rs` | Shared full-stripe scan, idle seal/rollback and resource-backed zero-count leases | Actual stripe identity, stable no-reopen interval and concurrent histories |
 | Reader admission and generation reuse | `rotating_read_domain.rs` | Shared select/acquire/retry/permit control and generation resources | Native selected gate, allocation identity and interference composition |

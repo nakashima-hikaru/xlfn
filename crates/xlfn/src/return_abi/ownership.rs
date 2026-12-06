@@ -1,7 +1,7 @@
 //! Excel-owned return-obligation ownership and quiescence accounting.
 
 use crate::XllResult;
-use xlfn_kernel::drain_gate::{
+use quiescent::drain_gate::{
     DEFAULT_STRIPE_COUNT, StripedDrainGate, StripedDrainPermit, current_thread_stripe,
 };
 
@@ -192,7 +192,7 @@ impl ReturnPublicationTxn {
 /// before an enclosing ABI catch could publish a second value.
 #[inline]
 pub(super) fn commit_publication<T>(operation: impl FnOnce() -> T) -> T {
-    let committing = std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+    let committing = std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
     let publication = operation();
     std::mem::DropGuard::dismiss(committing);
     publication

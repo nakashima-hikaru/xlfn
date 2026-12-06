@@ -4,7 +4,7 @@ use crate::lifecycle::{FinalCloseDecision, IssuedRemovalClaim, RollbackDecision}
 use crate::module_runtime::{ModuleCleanupAuthority, ModuleClosing};
 use crate::runtime::capabilities::ShutdownDeps;
 use crate::runtime::orchestration::OpenRollbackAcquisition;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 
 /// The initial removal claim and its unique, undrained module capability.
 /// Draining consumes this value, so a caller cannot drain the same claim twice.

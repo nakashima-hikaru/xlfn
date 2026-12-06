@@ -1,6 +1,6 @@
 //! The sole retiring executor owns both its allocation and its restore target.
 use super::*;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 
 pub(super) struct PublicationsSealed;
 pub(super) struct AwaitingTasks<'a> {

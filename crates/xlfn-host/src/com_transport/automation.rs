@@ -213,7 +213,7 @@ unsafe impl<S: VariantArraySource> ArrayApi for VariantArray<S> {
     unsafe fn destroy(array: NonNull<SAFEARRAY>) {
         // SAFETY: the ownership core destroys only its untransferred unlocked array.
         if unsafe { SafeArrayDestroy(array.as_ptr()) } < 0 {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
     }
 

@@ -21,10 +21,10 @@ use crate::generation::{ConnectionGeneration, ServerGeneration};
 use crate::panic_boundary::catch_no_unwind;
 use crate::sync::Mutex;
 use crate::{XllError, XllResult};
+use quiescent::rollback::{Rollback, RollbackGuard};
 use rustc_hash::FxHashMap;
 use std::panic::AssertUnwindSafe;
 use std::ptr::NonNull;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 /// Generational, non-owning access to one server retained by a subscription
 /// runtime arena.
@@ -194,7 +194,7 @@ pub(crate) struct SubscriptionServer<
     // An interrupted close can leave owners in this server. Their fallback
     // disconnect barriers may still use raw sinks, so declaration-order drop
     // must keep the publish allocation alive until every owner is gone.
-    pub(crate) publish: xlfn_kernel::published_owner::PublishedOwner<PublishCore<H>>,
+    pub(crate) publish: quiescent::published_owner::PublishedOwner<PublishCore<H>>,
 }
 
 impl<H: SubscriptionHost, E: RtdSubscription, C: crate::RtdSourceCatalog<E>> std::fmt::Debug

@@ -7,7 +7,7 @@ use crate::execution::{CallMetadata, CallTimer};
 use crate::execution::{
     CallObservation, CallOutcome, UdfCompletionOutcome, UdfDeliveryOutcome, UdfLayerGuard,
 };
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 
 /// Completion observation is selected when an invocation chooses its path.
 /// Uninstrumented tasks carry a zero-sized policy instead of optional metadata.

@@ -3,7 +3,7 @@
 use super::certificate::{FinalRemoval, OpenRollback, TerminalCertificateKind};
 use crate::runtime::capabilities::{EmptyLifecycle, LifecycleFailure, ShutdownDeps};
 use crate::{Addin, XllError};
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 
 #[cfg(test)]
 std::thread_local! {

@@ -1,7 +1,7 @@
 use crate::return_abi::ExcelCallbackStatus;
 use crate::sync::Mutex;
+use quiescent::drain_gate::{DEFAULT_STRIPE_COUNT, StripedDrainGate, StripedOwnedDrainPermit};
 use std::sync::atomic::{AtomicU8, Ordering};
-use xlfn_kernel::drain_gate::{DEFAULT_STRIPE_COUNT, StripedDrainGate, StripedOwnedDrainPermit};
 use xlfn_sys::XLRET_FAILED;
 
 /// Module closure rejects new callbacks before sealing the striped counters.

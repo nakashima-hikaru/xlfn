@@ -10,10 +10,10 @@ use crate::generation::RuntimeGeneration;
 use crate::panic_boundary::catch_no_unwind;
 use crate::sync::Mutex;
 use crate::{XllError, XllResult};
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::marker::PhantomData;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicU64, Ordering};
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 pub use crate::subscription_owner::{IntoRtdSubscription, RtdSubscription};
 

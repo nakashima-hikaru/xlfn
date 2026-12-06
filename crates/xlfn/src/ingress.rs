@@ -8,7 +8,7 @@ use std::thread::ThreadId;
 use std::time::Duration;
 
 use crossbeam_utils::CachePadded;
-use xlfn_kernel::drain_gate::{
+use quiescent::drain_gate::{
     DEFAULT_STRIPE_COUNT, StripedDrainGate, StripedDrainPermit, current_thread_stripe,
 };
 
@@ -69,14 +69,14 @@ fn enter_current_thread_export() {
         let next = depth
             .get()
             .checked_add(1)
-            .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
         depth.set(next);
     });
 }
 
 fn leave_current_thread_export() {
     ACTIVE_EXPORTS.with(|depth| {
-        let next = xlfn_kernel::invariant::checked_sub_or_abort(depth.get(), 1);
+        let next = xlfn_common::invariant::checked_sub_or_abort(depth.get(), 1);
         depth.set(next);
     });
 }
@@ -116,7 +116,7 @@ impl UdfStripe {
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |active| {
                 active.checked_add(1)
             })
-            .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
     }
 
     fn leave(&self) {
@@ -124,7 +124,7 @@ impl UdfStripe {
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |active| {
                 active.checked_sub(1)
             })
-            .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
     }
 
     fn active(&self) -> usize {
@@ -382,7 +382,7 @@ impl ExportIngress {
             self.exports
                 .control()
                 .wait_if_sealed()
-                .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop())
+                .unwrap_or_else(|_| xlfn_common::invariant::fail_stop())
                 .reopen(),
         );
         self.phase.store(PHASE_OPENING, Ordering::Release);

@@ -6,16 +6,16 @@
 )]
 
 use crate::sync::Mutex;
+use quiescent::drain_gate::{
+    DEFAULT_STRIPE_COUNT, DrainGate, StripedDrainGate, StripedDrainPermit,
+};
+use quiescent::published_owner::PublishedOwner;
 use std::mem;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicPtr, AtomicU8, Ordering};
 use xlfn_engine::canonical::{Access as CanonicalAccess, Canonical};
 use xlfn_engine::lifecycle_sequence::{LifecycleSequence, OpenClaimError};
 use xlfn_engine::quarantine::{CleanupClaim, CleanupObservation, CleanupOutcome, CleanupProtocol};
-use xlfn_kernel::drain_gate::{
-    DEFAULT_STRIPE_COUNT, DrainGate, StripedDrainGate, StripedDrainPermit,
-};
-use xlfn_kernel::published_owner::PublishedOwner;
 
 mod authority_slot;
 use authority_slot::PreparedAuthorityInstall;
@@ -101,8 +101,8 @@ unsafe impl<A: crate::Addin> Sync for PublishedGeneration<A> {}
 /// UDF executions.
 pub struct ExecutionLease<A: crate::Addin> {
     generation: NonNull<ExecutionGeneration<A>>,
-    _permit: xlfn_kernel::drain_gate::StripedOwnedDrainPermit<
-        { xlfn_kernel::drain_gate::DEFAULT_STRIPE_COUNT },
+    _permit: quiescent::drain_gate::StripedOwnedDrainPermit<
+        { quiescent::drain_gate::DEFAULT_STRIPE_COUNT },
     >,
 }
 
@@ -116,8 +116,8 @@ impl<A: crate::Addin> ExecutionLease<A> {
     #[cfg(feature = "async")]
     unsafe fn new(
         generation: NonNull<ExecutionGeneration<A>>,
-        permit: xlfn_kernel::drain_gate::StripedOwnedDrainPermit<
-            { xlfn_kernel::drain_gate::DEFAULT_STRIPE_COUNT },
+        permit: quiescent::drain_gate::StripedOwnedDrainPermit<
+            { quiescent::drain_gate::DEFAULT_STRIPE_COUNT },
         >,
     ) -> Self {
         Self {
@@ -2624,13 +2624,13 @@ impl<A: crate::Addin> LifecycleCoordinator<A> {
         // The staged root and the supplied service/epoch owners move together.
         // Their receiver is temporarily empty, so any unforeseen unwind must
         // stop before dropping a partially transferred publication.
-        let transfer = std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+        let transfer = std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
         core.transition(|core| {
             let opening = core.state.take_opening().unwrap_or_else(|| {
                 lifecycle_invariant_violation("validated opening publication lost its root")
             });
             let transfer = std::mem::DropGuard::new((opening, unpublished), |_| {
-                xlfn_kernel::invariant::fail_stop()
+                xlfn_common::invariant::fail_stop()
             });
             #[cfg(test)]
             PANIC_PUBLICATION_TRANSFER.with(|fault| {

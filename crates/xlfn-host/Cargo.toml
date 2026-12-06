@@ -13,10 +13,11 @@ description = "Excel and Windows host adapter primitives for xlfn"
 dispatch-test-hooks = []
 
 [dependencies]
+parking_lot.workspace = true
+quiescent.workspace = true
 smallvec.workspace = true
 xlfn-common.workspace = true
 xlfn-engine.workspace = true
-xlfn-kernel.workspace = true
 xlfn-sys.workspace = true
 
 [target.'cfg(windows)'.dependencies]

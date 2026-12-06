@@ -23,16 +23,16 @@ use super::value::StoredRtdValue;
 use crate::generation::ConnectionGeneration;
 use crate::sync::Mutex;
 use crate::{XllError, XllResult};
+use quiescent::operation_gate::{
+    DetachedOperationGuard, GateClosed, OperationGate, OperationGuard, TerminationWaitGuard,
+};
+use quiescent::quota::Quota;
 #[cfg(test)]
 use std::cell::RefCell;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 #[cfg(test)]
 use triomphe::Arc;
-use xlfn_kernel::operation_gate::{
-    GateClosed, OperationGate, OperationGuard, OwnedOperationGuard, TerminationWaitGuard,
-};
-use xlfn_kernel::quota::Quota;
 
 #[cfg(test)]
 type OperationDropTrace = Arc<Mutex<Vec<&'static str>>>;
@@ -188,7 +188,7 @@ impl<H: SubscriptionHost> Drop for PublishCore<H> {
         // survive reclamation of this core. Fail closed if the owner protocol
         // is violated instead of allowing its guard to become a UAF.
         if self.server_gate.active() != 0 {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
     }
 }
@@ -224,7 +224,7 @@ pub(crate) struct ScopedPublishOperation<'a, H: SubscriptionHost> {
 pub(crate) struct OwnedPublishOperation<H: SubscriptionHost> {
     // Drop first while both operation gates still keep runtime services live.
     _observation: ServerOperationObservation,
-    _admissions: PublishAdmissions<H::AdmissionGuard, OwnedOperationGuard>,
+    _admissions: PublishAdmissions<H::AdmissionGuard, DetachedOperationGuard>,
 }
 
 struct PublishAdmissions<A, G> {
@@ -418,7 +418,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
     }
 
     pub(crate) fn begin_termination(&self) -> PublishTerminationStart<'_, H> {
-        let wait = self.server_gate.close_and_wait_begin();
+        let wait = self.server_gate.close();
         self.lifecycle
             .store(super::delivery::SERVER_LIFECYCLE_CLOSING, Ordering::Release);
         let notifier = self.detach_update_notifier();
@@ -494,7 +494,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
         shard_index: usize,
         deliverable: bool,
     ) {
-        let _ = xlfn_kernel::invariant::checked_atomic_dec(&self.pending_updates);
+        let _ = xlfn_common::invariant::checked_atomic_dec(&self.pending_updates);
         if deliverable {
             self.record_deliverable_decrease(deliverable_count, shard_index, 1);
         }
@@ -513,7 +513,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
         let was_empty = *deliverable_count == 0;
         *deliverable_count = (*deliverable_count)
             .checked_add(count)
-            .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
         self.deliverable_pending.fetch_add(count, Ordering::Relaxed);
         if was_empty {
             self.ready_shards
@@ -533,8 +533,8 @@ impl<H: SubscriptionHost> PublishCore<H> {
         }
         *deliverable_count = (*deliverable_count)
             .checked_sub(count)
-            .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
-        let _ = xlfn_kernel::invariant::checked_atomic_sub(&self.deliverable_pending, count);
+            .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
+        let _ = xlfn_common::invariant::checked_atomic_sub(&self.deliverable_pending, count);
         if *deliverable_count == 0 {
             self.ready_shards
                 .fetch_and(!(1_u32 << shard_index), Ordering::Release);
@@ -583,10 +583,10 @@ impl<H: SubscriptionHost> PublishCore<H> {
             GateEntry::acquire(
                 // SAFETY: the runtime close waits this gate before reclaiming
                 // the runtime and all server-owned publish cores.
-                || unsafe { self.runtime_gate().enter_owned() },
+                || unsafe { self.runtime_gate().enter_detached() },
                 // SAFETY: server termination drains this gate before
                 // reclaiming the publish core.
-                || unsafe { self.server_gate.enter_owned() },
+                || unsafe { self.server_gate.enter_detached() },
             )
         })?;
         let admissions = gates.with_host(host)?;
@@ -1255,8 +1255,8 @@ impl<H: SubscriptionHost> PublishCore<H> {
 mod tests {
     use super::{GateEntry, OperationDropTrace, with_operation_drop_trace};
     use crate::subscription::runtime::SubscriptionRuntime;
+    use quiescent::operation_gate::OperationGate;
     use triomphe::Arc;
-    use xlfn_kernel::operation_gate::OperationGate;
 
     #[test]
     fn borrowed_string_probe_does_not_allocate_and_rechecks_at_commit() {

@@ -3799,8 +3799,7 @@ fn miri_topic_read_lease_lifecycle() {
 
 #[test]
 fn miri_object_arena_lifecycle() {
-    let arena =
-        xlfn_kernel::published_owner::PublishedOwner::new(super::object::ObjectArena::new());
+    let arena = quiescent::published_owner::PublishedOwner::new(super::object::ObjectArena::new());
     let id = ObjectId::new(1, 1);
     // SAFETY: this test retains the stable arena owner through binding release.
     let binding = unsafe { super::object::ObjectArena::insert(&arena, id, 12345i64) }.unwrap();

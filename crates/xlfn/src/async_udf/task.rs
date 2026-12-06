@@ -3,13 +3,13 @@ use super::future::{NoUnwindFuture, TaskDestruction};
 use super::registry::{RegistryPtr, TaskRegistry};
 
 use crate::cancellation::{TaskCancellationAuthority, TaskCancellationRegistration};
+use quiescent::drain_gate::DetachedDrainPermit;
+use quiescent::rollback::{Rollback, RollbackGuard};
 use smallvec::SmallVec;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
-use xlfn_kernel::drain_gate::DetachedDrainPermit;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 /// Opaque framework task transferred to an application-selected executor.
 ///
@@ -206,7 +206,7 @@ impl Drop for RegistryActivity {
                 // SAFETY: the tail permit retains the exact registry through
                 // the count update and subsequent notification.
                 let registry = unsafe { self.registry.get() };
-                xlfn_kernel::invariant::checked_atomic_dec_release(&registry.active_tasks)
+                xlfn_common::invariant::checked_atomic_dec_release(&registry.active_tasks)
             },
             {
                 // SAFETY: the tail permit is released after this block unlocks.
@@ -338,7 +338,7 @@ mod loom_tests {
 mod release_owner_tests {
     use super::*;
     use crate::cancellation::CancellationSource;
-    use xlfn_kernel::published_owner::PublishedOwner;
+    use quiescent::published_owner::PublishedOwner;
 
     #[test]
     fn miri_registry_final_tail_allows_immediate_owner_reclamation() {

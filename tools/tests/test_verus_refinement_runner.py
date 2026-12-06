@@ -23,8 +23,8 @@ class VerusRunnerTests(unittest.TestCase):
             "",
         )
         with patch.object(runner.subprocess, "run", return_value=completed) as run:
-            result = runner.verify_proof("drain_gate", threads=2)
-        self.assertEqual(result["proof"], "drain_gate")
+            result = runner.verify_proof("operation_gate", threads=2)
+        self.assertEqual(result["proof"], "operation_gate")
         self.assertEqual(result["verified"], 12)
         command = run.call_args.args[0]
         self.assertEqual(
@@ -34,7 +34,7 @@ class VerusRunnerTests(unittest.TestCase):
                 "--crate-type=lib",
                 "--num-threads",
                 "2",
-                "verification/verus/drain_gate/src/lib.rs",
+                "verification/verus/operation_gate/src/lib.rs",
             ],
         )
 
@@ -49,7 +49,7 @@ class VerusRunnerTests(unittest.TestCase):
                 patch.object(runner.subprocess, "run", return_value=completed),
                 self.assertRaises(SystemExit),
             ):
-                runner.verify_proof("drain_gate", threads=1)
+                runner.verify_proof("operation_gate", threads=1)
 
     def test_run_all_preserves_proof_order(self) -> None:
         completed = subprocess.CompletedProcess(

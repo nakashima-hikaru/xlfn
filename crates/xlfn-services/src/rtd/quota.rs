@@ -1,4 +1,4 @@
-use xlfn_kernel::invariant::checked_sub_or_abort;
+use xlfn_common::invariant::checked_sub_or_abort;
 
 /// Ledger for pending subscriptions and retained topic bytes, under the
 /// catalog's lock. Active entries can still count as pending until their
@@ -44,7 +44,7 @@ impl CatalogQuota {
                 self.pending = self
                     .pending
                     .checked_add(1)
-                    .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+                    .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
             }
             (true, false) => self.pending = checked_sub_or_abort(self.pending, 1),
             _ => {}

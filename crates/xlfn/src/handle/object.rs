@@ -11,6 +11,7 @@ use crate::panic_boundary::catch_no_unwind;
 use crate::sync::{Mutex, MutexGuard};
 use crate::{XllError, XllResult};
 use crossbeam_utils::CachePadded;
+use quiescent::published_owner::PublishedOwner;
 use rustc_hash::FxHashMap;
 #[cfg(test)]
 use std::any::{TypeId, type_name};
@@ -18,7 +19,6 @@ use std::marker::PhantomData;
 use std::panic::AssertUnwindSafe;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU64, Ordering};
-use xlfn_kernel::published_owner::PublishedOwner;
 pub(crate) use xlfn_services::handle_objects::TypedObjectProjection;
 
 pub(crate) type ObjectCell = xlfn_services::handle_objects::ObjectCell<ObjectArena, ObjectId>;
@@ -230,11 +230,11 @@ impl ObjectArena {
             let entry = state
                 .objects
                 .get_mut(&id)
-                .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
             entry.bindings = entry
                 .bindings
                 .checked_sub(1)
-                .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
             if entry.bindings != 0 || entry.pins != 0 {
                 // No application destruction or observation follows this
                 // transition. Unlocking is the final arena access, so the
@@ -269,17 +269,17 @@ impl ObjectArena {
                 let entry = state
                     .objects
                     .get_mut(&id)
-                    .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+                    .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
                 entry.pins = entry
                     .pins
                     .checked_sub(1)
-                    .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+                    .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
                 entry.bindings == 0 && entry.pins == 0
             };
             state.active_pins = state
                 .active_pins
                 .checked_sub(1)
-                .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
             if !reclaim && !OBSERVED {
                 // Neither the cell nor the arena is touched after unlocking.
                 // A concurrent final release may reclaim them immediately.
@@ -331,13 +331,13 @@ impl ObjectArena {
         state.active_releases = state
             .active_releases
             .checked_add(1)
-            .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
         std::mem::DropGuard::new(self.state(id), |shard| {
             let mut state = shard.lock();
             state.active_releases = state
                 .active_releases
                 .checked_sub(1)
-                .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
         })
     }
 
@@ -386,7 +386,7 @@ impl ObjectArena {
         if states.iter().any(|state| {
             !state.objects.is_empty() || state.active_pins != 0 || state.active_releases != 0
         }) {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
     }
 

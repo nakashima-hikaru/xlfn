@@ -102,22 +102,22 @@ impl<W: DrainWork> DispatchPrepared<W> {
                 move || {
                     publish_termination
                         .set(duplicate_current_thread())
-                        .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+                        .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
                     completion
                         .set()
-                        .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+                        .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
                 },
             )?;
             completion
                 .wait_with_com_pumping()
-                .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
             // The completion callback runs before the helper's TLS and OS
             // exit hooks. Keep dispatching through their synchronous COM calls.
             let helper = terminated
                 .get()
-                .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
             wait_with_com_pumping(helper.as_handle(), INFINITE)
-                .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
             Ok(transferred.join())
         })
     }
@@ -134,7 +134,7 @@ fn duplicate_current_thread() -> OwnedHandle {
     let success =
         unsafe { DuplicateHandle(process, thread, process, &mut raw, SYNCHRONIZE as u32, 0, 0) };
     if success == 0 || raw.is_null() {
-        xlfn_kernel::invariant::fail_stop();
+        xlfn_common::invariant::fail_stop();
     }
     // SAFETY: successful duplication issued a real handle uniquely owned here.
     unsafe { OwnedHandle::from_raw_handle(raw) }

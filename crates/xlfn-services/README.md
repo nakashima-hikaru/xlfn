@@ -13,5 +13,5 @@ Host-independent service backends for xlfn. Add-ins use the `xlfn` facade.
   and execution pins determine when it can be released. The host-typed arena
   owns the records and reports release progress to the shutdown coordinator.
 
-A service may use the engine and kernel. It must not call back through the
-facade or depend on the host adapter.
+A service may use the engine, common helpers, and `quiescent`. It must not call
+back through the facade or depend on the host adapter.

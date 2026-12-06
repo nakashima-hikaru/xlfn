@@ -37,6 +37,7 @@ use crate::win32::{
     VARIANT_TRUE,
 };
 use crate::{RtdSubscription, XllError, XllResult};
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::any::TypeId;
 use std::ffi::c_void;
 use std::marker::PhantomData;
@@ -47,7 +48,6 @@ use std::ptr::{self, NonNull};
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use triomphe::Arc;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 pub(super) const IID_IDISPATCH: GUID = crate::win32::IID_IDispatch;
 pub(super) const IID_IRTD_SERVER: GUID = GUID {
@@ -1154,7 +1154,7 @@ pub(super) unsafe extern "system" fn server_add_ref<
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
                 count.checked_add(1)
             })
-            .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop())
+            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop())
             + 1
     })
 }

@@ -7,7 +7,7 @@ use crate::async_udf::runtime::RuntimeReservation;
 use crate::async_udf::task_scope::{AsyncTaskScope, HandleScopedTaskBuilder};
 use crate::cancellation::TaskCancellationOwner;
 use crate::panic_boundary::catch_udf_no_unwind;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 
 // Capturing through the admitted guard fixes the issuer before layer callbacks
 // run, without allocating cancellation state until those callbacks succeed.

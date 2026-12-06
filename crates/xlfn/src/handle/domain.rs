@@ -25,13 +25,13 @@ mod protocol;
 mod retirement;
 
 use crate::{XllError, XllResult};
+use quiescent::drain_gate::DEFAULT_STRIPE_COUNT;
+use quiescent::rotating_read_domain::DetachedRotatingReadPermit;
 use retirement::RetirementAccounting;
 pub(super) use retirement::UnlinkedBindingOwner;
-use xlfn_kernel::drain_gate::DEFAULT_STRIPE_COUNT;
-use xlfn_kernel::rotating_read_domain::RotatingReadOwnedPermit;
 
 #[cfg(test)]
-use xlfn_kernel::rotating_read_domain::RotatingReadPermit;
+use quiescent::rotating_read_domain::RotatingReadPermit;
 
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -43,7 +43,7 @@ pub(crate) struct HandleReadDomain {
 
 pub(crate) struct HandleDomainPermit {
     // Release this generation's reader count before trying to reclaim it.
-    _permit: RotatingReadOwnedPermit<DEFAULT_STRIPE_COUNT>,
+    _permit: DetachedRotatingReadPermit<DEFAULT_STRIPE_COUNT>,
     maintenance: OwnedReaderMaintenance,
 }
 
@@ -200,7 +200,7 @@ impl HandleReadDomain {
                     counters::CountStep::FailStop => None,
                 },
             )
-            .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
         if previous != 0 {
             return;
         }
@@ -215,7 +215,7 @@ impl HandleReadDomain {
                             counters::CountStep::FailStop => None,
                         }
                     })
-                    .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+                    .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
             if requested == consumed {
                 return;
             }

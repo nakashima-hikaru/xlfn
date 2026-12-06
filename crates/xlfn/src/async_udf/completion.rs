@@ -7,9 +7,9 @@ use crate::panic_boundary::{catch_no_unwind, catch_udf_no_unwind};
 use crate::return_abi::AsyncReturnValue;
 use crate::{XllError, XllResult};
 use futures_util::Future;
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::panic::AssertUnwindSafe;
 use std::ptr::NonNull;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 use xlfn_sys::{XLOPER12, XLTYPE_BOOL};
 
 /// Diagnostic history metadata captured at async UDF boundary entry.
@@ -287,7 +287,7 @@ where
             };
         let finish = future.finish_with_message();
         let Some(delivery) = this.delivery.take() else {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         };
         let evaluated = match finish {
             Ok(()) => evaluated,

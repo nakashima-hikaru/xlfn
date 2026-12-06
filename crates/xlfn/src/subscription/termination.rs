@@ -1,7 +1,7 @@
 //! Unique termination ownership and terminal-result publication.
 use crate::sync::{Condvar, Mutex};
 use crate::{XllError, XllResult};
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 
 /// The single initial transition permission, moved out rather than recreated
 /// from a status observation. It cannot be cloned, reset or independently issued.

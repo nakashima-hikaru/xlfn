@@ -1,9 +1,9 @@
 //! Exclusive publication claims and protected pre-grace ownership.
 use super::*;
 use crate::handle::domain::UnlinkedBindingOwner;
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::mem::ManuallyDrop;
-use xlfn_kernel::invariant::fail_stop;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use xlfn_common::invariant::fail_stop;
 
 /// A slot retains this owner even on unwind or abandonment. Ordinary Drop
 /// must never recover an allocation that raw readers can still access.

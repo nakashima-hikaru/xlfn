@@ -5,7 +5,7 @@ use std::ptr::NonNull;
 
 use crate::error::InputError;
 use crate::{XllError, XllResult};
-use xlfn_kernel::published_owner::PublishedOwner;
+use quiescent::published_owner::PublishedOwner;
 
 /// Allocates the exact boxed layout with a recoverable allocator failure.
 #[allow(

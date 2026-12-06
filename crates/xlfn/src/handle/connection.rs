@@ -6,7 +6,7 @@ use super::HandleTopicKey;
 #[cfg(any(target_os = "windows", test))]
 use crate::XllResult;
 #[cfg(any(target_os = "windows", test))]
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct FormulaObserverId {

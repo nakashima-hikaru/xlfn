@@ -1,7 +1,7 @@
 //! Post-grace batches and allocation recovery; raw retirement entries alone
 //! grant no safe destruction API. Kernel-issued batches fix the grace domain.
 use super::*;
-use xlfn_kernel::rotating_read_domain::ClosedRetirement;
+use quiescent::rotating_read_domain::ClosedRetirement;
 
 #[cfg(test)]
 mod tests;
@@ -144,7 +144,7 @@ fn append_records<V>(entries: &mut PendingEntries<V>, mut next: PendingEntries<V
 /// The caller cannot substitute another domain when detaching the queues.
 pub(super) struct ClosedCacheDomain<'domain, V> {
     domain: &'domain CacheLookupDomain<V>,
-    closed: ClosedRetirement<'domain, DEFAULT_STRIPE_COUNT, PendingEntries<V>>,
+    closed: ClosedRetirement<'domain, PendingEntries<V>, DEFAULT_STRIPE_COUNT>,
 }
 
 impl<'domain, V> ClosedCacheDomain<'domain, V> {
@@ -194,7 +194,7 @@ impl<V> CacheLookupDomain<V> {
             .try_update(Ordering::AcqRel, Ordering::Acquire, |requests| {
                 requests.checked_add(1)
             })
-            .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
         if previous != 0 {
             return ReclaimEntries::new(self);
         }
@@ -228,7 +228,7 @@ impl<V> CacheLookupDomain<V> {
                 .try_update(Ordering::AcqRel, Ordering::Acquire, |requests| {
                     requests.checked_sub(consumed)
                 })
-                .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
             if requested == consumed {
                 break;
             }
@@ -246,8 +246,7 @@ impl<V> CacheLookupDomain<V> {
     #[cfg(test)]
     fn poll_and_drain(
         &self,
-    ) -> Option<Result<ReclaimEntries<'_, V>, xlfn_kernel::rotating_read_domain::DomainClosed>>
-    {
+    ) -> Option<Result<ReclaimEntries<'_, V>, quiescent::rotating_read_domain::DomainClosed>> {
         self.domain
             .poll_quiesce()
             .map(|result| result.map(|batch| ReclaimEntries::account(self, batch.into_inner())))
@@ -256,8 +255,7 @@ impl<V> CacheLookupDomain<V> {
     #[cfg(test)]
     pub(super) fn try_idle_and_drain(
         &self,
-    ) -> Option<Result<ReclaimEntries<'_, V>, xlfn_kernel::rotating_read_domain::DomainClosed>>
-    {
+    ) -> Option<Result<ReclaimEntries<'_, V>, quiescent::rotating_read_domain::DomainClosed>> {
         self.domain
             .try_quiesce_if_idle()
             .map(|result| result.map(|batch| ReclaimEntries::account(self, batch.into_inner())))

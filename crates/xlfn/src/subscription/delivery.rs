@@ -11,9 +11,9 @@ use super::value::StoredRtdValue;
 use crate::excel_rtd::RtdSubscriptionHost;
 use crate::generation::ConnectionGeneration;
 use crate::{XllError, XllResult};
+use quiescent::quota::DetachedQuotaPermit;
 use rustc_hash::FxHashMap;
 use std::ptr::NonNull;
-use xlfn_kernel::quota::DetachedQuotaPermit;
 
 #[cfg(feature = "rtd")]
 pub(crate) type PublishBatch = smallvec::SmallVec<[StoredRtdValue; 32]>;

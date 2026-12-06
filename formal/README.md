@@ -302,7 +302,9 @@ refinement layer over the canonical topic state:
 ### Generic temporal ownership
 
 `XlFnFormal/TemporalOwnership` formalizes the reusable `DrainGate + AtomicPtr + unique owner`
-ownership algebra:
+ownership algebra. `DrainGate` and `GenerationServiceSlot` are the
+[`quiescent`](https://github.com/nakashima-hikaru/quiescent) 0.1.0 types that
+xlfn depends on; the model is abstract and states xlfn's assumptions about them.
 
 - **Concept**: A unique owner publishes an addressable pointer guarded by an admission gate.
   Readers acquire counted drain permits before loading.

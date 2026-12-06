@@ -152,7 +152,7 @@ fn release_ref<Source: Copy + Eq + Hash>(
 ) {
     let count = refs
         .get_mut(&source_id)
-        .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+        .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
 
     if count.get() == 1 {
         refs.remove(&source_id);

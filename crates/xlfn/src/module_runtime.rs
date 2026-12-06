@@ -394,7 +394,7 @@ impl ModuleExportsDrained {
     ) -> crate::XllResult<(ModuleQuiescent, &ExportsDrained)> {
         let (module, resources) = resources.into_module_parts();
         if !module.id.is_current() {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
         module.close_callbacks();
         if !module.module.callback_admission.is_closed_and_quiescent() {
@@ -434,7 +434,7 @@ impl LogicalQuiescencePublication {
         // this shared module. Recheck that dynamic epoch immediately before
         // publication, while the resource certificates remain owned here.
         if !self.epoch.is_current() {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
         &self.epoch.module.rtd
     }
@@ -511,7 +511,7 @@ impl ModuleEpochId {
         F: FnOnce(),
     {
         if self.module.ingress.epoch() != self.epoch {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
         self.module.ingress.begin_close_with(on_closed);
         #[cfg(any(feature = "rtd", feature = "handles"))]

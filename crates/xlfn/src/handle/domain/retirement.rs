@@ -7,17 +7,17 @@
 use super::{counters, protocol};
 use crate::handle::binding::BindingRecord;
 use crate::sync::{Condvar, Mutex};
+use quiescent::drain_gate::DEFAULT_STRIPE_COUNT;
+use quiescent::published_owner::PublishedOwner;
+#[cfg(test)]
+use quiescent::rotating_read_domain::RotatingReadPermit;
+use quiescent::rotating_read_domain::{
+    DetachedRotatingReadPermit, DomainClosed, RotatingRetirementDomain,
+};
 use smallvec::SmallVec;
 use std::cell::RefCell;
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use xlfn_kernel::drain_gate::DEFAULT_STRIPE_COUNT;
-use xlfn_kernel::published_owner::PublishedOwner;
-#[cfg(test)]
-use xlfn_kernel::rotating_read_domain::RotatingReadPermit;
-use xlfn_kernel::rotating_read_domain::{
-    DomainClosed, RotatingReadOwnedPermit, RotatingRetirementDomain,
-};
 
 // Single-cell deletion and ordinary revision replacement should not allocate
 // a heap queue. Larger retirement batches retain their allocation when drained.
@@ -35,7 +35,7 @@ impl UnlinkedBindingOwner {
 }
 
 pub(super) struct RetirementAccounting {
-    domain: RotatingRetirementDomain<DEFAULT_STRIPE_COUNT, PendingBindings>,
+    domain: RotatingRetirementDomain<PendingBindings, DEFAULT_STRIPE_COUNT>,
     // Maintenance hint; queue locks and the driver handoff publish work.
     queued: AtomicUsize,
     // Release discharge synchronizes with completion's Acquire observation.
@@ -112,9 +112,9 @@ impl RetirementAccounting {
     #[inline]
     pub(super) unsafe fn enter_owned_current_thread(
         &self,
-    ) -> Result<RotatingReadOwnedPermit<DEFAULT_STRIPE_COUNT>, DomainClosed> {
+    ) -> Result<DetachedRotatingReadPermit<DEFAULT_STRIPE_COUNT>, DomainClosed> {
         // SAFETY: the outer handle permit retains the caller's lifetime contract.
-        unsafe { self.domain.enter_owned_current_thread() }
+        unsafe { self.domain.enter_detached_current_thread() }
     }
 
     #[inline]
@@ -216,10 +216,10 @@ fn update_count(
                 counters::CountStep::FailStop => None,
             }
         })
-        .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+        .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
     match step(previous, amount) {
         counters::CountStep::Success(next) => next,
-        counters::CountStep::FailStop => xlfn_kernel::invariant::fail_stop(),
+        counters::CountStep::FailStop => xlfn_common::invariant::fail_stop(),
     }
 }
 

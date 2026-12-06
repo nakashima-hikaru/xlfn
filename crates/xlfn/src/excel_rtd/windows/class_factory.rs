@@ -200,7 +200,7 @@ unsafe extern "system" fn factory_add_ref<E: RtdSubscription, C: crate::RtdSourc
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
                 count.checked_add(1)
             })
-            .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop())
+            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop())
             + 1
     })
 }

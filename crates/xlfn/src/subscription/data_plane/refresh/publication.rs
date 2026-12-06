@@ -3,7 +3,7 @@
 //! Only this module can bind a prepared host array to a consumed batch.
 //! Ordinary callers can marshal that batch only with the Windows backend.
 use super::*;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 
 use xlfn_host::refresh_array::{ArrayApi, MarshalFailure, ReadyArray};
 

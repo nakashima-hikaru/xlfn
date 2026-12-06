@@ -23,6 +23,8 @@ use crate::sync::{Condvar, Mutex, RwLock};
 use crate::sync::{RwLockReadGuard, RwLockWriteGuard};
 use crate::{XllError, XllResult};
 use papaya::Guard;
+use quiescent::drain_gate::DEFAULT_STRIPE_COUNT;
+use quiescent::rotating_read_domain::{RotatingReadPermit, RotatingRetirementDomain};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 use smallvec::SmallVec;
 use std::collections::hash_map::Entry;
@@ -32,8 +34,6 @@ use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::thread::ThreadId;
 use triomphe::Arc;
-use xlfn_kernel::drain_gate::DEFAULT_STRIPE_COUNT;
-use xlfn_kernel::rotating_read_domain::{RotatingReadPermit, RotatingRetirementDomain};
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -293,7 +293,7 @@ impl Topic {
 pub(crate) struct TopicTable {
     state: RwLock<TopicTableState>,
     published: PublishedTopics,
-    read_domain: RotatingRetirementDomain<DEFAULT_STRIPE_COUNT, RetiredTopics>,
+    read_domain: RotatingRetirementDomain<RetiredTopics, DEFAULT_STRIPE_COUNT>,
     // Maintenance hint; registration and rotation synchronize through the
     // retirement queue locks. Ordinary warm reads take the zero-debt path.
     queued: AtomicUsize,
@@ -333,7 +333,7 @@ impl TopicTable {
                 .try_update(Ordering::Relaxed, Ordering::Relaxed, |queued| {
                     queued.checked_add(1)
                 })
-                .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
         });
     }
 
@@ -895,18 +895,16 @@ mod tests {
             "lifetime".to_owned(),
         )));
         let generation = table.read_domain.current_generation();
-        let (worker, outcome) = table
-            .read_domain
-            .observe_queue_len(generation.index(), |_| {
-                let (sent, received) = mpsc::sync_channel(1);
-                let worker_table = Arc::clone(&table);
-                let worker = std::thread::spawn(move || {
-                    let drained = worker_table.try_quiesce_and_drain();
-                    sent.send((drained.len(), worker_table.read_domain.current_generation()))
-                        .unwrap();
-                });
-                (worker, received.recv_timeout(Duration::from_secs(5)))
+        let (worker, outcome) = table.read_domain.observe_queue_len(generation, |_| {
+            let (sent, received) = mpsc::sync_channel(1);
+            let worker_table = Arc::clone(&table);
+            let worker = std::thread::spawn(move || {
+                let drained = worker_table.try_quiesce_and_drain();
+                sent.send((drained.len(), worker_table.read_domain.current_generation()))
+                    .unwrap();
             });
+            (worker, received.recv_timeout(Duration::from_secs(5)))
+        });
         // The inspection lock is released before joining the worker.
         worker.join().unwrap();
         let (count, observed_generation) =

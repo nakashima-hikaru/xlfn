@@ -615,7 +615,7 @@ impl FormulaHandleServiceSealed {
         // A borrowed registry proof cannot be paired with a different box.
         let sealed = slot
             .service
-            .seal(|| (), |service| service.seal().map(|_| ()))
+            .seal_with(|| (), |service| service.seal().map(|_| ()))
             .map_err(crate::error::map_service_slot_error)?;
         let (service, ()) = sealed.into_parts();
         Ok(Self {
@@ -652,7 +652,7 @@ impl Drop for FormulaHandleServiceSealed {
 
 #[cfg(feature = "handles")]
 pub(crate) struct FormulaHandleServiceSlot {
-    service: xlfn_kernel::service_slot::GenerationServiceSlot<
+    service: quiescent::service_slot::GenerationServiceSlot<
         crate::addin_impl::HandleConfig,
         FormulaHandleService,
         crate::XllError,
@@ -665,13 +665,13 @@ pub(crate) struct FormulaHandleServiceSlot {
 /// The warm path acquires one drain permit and one atomic pointer load.
 #[cfg(feature = "handles")]
 pub(crate) type FormulaHandleServiceRead<'a> =
-    xlfn_kernel::service_slot::GenerationServiceRead<'a, FormulaHandleService>;
+    quiescent::service_slot::GenerationServiceRead<'a, FormulaHandleService>;
 
 #[cfg(feature = "handles")]
 impl FormulaHandleServiceSlot {
     pub(crate) const fn new() -> Self {
         Self {
-            service: xlfn_kernel::service_slot::GenerationServiceSlot::new(),
+            service: quiescent::service_slot::GenerationServiceSlot::new(),
             #[cfg(any(test, feature = "refinement"))]
             trace: std::sync::OnceLock::new(),
         }
@@ -725,7 +725,7 @@ impl FormulaHandleServiceSlot {
 
     #[inline]
     pub(crate) fn is_none(&self) -> bool {
-        self.service.is_none()
+        self.service.is_empty()
     }
 
     /// Acquire a read guard over the published `FormulaHandleService`.
@@ -743,7 +743,7 @@ impl FormulaHandleServiceSlot {
         initialize: impl FnOnce(crate::addin_impl::HandleConfig) -> XllResult<Box<FormulaHandleService>>,
     ) -> XllResult<FormulaHandleServiceRead<'_>> {
         self.service
-            .read(initialize, |_runtime| {
+            .read_with_hook(initialize, |_runtime| {
                 #[cfg(any(test, feature = "refinement"))]
                 if let Some(trace) = self.trace.get() {
                     _runtime.set_trace_sink(triomphe::Arc::clone(trace));
@@ -771,7 +771,7 @@ impl FormulaHandleServiceSlot {
 #[cfg(feature = "handles")]
 pub(crate) type ResolvedFormulaHandleService = OnceCell<(
     std::ptr::NonNull<FormulaHandleServiceSlot>,
-    XllResult<xlfn_kernel::service_slot::DetachedGenerationServiceRead<FormulaHandleService>>,
+    XllResult<quiescent::service_slot::DetachedGenerationServiceRead<FormulaHandleService>>,
 )>;
 
 #[cfg(feature = "handles")]

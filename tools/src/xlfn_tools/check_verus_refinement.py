@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run all eight Verus formal verification proof targets."""
+"""Run all three Verus formal verification proof targets."""
 
 from __future__ import annotations
 
@@ -16,12 +16,7 @@ from pathlib import Path
 from ._repository import ROOT
 
 PROOFS: tuple[str, ...] = (
-    "sealable_counter",
-    "drain_gate",
-    "published_owner",
     "operation_gate",
-    "rotating_read_domain",
-    "service_slot",
     "cache_lease",
     "handle_domain",
 )

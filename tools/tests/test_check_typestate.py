@@ -15,10 +15,9 @@ from xlfn_tools import check_typestate as checker
 
 
 class PackageRoutingTests(unittest.TestCase):
-    def test_kernel_and_facade_compile_the_owning_package(self):
+    def test_modules_compile_the_owning_package(self):
         for module, package, features in (
-            ("kernel/service_slot", "xlfn-kernel", ()),
-            ("kernel/service_slot/transaction", "xlfn-kernel", ()),
+            ("host/lib", "xlfn-host", ()),
             ("registration/host", "xlfn", (*checker.FEATURES, "blake3/pure")),
             ("async_udf/builtin", "xlfn", (*checker.FEATURES, "blake3/pure", "async-builtin")),
             (
@@ -78,7 +77,7 @@ class OverlayCleanupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             overlay = Path(directory)
             first = "registration/host"
-            second = "kernel/service_slot"
+            second = "async_udf/builtin"
             source = overlay / checker.MODULES[first]
             untouched = overlay / checker.MODULES[second]
             original = "// 元のソース\r\n".encode()
