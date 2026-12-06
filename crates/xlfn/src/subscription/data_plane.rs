@@ -23,6 +23,7 @@ use super::value::StoredRtdValue;
 use crate::generation::ConnectionGeneration;
 use crate::sync::Mutex;
 use crate::{XllError, XllResult};
+use crossbeam_utils::CachePadded;
 use quiescent::operation_gate::{
     DetachedOperationGuard, GateClosed, OperationGate, OperationGuard, TerminationWaitGuard,
 };
@@ -106,13 +107,13 @@ pub(crate) struct PublishCore<H: SubscriptionHost> {
     queued_update_quota: NonNull<Quota>,
     lifecycle: AtomicU8,
     publish_epoch: AtomicU64,
-    notified_epoch: AtomicU64,
-    pending_updates: AtomicUsize,
-    deliverable_pending: AtomicUsize,
+    notified_epoch: CachePadded<AtomicU64>,
+    pending_updates: CachePadded<AtomicUsize>,
+    deliverable_pending: CachePadded<AtomicUsize>,
     // Incremental work index only; shard.deliverable_count and pending maps are authoritative.
-    ready_shards: AtomicU32,
-    shards: Box<[Mutex<TopicShard>]>,
-    refresh: Mutex<RefreshState<H::Notifier>>,
+    ready_shards: CachePadded<AtomicU32>,
+    shards: Box<[CachePadded<Mutex<TopicShard>>]>,
+    refresh: CachePadded<Mutex<RefreshState<H::Notifier>>>,
     services: NonNull<RuntimeServices>,
 }
 
@@ -127,7 +128,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
     pub(crate) unsafe fn new(host: H, services: &RuntimeServices) -> Self {
         let mut shards = Vec::with_capacity(super::delivery::TOPIC_SHARDS);
         for _ in 0..super::delivery::TOPIC_SHARDS {
-            shards.push(Mutex::new(TopicShard::default()));
+            shards.push(CachePadded::new(Mutex::new(TopicShard::default())));
         }
 
         Self {
@@ -138,12 +139,12 @@ impl<H: SubscriptionHost> PublishCore<H> {
             queued_update_quota: NonNull::from(&services.queued_update_quota),
             lifecycle: AtomicU8::new(SERVER_LIFECYCLE_OPEN),
             publish_epoch: AtomicU64::new(0),
-            notified_epoch: AtomicU64::new(u64::MAX),
-            pending_updates: AtomicUsize::new(0),
-            deliverable_pending: AtomicUsize::new(0),
-            ready_shards: AtomicU32::new(0),
+            notified_epoch: CachePadded::new(AtomicU64::new(u64::MAX)),
+            pending_updates: CachePadded::new(AtomicUsize::new(0)),
+            deliverable_pending: CachePadded::new(AtomicUsize::new(0)),
+            ready_shards: CachePadded::new(AtomicU32::new(0)),
             shards: shards.into_boxed_slice(),
-            refresh: Mutex::new(RefreshState::default()),
+            refresh: CachePadded::new(Mutex::new(RefreshState::default())),
             services: NonNull::from(services),
         }
     }
@@ -1118,6 +1119,16 @@ fn push_deliverable(
     let Some(active) = active_by_topic.get_mut(&topic_id) else {
         return;
     };
+    push_deliverable_active(active, updates, buffer, topic_id, queued);
+}
+
+fn push_deliverable_active(
+    active: &mut super::delivery::ActiveSubscription,
+    updates: &mut Vec<RtdUpdate>,
+    buffer: BufferIndex,
+    topic_id: TopicId,
+    queued: &QueuedUpdate,
+) {
     if !active.committed || active.generation != queued.connection_generation {
         return;
     }
@@ -1181,7 +1192,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
         } else {
             for (&topic_id, queued_0) in p0.iter() {
                 let queued_1 = p1.get(&topic_id);
-                let Some(active) = active_by_topic.get(&topic_id) else {
+                let Some(active) = active_by_topic.get_mut(&topic_id) else {
                     continue;
                 };
                 if !active.committed {
@@ -1205,7 +1216,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
                 };
 
                 let (buffer, queued) = selected;
-                push_deliverable(active_by_topic, updates, buffer, topic_id, queued);
+                push_deliverable_active(active, updates, buffer, topic_id, queued);
             }
 
             for (&topic_id, queued_1) in p1.iter() {

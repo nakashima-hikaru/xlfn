@@ -214,6 +214,15 @@ impl InputMode for PlainInputMode {
     fn string(_: &mut Self::Identity, _: &str) {}
 
     fn semantic_utf16(_: &mut (), units: &[u16], argument: &'static str) -> XllResult<()> {
+        // Surrogates occupy exactly 0xd800..=0xdfff, i.e. (unit & 0xf800) == 0xd800.
+        // Surrogate-free BMP input validates in vectorizable chunks without a decoder.
+        if units.chunks(64).all(|chunk| {
+            chunk
+                .iter()
+                .fold(true, |ok, &unit| ok & ((unit & 0xf800) != 0xd800))
+        }) {
+            return Ok(());
+        }
         char::decode_utf16(units.iter().copied()).try_for_each(|scalar| {
             scalar
                 .map(drop)
@@ -389,6 +398,17 @@ pub trait FromExcel<'call>: Sized {
 pub trait ExcelInputIdentity {
     /// Records exactly the converted semantic value, including shape/presence.
     fn encode_input_identity(&self, encoder: &mut InputIdentityEncoder);
+
+    #[doc(hidden)]
+    #[inline]
+    fn __encode_slice_input_identity(slice: &[Self], encoder: &mut InputIdentityEncoder)
+    where
+        Self: Sized,
+    {
+        for value in slice {
+            value.encode_input_identity(encoder);
+        }
+    }
 }
 
 /// Framework-only authority for dispatch selection.
@@ -1581,6 +1601,24 @@ pub enum CellPresence {
     Missing,
 }
 
+/// Reads Excel's presence marker and retains the validated borrowed operand so
+/// present values do not re-validate the raw pointer.
+#[doc(hidden)]
+pub unsafe fn cell_presence_and_value_from_raw<'call>(
+    argument: &'static str,
+    raw: *mut XLOPER12,
+) -> XllResult<(CellPresence, XlValueRef<'call>)> {
+    // SAFETY: this function forwards its caller's raw-value contract.
+    let value =
+        unsafe { XlValueRef::from_raw(raw) }.map_err(|error| error.with_argument(argument))?;
+    let presence = match value.value_type() {
+        XlValueType::Nil => CellPresence::Blank,
+        XlValueType::Missing => CellPresence::Missing,
+        _ => CellPresence::Value,
+    };
+    Ok((presence, value))
+}
+
 /// Reads only Excel's presence marker without converting the contained value.
 #[doc(hidden)]
 pub unsafe fn cell_presence_from_raw(
@@ -1588,13 +1626,7 @@ pub unsafe fn cell_presence_from_raw(
     raw: *mut XLOPER12,
 ) -> XllResult<CellPresence> {
     // SAFETY: this function forwards its caller's raw-value contract.
-    let value =
-        unsafe { XlValueRef::from_raw(raw) }.map_err(|error| error.with_argument(argument))?;
-    Ok(match value.value_type() {
-        XlValueType::Nil => CellPresence::Blank,
-        XlValueType::Missing => CellPresence::Missing,
-        _ => CellPresence::Value,
-    })
+    unsafe { cell_presence_and_value_from_raw(argument, raw) }.map(|(presence, _)| presence)
 }
 
 #[cfg(test)]

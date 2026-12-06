@@ -13,9 +13,9 @@ use crate::win32::{
     DISP_E_BADPARAMCOUNT, DISP_E_MEMBERNOTFOUND, DISP_E_PARAMNOTFOUND, DISP_E_TYPEMISMATCH,
     DISP_E_UNKNOWNINTERFACE, DISP_E_UNKNOWNNAME, DISPID_UNKNOWN, DISPPARAMS, E_INVALIDARG,
     E_POINTER, EXCEPINFO, FADF_BSTR, FADF_DISPATCH, FADF_HAVEIID, FADF_RECORD, FADF_UNKNOWN,
-    FADF_VARIANT, GUID, S_OK, SAFEARRAY, SafeArrayDestroy, SafeArrayGetDim, SafeArrayGetElement,
-    SafeArrayGetLBound, SafeArrayGetUBound, SafeArrayGetVartype, SysFreeString, SysStringLen,
-    VARIANT, VARIANT_BOOL, VariantClear,
+    FADF_VARIANT, GUID, S_OK, SAFEARRAY, SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetDim,
+    SafeArrayGetLBound, SafeArrayGetUBound, SafeArrayGetVartype, SafeArrayUnaccessData,
+    SysStringLen, VARIANT, VARIANT_BOOL, VariantClear,
 };
 use crate::{XllError, XllResult};
 use std::ptr::{self, NonNull};
@@ -781,7 +781,34 @@ pub(super) fn topic_element_type(features: u16, element_size: u32) -> XllResult<
     }
 }
 
-pub(super) unsafe fn topic_key_from_safearray(strings: *mut *mut SAFEARRAY) -> XllResult<String> {
+const INLINE_TOPIC_KEY_BYTES: usize = 128;
+
+pub(super) enum DecodedTopicKey {
+    Inline {
+        bytes: [u8; INLINE_TOPIC_KEY_BYTES],
+        len: usize,
+    },
+    Owned(String),
+}
+
+impl DecodedTopicKey {
+    pub(super) fn as_str(&self) -> &str {
+        match self {
+            Self::Inline { bytes, len } => {
+                // SAFETY: Inline stores only UTF-8 bytes produced by Utf16Decoder.
+                unsafe { std::str::from_utf8_unchecked(&bytes[..*len]) }
+            }
+            Self::Owned(text) => text.as_str(),
+        }
+    }
+}
+
+/// Borrows the single validated topic string from Excel's SAFEARRAY in place
+/// via `SafeArrayAccessData` and always unlocks before returning.
+unsafe fn with_safearray_topic_units<R>(
+    strings: *mut *mut SAFEARRAY,
+    read: impl FnOnce(&[u16]) -> XllResult<R>,
+) -> XllResult<R> {
     let Some(strings) = NonNull::new(strings) else {
         return Err(XllError::INVALID_HANDLE);
     };
@@ -840,96 +867,95 @@ pub(super) unsafe fn topic_key_from_safearray(strings: *mut *mut SAFEARRAY) -> X
         return Err(XllError::INVALID_HANDLE);
     }
 
-    // The validated cardinality is exactly one, so its only index is the
-    // lower bound. Return the decoded key directly without a parts buffer.
-    let index = lower;
-    match vt {
+    let mut data = ptr::null_mut();
+    // SAFETY: `array_ptr` is a live validated SAFEARRAY; `_access_guard`
+    // guarantees the matching `SafeArrayUnaccessData` before returning.
+    if unsafe { SafeArrayAccessData(array_ptr, &mut data) } < 0 {
+        return Err(XllError::INVALID_HANDLE);
+    }
+    let _access_guard = SafeArrayDataGuard(array_ptr);
+    let Some(data) = NonNull::new(data) else {
+        return Err(XllError::INVALID_HANDLE);
+    };
+
+    let bstr = match vt {
         VT_BSTR => {
-            let mut bstr_ptr: *mut u16 = ptr::null_mut();
-
-            // SAFETY: `index` is within the validated SAFEARRAY bounds and
-            // `bstr_ptr` points to writable storage. For a VT_BSTR array,
-            // SafeArrayGetElement returns a copied BSTR owned by the caller.
-            if unsafe { SafeArrayGetElement(array_ptr, &index, (&raw mut bstr_ptr).cast()) } < 0 {
-                return Err(XllError::INVALID_HANDLE);
-            }
-
-            let Some(bstr) = NonNull::new(bstr_ptr) else {
-                return Err(XllError::INVALID_HANDLE);
-            };
-
-            let _bstr_guard = BstrGuard(bstr);
-
-            // SAFETY: `bstr` is a live BSTR returned by
-            // SafeArrayGetElement and remains live while `_bstr_guard` exists.
-            let length = unsafe { SysStringLen(bstr.as_ptr()) } as usize;
-            checked_topic_part_length(length)?;
-
-            // SAFETY: a BSTR contains at least SysStringLen UTF-16 code
-            // units, and `_bstr_guard` keeps the allocation alive.
-            let units = unsafe { std::slice::from_raw_parts(bstr.as_ptr(), length) };
-
-            String::from_utf16(units)
-                .map_err(|_| XllError::validation("RTD topic", InputError::InvalidUtf16))
+            // SAFETY: `VT_BSTR` + `cbElements == size_of::<*mut u16>()` +
+            // `count == 1` guarantee one readable BSTR pointer slot at `data`.
+            let bstr_ptr = unsafe { data.as_ptr().cast::<*mut u16>().read_unaligned() };
+            NonNull::new(bstr_ptr).ok_or(XllError::INVALID_HANDLE)?
         }
         VT_VARIANT => {
-            let mut value = VARIANT::default();
-
-            // SAFETY: `index` is within the validated SAFEARRAY bounds and
-            // `value` points to initialized writable VARIANT storage. On
-            // success VariantGuard clears the copied value exactly once.
-            if unsafe { SafeArrayGetElement(array_ptr, &index, (&raw mut value).cast()) } < 0 {
-                return Err(XllError::INVALID_HANDLE);
-            }
-
-            let value = VariantGuard(value);
-
-            // SAFETY: SafeArrayGetElement successfully initialized `value`,
-            // so its VARIANT header and discriminated payload may be read.
-            let variant = unsafe { value.0.Anonymous.Anonymous };
-
+            // SAFETY: `VT_VARIANT` + `cbElements == size_of::<VARIANT>()` +
+            // `count == 1` guarantee one readable VARIANT slot at `data`.
+            let variant_slot = unsafe { data.as_ptr().cast::<VARIANT>().read_unaligned() };
+            // SAFETY: the SAFEARRAY element is an initialized VARIANT whose
+            // header and discriminated payload may be inspected while locked.
+            let variant = unsafe { variant_slot.Anonymous.Anonymous };
             if variant.vt != VT_BSTR {
                 return Err(XllError::INVALID_HANDLE);
             }
-
             // SAFETY: the VARIANT discriminant was checked to be VT_BSTR,
             // so `bstrVal` is the active union member.
-            let Some(bstr) = NonNull::new(unsafe { variant.Anonymous.bstrVal as *mut u16 }) else {
-                return Err(XllError::INVALID_HANDLE);
-            };
+            let bstr_ptr = unsafe { variant.Anonymous.bstrVal as *mut u16 };
+            NonNull::new(bstr_ptr).ok_or(XllError::INVALID_HANDLE)?
+        }
+        _ => return Err(XllError::INVALID_HANDLE),
+    };
 
-            // SAFETY: `bstr` is owned by the live VARIANT and remains valid
-            // until `value` clears that VARIANT.
-            let length = unsafe { SysStringLen(bstr.as_ptr()) } as usize;
-            checked_topic_part_length(length)?;
+    // SAFETY: `bstr` is a live BSTR owned by the locked SAFEARRAY.
+    let length = unsafe { SysStringLen(bstr.as_ptr()) } as usize;
+    checked_topic_part_length(length)?;
 
-            // SAFETY: the BSTR contains at least `length` UTF-16 code units
-            // and `value` keeps the owning VARIANT alive.
-            let units = unsafe { std::slice::from_raw_parts(bstr.as_ptr(), length) };
+    // SAFETY: a BSTR contains at least `length` UTF-16 code units while the
+    // owning SAFEARRAY remains locked by `_access_guard`.
+    let units = unsafe { std::slice::from_raw_parts(bstr.as_ptr(), length) };
+    read(units)
+}
 
+pub(super) unsafe fn decode_topic_key_from_safearray(
+    strings: *mut *mut SAFEARRAY,
+) -> XllResult<DecodedTopicKey> {
+    // SAFETY: forwards the caller's live SAFEARRAY pointer; the array lock is
+    // released inside `with_safearray_topic_units` before returning.
+    unsafe {
+        with_safearray_topic_units(strings, |units| {
+            let decoder = crate::utf16::Utf16Decoder::new(units);
+            if decoder.utf8_len() <= INLINE_TOPIC_KEY_BYTES {
+                let mut storage = [std::mem::MaybeUninit::<u8>::uninit(); INLINE_TOPIC_KEY_BYTES];
+                let decoded = decoder
+                    .decode_into(&mut storage, "RTD topic")
+                    .map_err(|_| XllError::validation("RTD topic", InputError::InvalidUtf16))?;
+                let len = decoded.len();
+                let mut bytes = [0_u8; INLINE_TOPIC_KEY_BYTES];
+                bytes[..len].copy_from_slice(decoded.as_bytes());
+                Ok(DecodedTopicKey::Inline { bytes, len })
+            } else {
+                crate::utf16::decode_owned(units, "RTD topic")
+                    .map(DecodedTopicKey::Owned)
+                    .map_err(|_| XllError::validation("RTD topic", InputError::InvalidUtf16))
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+pub(super) unsafe fn topic_key_from_safearray(strings: *mut *mut SAFEARRAY) -> XllResult<String> {
+    // SAFETY: forwards the caller's live SAFEARRAY pointer.
+    unsafe {
+        with_safearray_topic_units(strings, |units| {
             String::from_utf16(units)
                 .map_err(|_| XllError::validation("RTD topic", InputError::InvalidUtf16))
-        }
-        _ => Err(XllError::INVALID_HANDLE),
+        })
     }
 }
 
-struct BstrGuard(NonNull<u16>);
+struct SafeArrayDataGuard(*mut SAFEARRAY);
 
-impl Drop for BstrGuard {
+impl Drop for SafeArrayDataGuard {
     fn drop(&mut self) {
-        // SAFETY: `self.0` is a non-null BSTR allocated or copied for this
-        // guard and has not previously been freed.
-        unsafe { SysFreeString(self.0.as_ptr()) };
-    }
-}
-
-struct VariantGuard(VARIANT);
-
-impl Drop for VariantGuard {
-    fn drop(&mut self) {
-        // SAFETY: this guard owns the initialized VARIANT and clears it once.
-        // No raw exclusive capability is retained across reads of its payload.
-        let _ = unsafe { VariantClear(&raw mut self.0) };
+        // SAFETY: `self.0` was successfully locked by `SafeArrayAccessData`
+        // and has not yet been unlocked.
+        let _ = unsafe { SafeArrayUnaccessData(self.0) };
     }
 }

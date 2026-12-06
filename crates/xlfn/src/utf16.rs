@@ -305,14 +305,32 @@ fn write_counted(
 ) {
     debug_assert!(units.is_empty() && units.capacity() >= capacity);
     if ascii {
-        units.push(text.len() as u16);
-        units.extend(text.as_bytes().iter().map(|&byte| u16::from(byte)));
+        let len = text.len();
+        let pointer = units.as_mut_ptr().cast::<MaybeUninit<u16>>();
+        // SAFETY: units is empty with capacity >= len + 1; no other references exist.
+        let spare = unsafe { std::slice::from_raw_parts_mut(pointer, len + 1) };
+        spare[0].write(len as u16);
+        for (dst, &byte) in spare[1..].iter_mut().zip(text.as_bytes()) {
+            dst.write(u16::from(byte));
+        }
+        // SAFETY: the prefix and all ASCII payload units were just initialized.
+        unsafe { units.set_len(len + 1) };
     } else if text.len() == (capacity - 1) * 3 {
         // Only the exact-count path can satisfy this for non-empty text.
         // Three UTF-8 bytes per UTF-16 unit is the maximum; equality means
         // every scalar is a three-byte BMP scalar, never a surrogate pair.
-        units.push((capacity - 1) as u16);
-        units.extend(xlfn_common::fixed_bmp_units(text));
+        let pointer = units.as_mut_ptr().cast::<MaybeUninit<u16>>();
+        // SAFETY: units is empty with capacity >= capacity; no other references exist.
+        let spare = unsafe { std::slice::from_raw_parts_mut(pointer, capacity) };
+        spare[0].write((capacity - 1) as u16);
+        for (dst, unit) in spare[1..]
+            .iter_mut()
+            .zip(xlfn_common::fixed_bmp_units(text))
+        {
+            dst.write(unit);
+        }
+        // SAFETY: the prefix and all BMP payload units were just initialized.
+        unsafe { units.set_len(capacity) };
     } else {
         let pointer = units.as_mut_ptr();
         let mut initialized = 1;

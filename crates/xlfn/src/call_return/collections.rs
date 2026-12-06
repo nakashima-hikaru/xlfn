@@ -40,9 +40,7 @@ impl<T: IntoExcel> crate::call_return::ExcelReturn for Matrix<T> {
         let rows = self.rows();
         let columns = self.columns();
         let mut builder = ExcelArrayBuilder::new(rows, columns)?;
-        for value in self.into_vec() {
-            builder.push(value)?;
-        }
+        T::write_vec_into(self.into_vec(), &mut builder)?;
         builder.finish()
     }
 }
@@ -65,9 +63,7 @@ impl<T: IntoExcel> crate::call_return::ExcelReturn for Row<T> {
         _: &mut ReturnContext<'_, '_, Self::InputMode, S, C>,
     ) -> XllResult<Self::Payload> {
         let mut builder = ExcelArrayBuilder::new(1, self.as_slice().len())?;
-        for value in self.into_vec() {
-            builder.push(value)?;
-        }
+        T::write_vec_into(self.into_vec(), &mut builder)?;
         builder.finish()
     }
 }
@@ -90,9 +86,7 @@ impl<T: IntoExcel> crate::call_return::ExcelReturn for Column<T> {
         _: &mut ReturnContext<'_, '_, Self::InputMode, S, C>,
     ) -> XllResult<Self::Payload> {
         let mut builder = ExcelArrayBuilder::new(self.as_slice().len(), 1)?;
-        for value in self.into_vec() {
-            builder.push(value)?;
-        }
+        T::write_vec_into(self.into_vec(), &mut builder)?;
         builder.finish()
     }
 }

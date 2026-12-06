@@ -135,7 +135,9 @@ impl ProcessState {
             ) {
                 Ok(_) => {
                     self.reserved_buffers.fetch_add(1, Ordering::Relaxed);
-                    self.peak_reserved_bytes.fetch_max(next, Ordering::Relaxed);
+                    if next > self.peak_reserved_bytes.load(Ordering::Relaxed) {
+                        self.peak_reserved_bytes.fetch_max(next, Ordering::Relaxed);
+                    }
                     return Ok(());
                 }
                 Err(observed) => current = observed,
@@ -155,7 +157,9 @@ impl ProcessState {
             .fetch_add(bytes as u64, Ordering::Relaxed)
             + bytes as u64;
         self.published_buffers.fetch_add(1, Ordering::Relaxed);
-        self.peak_published_bytes.fetch_max(next, Ordering::Relaxed);
+        if next > self.peak_published_bytes.load(Ordering::Relaxed) {
+            self.peak_published_bytes.fetch_max(next, Ordering::Relaxed);
+        }
     }
 
     fn release_published(&self, bytes: usize) {

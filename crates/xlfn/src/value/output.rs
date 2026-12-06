@@ -25,6 +25,12 @@ pub(crate) fn validate_number(value: f64) -> XllResult<f64> {
 pub trait ExcelCellSink {
     fn push_cell(&mut self, value: ExcelCellOutput) -> XllResult<()>;
     fn push_f64(&mut self, value: f64) -> XllResult<()>;
+    fn push_f64_slice(&mut self, values: &[f64]) -> XllResult<()> {
+        for &value in values {
+            self.push_f64(value)?;
+        }
+        Ok(())
+    }
     fn push_bool(&mut self, value: bool) -> XllResult<()>;
     fn push_str(&mut self, value: &str) -> XllResult<()>;
     fn push_string(&mut self, value: String) -> XllResult<()>;
@@ -56,5 +62,16 @@ pub trait IntoExcel {
         Self: Sized,
     {
         sink.push_cell(self.into_excel()?)
+    }
+
+    #[doc(hidden)]
+    fn write_vec_into<S: ExcelCellSink>(values: Vec<Self>, sink: &mut S) -> XllResult<()>
+    where
+        Self: Sized,
+    {
+        for value in values {
+            value.write_into(sink)?;
+        }
+        Ok(())
     }
 }

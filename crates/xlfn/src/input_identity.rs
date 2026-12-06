@@ -76,6 +76,10 @@ impl InputIdentityEncoder {
         match self.unavailable {}
     }
 
+    pub(crate) fn f64_slice(&mut self, _: &[f64]) -> XllResult<()> {
+        match self.unavailable {}
+    }
+
     pub(crate) fn f64_sequence(
         &mut self,
         _: impl Iterator<Item = XllResult<f64>>,

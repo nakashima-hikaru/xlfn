@@ -16,7 +16,7 @@ impl CountedString {
         Ok(Self(PublishedOwner::from_box(units.into_boxed_slice())))
     }
 
-    #[cfg(any(test, feature = "handles"))]
+    #[cfg(any(test, all(feature = "bench-internals", feature = "handles")))]
     pub(super) fn concat([prefix, suffix]: [&str; 2]) -> XllResult<Self> {
         use crate::utf16::{EXCEL_STRING_LIMIT, checked_utf16_len};
 
@@ -73,6 +73,58 @@ impl InlineCountedTransport {
 
 #[cfg(any(test, all(target_os = "windows", feature = "rtd")))]
 impl AsRef<[u16]> for InlineCountedTransport {
+    fn as_ref(&self) -> &[u16] {
+        &self.units
+    }
+}
+
+/// Stack-backed Excel counted UTF-16 topic `"handle:<rtd_key>"` that avoids
+/// heap allocation for standard formula lifetime keys (71 ASCII units).
+#[cfg(any(test, all(target_os = "windows", feature = "handles")))]
+pub(super) struct InlineCountedHandleTopic {
+    units: smallvec::SmallVec<[u16; 128]>,
+}
+
+#[cfg(any(test, all(target_os = "windows", feature = "handles")))]
+impl InlineCountedHandleTopic {
+    pub(super) fn new(rtd_key: &str) -> XllResult<Self> {
+        use crate::utf16::{EXCEL_STRING_LIMIT, checked_utf16_len};
+
+        const PREFIX: &[u16; 7] = &[
+            b'h' as u16,
+            b'a' as u16,
+            b'n' as u16,
+            b'd' as u16,
+            b'l' as u16,
+            b'e' as u16,
+            b':' as u16,
+        ];
+
+        let suffix_len = checked_utf16_len(rtd_key, "RTD topic", EXCEL_STRING_LIMIT)?;
+        let length = PREFIX.len() + suffix_len;
+        if length > EXCEL_STRING_LIMIT {
+            return Err(crate::XllError::input(
+                "RTD topic",
+                InputError::TooLarge {
+                    limit: EXCEL_STRING_LIMIT,
+                    actual: length,
+                },
+            ));
+        }
+        let mut units = smallvec::SmallVec::with_capacity(length + 1);
+        units.push(length as u16);
+        units.extend_from_slice(PREFIX);
+        if rtd_key.len() == suffix_len {
+            units.extend(rtd_key.as_bytes().iter().map(|&byte| u16::from(byte)));
+        } else {
+            units.extend(rtd_key.encode_utf16());
+        }
+        Ok(Self { units })
+    }
+}
+
+#[cfg(any(test, all(target_os = "windows", feature = "handles")))]
+impl AsRef<[u16]> for InlineCountedHandleTopic {
     fn as_ref(&self) -> &[u16] {
         &self.units
     }
@@ -291,6 +343,28 @@ mod tests {
         let long_tail = "a".repeat(crate::utf16::EXCEL_STRING_LIMIT - 6);
         assert!(matches!(
             (CountedString::concat(["handle:", &long_tail]))
+                .as_ref()
+                .map_err(crate::error::construct::view),
+            Err(crate::error::construct::ErrorView::Input {
+                reason: InputError::TooLarge {
+                    limit: 32_767,
+                    actual: 32_768
+                },
+                ..
+            })
+        ));
+        let inline_ascii = InlineCountedHandleTopic::new(&"a".repeat(64)).unwrap();
+        assert!(!inline_ascii.units.spilled());
+        assert_eq!(
+            inline_ascii.as_ref(),
+            CountedString::concat(["handle:", &"a".repeat(64)])
+                .unwrap()
+                .as_ref()
+        );
+        let inline_unicode = InlineCountedHandleTopic::new("日本語😀").unwrap();
+        assert_eq!(inline_unicode.as_ref(), text.as_ref());
+        assert!(matches!(
+            InlineCountedHandleTopic::new(&long_tail)
                 .as_ref()
                 .map_err(crate::error::construct::view),
             Err(crate::error::construct::ErrorView::Input {

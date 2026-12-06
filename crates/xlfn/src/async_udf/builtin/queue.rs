@@ -2,8 +2,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use async_task::Runnable;
 use crossbeam_deque::{Injector, Stealer, Worker};
+use crossbeam_utils::CachePadded;
 use crossbeam_utils::sync::Unparker;
-use quiescent::drain_gate::DrainGate;
+use quiescent::drain_gate::{DEFAULT_STRIPE_COUNT, StripedDrainGate};
 
 // Keep the memory-order handshake shared with the Loom model. Every work
 // publication and idle announcement must participate in the same RMW order.
@@ -57,28 +58,28 @@ fn claim_idle_poller(mask: &impl IdlePollerMask) -> Option<usize> {
 /// only runnable ownership and poller wakeups. A failed final poller seals
 /// publication early and destroys any abandoned runnables.
 pub(crate) struct RunnableQueue {
-    pub(crate) injector: Injector<Runnable>,
+    pub(crate) injector: CachePadded<Injector<Runnable>>,
     stealers: Box<[Stealer<Runnable>]>,
-    schedule_admission: DrainGate,
+    schedule_admission: StripedDrainGate<DEFAULT_STRIPE_COUNT>,
     admission_drained: AtomicBool,
-    pub(crate) idle_pollers: AtomicU64,
+    pub(crate) idle_pollers: CachePadded<AtomicU64>,
     unparkers: Box<[Unparker]>,
 }
 
 impl RunnableQueue {
     pub(crate) fn new(stealers: Box<[Stealer<Runnable>]>, unparkers: Box<[Unparker]>) -> Self {
         Self {
-            injector: Injector::new(),
+            injector: CachePadded::new(Injector::new()),
             stealers,
-            schedule_admission: DrainGate::new_open(),
+            schedule_admission: StripedDrainGate::new_open(),
             admission_drained: AtomicBool::new(false),
-            idle_pollers: AtomicU64::new(0),
+            idle_pollers: CachePadded::new(AtomicU64::new(0)),
             unparkers,
         }
     }
 
     pub(crate) fn schedule(&self, runnable: Runnable) {
-        let Ok(_permit) = self.schedule_admission.try_enter() else {
+        let Ok(_permit) = self.schedule_admission.try_enter_current() else {
             super::drop_runnable(runnable);
             return;
         };
@@ -87,7 +88,7 @@ impl RunnableQueue {
     }
 
     pub(crate) fn wake_one(&self) {
-        if let Some(worker_index) = claim_idle_poller(&self.idle_pollers)
+        if let Some(worker_index) = claim_idle_poller(&*self.idle_pollers)
             && let Some(unparker) = self.unparkers.get(worker_index)
         {
             unparker.unpark();
@@ -140,7 +141,11 @@ impl RunnableQueue {
         }
     }
 
-    pub(crate) fn steal_peer(&self, worker_index: usize) -> Option<Runnable> {
+    pub(crate) fn steal_peer(
+        &self,
+        worker_index: usize,
+        local: &Worker<Runnable>,
+    ) -> Option<Runnable> {
         let count = self.stealers.len();
         if count <= 1 {
             return None;
@@ -148,9 +153,9 @@ impl RunnableQueue {
         for offset in 1..count {
             let peer_index = (worker_index + offset) % count;
             loop {
-                match self.stealers[peer_index].steal() {
+                match self.stealers[peer_index].steal_batch_and_pop(local) {
                     crossbeam_deque::Steal::Success(runnable) => {
-                        if !self.stealers[peer_index].is_empty() {
+                        if !local.is_empty() || !self.stealers[peer_index].is_empty() {
                             self.wake_one();
                         }
                         return Some(runnable);
@@ -198,7 +203,7 @@ mod tests {
     #[test]
     fn miri_queue_admission_drains_before_pollers_can_exit() {
         let queue = RunnableQueue::new(Box::new([]), Box::new([]));
-        let scheduling = queue.schedule_admission.try_enter().unwrap();
+        let scheduling = queue.schedule_admission.try_enter_current().unwrap();
         std::thread::scope(|scope| {
             let closer = scope.spawn(|| queue.seal_and_wake_all());
             while !queue.is_sealed() {

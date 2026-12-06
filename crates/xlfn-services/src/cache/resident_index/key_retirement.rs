@@ -77,6 +77,9 @@ pub(in crate::cache) fn retire_single_key<K: 'static>(
     key: VersionedKey<K>,
     report: CachePanicReporter,
 ) {
+    if !std::mem::needs_drop::<VersionedKey<K>>() {
+        return;
+    }
     reclaim((std::iter::once(key), report));
 }
 

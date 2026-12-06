@@ -11,13 +11,57 @@ use super::task::{ActiveReservation, AsyncTask, TaskControl, TaskControlBatch, T
 #[cfg(any(test, all(feature = "bench-internals", feature = "async-builtin")))]
 use crate::cancellation::CancellationSource;
 use crate::cancellation::{TaskCancellationAuthority, TaskCancellationOwner};
-use crate::sync::{Condvar, Mutex};
+use crate::sync::{Condvar, Mutex, MutexGuard};
 use crate::{XllError, XllResult};
-use quiescent::drain_gate::DrainGate;
+use crossbeam_utils::CachePadded;
+use quiescent::drain_gate::{DEFAULT_STRIPE_COUNT, StripedDrainGate, current_thread_stripe};
 use quiescent::published_owner::PublishedOwner;
 use std::future::Future;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
+
+const PUBLICATION_STRIPES: usize = 16;
+
+pub(super) struct PublicationLock {
+    stripes: [CachePadded<Mutex<()>>; PUBLICATION_STRIPES],
+}
+
+pub(super) struct PublicationWriteGuard<'a> {
+    _guards: [MutexGuard<'a, ()>; PUBLICATION_STRIPES],
+}
+
+impl PublicationLock {
+    fn new() -> Self {
+        Self {
+            stripes: std::array::from_fn(|_| CachePadded::new(Mutex::new(()))),
+        }
+    }
+
+    #[inline]
+    pub(super) fn lock_reader(&self) -> MutexGuard<'_, ()> {
+        let index = current_thread_stripe() % PUBLICATION_STRIPES;
+        self.stripes[index].lock()
+    }
+
+    pub(super) fn lock_writer(&self) -> PublicationWriteGuard<'_> {
+        // Always lock stripes in strictly ascending order to prevent deadlock.
+        PublicationWriteGuard {
+            _guards: std::array::from_fn(|index| self.stripes[index].lock()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn try_lock(&self) -> Option<PublicationWriteGuard<'_>> {
+        let mut guards = Vec::with_capacity(PUBLICATION_STRIPES);
+        for stripe in &self.stripes {
+            guards.push(stripe.try_lock()?);
+        }
+        let Ok(_guards) = guards.try_into() else {
+            unreachable!("exact stripe count");
+        };
+        Some(PublicationWriteGuard { _guards })
+    }
+}
 
 /// Framework task ownership, independent of any executor implementation.
 ///
@@ -25,8 +69,8 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering}
 /// retains this registry. `activity` additionally drains the final release
 /// tail before its unique owner can reclaim the registry.
 pub(crate) struct TaskRegistry {
-    pub(super) active_tasks: AtomicUsize,
-    next_id: AtomicU64,
+    pub(super) active_tasks: CachePadded<AtomicUsize>,
+    next_id: CachePadded<AtomicU64>,
     limit: AtomicUsize,
     closing: AtomicBool,
     current: AtomicPtr<CalculationState>,
@@ -34,10 +78,10 @@ pub(crate) struct TaskRegistry {
     // publish it with current under publication; snapshots still pin under that
     // mutex and cannot observe the intermediate pointer/epoch update.
     published_epoch: AtomicU64,
-    publication: Mutex<()>,
+    publication: PublicationLock,
     transition: Mutex<()>,
     pub(super) control: Mutex<RegistryControl>,
-    pub(super) activity: DrainGate,
+    pub(super) activity: StripedDrainGate<DEFAULT_STRIPE_COUNT>,
     pub(super) idle_lock: Mutex<()>,
     pub(super) idle: Condvar,
     pub(crate) observer: crate::shutdown_trace::ObservationSink,
@@ -267,16 +311,16 @@ impl TaskRegistry {
         initial.seal_admission();
         let current = NonNull::from(initial.as_ref());
         Self {
-            active_tasks: AtomicUsize::new(0),
-            next_id: AtomicU64::new(1),
+            active_tasks: CachePadded::new(AtomicUsize::new(0)),
+            next_id: CachePadded::new(AtomicU64::new(1)),
             limit: AtomicUsize::new(0),
             closing: AtomicBool::new(true),
             current: AtomicPtr::new(current.as_ptr()),
             published_epoch: AtomicU64::new(CalculationEpoch::INITIAL.get().get()),
-            publication: Mutex::new(()),
+            publication: PublicationLock::new(),
             transition: Mutex::new(()),
             control: Mutex::new(RegistryControl::new(initial)),
-            activity: DrainGate::new_sealed(),
+            activity: StripedDrainGate::new_sealed(),
             idle_lock: Mutex::new(()),
             idle: Condvar::new(),
             observer: crate::shutdown_trace::ObservationSink::new(),
@@ -307,7 +351,7 @@ impl TaskRegistry {
 
     pub(crate) fn snapshot(&self) -> CalculationSnapshot<'_> {
         let calculation = {
-            let _publication = self.publication.lock();
+            let _publication = self.publication.lock_reader();
             // SAFETY: publication excludes reclamation of the current owner.
             let current = unsafe { &*self.current.load(Ordering::Acquire) };
             // SAFETY: publication retains the owner while pinning, and the
@@ -398,7 +442,7 @@ impl TaskRegistry {
 
     pub(crate) fn cancel_current_calculation(&self) -> TaskControlBatch {
         let calculation = {
-            let _publication = self.publication.lock();
+            let _publication = self.publication.lock_writer();
             // SAFETY: publication retains the exact current allocation.
             let current = unsafe { &*self.current.load(Ordering::Acquire) };
             current.seal_admission();
@@ -413,7 +457,7 @@ impl TaskRegistry {
     pub(crate) fn cancel_calculation(&self, epoch: CalculationEpoch) -> TaskControlBatch {
         let calculation = {
             let control = self.control.lock();
-            let _publication = self.publication.lock();
+            let _publication = self.publication.lock_writer();
             let Some(state) = control.calculations.get(&epoch) else {
                 return TaskControlBatch::new();
             };
@@ -433,7 +477,7 @@ impl TaskRegistry {
         let (claim, calculations) = CloseClaim::acquire(self, |control| {
             self.closing.store(true, Ordering::Release);
             drop(self.activity.control().seal());
-            let _publication = self.publication.lock();
+            let _publication = self.publication.lock_writer();
             control
                 .calculations
                 .values()
@@ -502,7 +546,7 @@ impl TaskRegistry {
     pub(crate) fn set_stopped_epoch(&self, epoch: CalculationEpoch) {
         let mut control = self.control.lock();
         assert_eq!(control.phase(), ControlPhase::Stopped);
-        let _publication = self.publication.lock();
+        let _publication = self.publication.lock_writer();
         assert!(
             control
                 .calculations
@@ -529,10 +573,7 @@ pub(crate) fn cancelled_calculation_error() -> XllError {
 pub(crate) fn cancel_tasks(tasks: TaskControlBatch) {
     for TaskControl { cancellation } in tasks {
         let _ = crate::panic_boundary::catch_no_unwind(std::panic::AssertUnwindSafe(|| {
-            cancellation.cancel()
-        }));
-        let _ = crate::panic_boundary::catch_no_unwind(std::panic::AssertUnwindSafe(|| {
-            drop(cancellation);
+            cancellation.cancel_and_release();
         }));
     }
 }
@@ -557,7 +598,7 @@ mod epoch_projection_tests {
     fn epoch_observation_does_not_wait_for_publication_mutex() {
         let registry = TaskRegistry::new();
         let result = std::thread::scope(|scope| {
-            let publication = registry.publication.lock();
+            let publication = registry.publication.lock_writer();
             let (send, receive) = std::sync::mpsc::sync_channel(1);
             let observed = &registry;
             scope.spawn(move || send.send(observed.current_epoch()).unwrap());

@@ -6,8 +6,9 @@ use crate::sync::Mutex;
 use crate::{XllError, XllResult};
 use async_task::Runnable;
 use crossbeam_deque::Worker;
+use crossbeam_utils::CachePadded;
 use crossbeam_utils::sync::Parker;
-use quiescent::operation_gate::OperationGate;
+use quiescent::drain_gate::StripedDrainGate;
 use quiescent::rollback::{Rollback, RollbackGuard};
 use std::mem::DropGuard;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -156,8 +157,8 @@ impl PollerPool<Running> {
                 stealers.into_boxed_slice(),
                 unparkers.into_boxed_slice(),
             ),
-            scheduler_callbacks: OperationGate::new(),
-            live_pollers: AtomicUsize::new(0),
+            scheduler_callbacks: StripedDrainGate::new_open(),
+            live_pollers: CachePadded::new(AtomicUsize::new(0)),
             failed: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             #[cfg(test)]
@@ -213,9 +214,11 @@ impl RunningPool {
         let Self { shared, pollers } = self;
         shared.closing.store(true, Ordering::Release);
         let self_callback = is_current_scheduler(&shared);
-        shared.scheduler_callbacks.begin_close();
+        let sealed = shared.scheduler_callbacks.control().seal();
         if !self_callback {
-            shared.scheduler_callbacks.close().wait();
+            drop(sealed.wait());
+        } else {
+            drop(sealed);
         }
         shared.queue.seal_and_wake_all();
         // A rejected runnable's destructor may own the final executor. The

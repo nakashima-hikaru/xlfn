@@ -81,7 +81,8 @@ pub mod v1 {
         ArgumentContext, ArgumentMaterializer, DecodeCallContext, ExcelInputIdentity,
         ExcelParameter, FinishedArguments, InputMode, PlainInputMode, PreparedArgument,
         PreparedElement, PreparedParameter, PreparedParameterSequence, ReadyArgument,
-        argument_from_raw, argument_from_raw_with_arguments, cell_presence_from_raw,
+        argument_from_raw, argument_from_raw_with_arguments, cell_presence_and_value_from_raw,
+        cell_presence_from_raw,
     };
     #[doc(hidden)]
     pub use crate::value::output::ExcelCellSink;
@@ -816,6 +817,16 @@ pub mod v1 {
         }
 
         #[doc(hidden)]
+        pub fn prepare_present_argument<T: ExcelParameter<'call, M>>(
+            &mut self,
+            index: usize,
+            name: &'static str,
+            borrowed: crate::value::XlValueRef<'call>,
+        ) -> XllResult<PreparedParameter<'call, T, M>> {
+            self.arguments.prepare(index, name, borrowed)
+        }
+
+        #[doc(hidden)]
         #[allow(unsafe_code, reason = "Internal C-ABI raw memory access")]
         pub unsafe fn prepare_argument<T: ExcelParameter<'call, M>>(
             &mut self,
@@ -826,7 +837,7 @@ pub mod v1 {
             // SAFETY: Excel owns raw for the duration of this synchronous call.
             let borrowed = unsafe { crate::value::XlValueRef::from_raw(raw) }
                 .map_err(|error| error.with_argument(name))?;
-            self.arguments.prepare(index, name, borrowed)
+            self.prepare_present_argument(index, name, borrowed)
         }
 
         /// Borrows Excel's FP12 argument while retaining input identity when required.
@@ -863,6 +874,19 @@ pub mod v1 {
         {
             self.arguments.record_decoded(index, name, &value)?;
             Ok(value)
+        }
+
+        #[doc(hidden)]
+        pub fn convert_present_argument<T>(
+            &mut self,
+            index: usize,
+            name: &'static str,
+            borrowed: crate::value::XlValueRef<'call>,
+        ) -> XllResult<T>
+        where
+            T: ExcelParameter<'call, M>,
+        {
+            self.arguments.decode(index, name, borrowed)
         }
 
         #[doc(hidden)]
@@ -930,6 +954,39 @@ pub mod v1 {
             // SAFETY: raw is supplied by Excel for this call.
             unsafe { cell_presence_from_raw(name, raw) }
         }
+
+        #[doc(hidden)]
+        #[allow(unsafe_code, reason = "Internal C-ABI raw memory access")]
+        pub unsafe fn argument_presence_borrowed(
+            &self,
+            name: &'static str,
+            raw: *mut xlfn_sys::XLOPER12,
+        ) -> XllResult<(CellPresence, crate::value::XlValueRef<'call>)> {
+            // SAFETY: raw is supplied by Excel for `'call`.
+            unsafe { cell_presence_and_value_from_raw(name, raw) }
+        }
+    }
+
+    /// Helper free function to convert an already-validated argument operand.
+    #[doc(hidden)]
+    pub fn convert_present_argument<
+        'call,
+        R,
+        T,
+        E: crate::RtdSubscription,
+        C: crate::RtdSourceCatalog<E>,
+        X: ExecutionMode,
+    >(
+        frame: &mut CallFrame<'_, 'call, R::InputMode, E, C, X>,
+        index: usize,
+        name: &'static str,
+        borrowed: crate::value::XlValueRef<'call>,
+    ) -> XllResult<T>
+    where
+        R: ExcelReturn,
+        T: ExcelParameter<'call, R::InputMode>,
+    {
+        frame.convert_present_argument(index, name, borrowed)
     }
 
     /// Helper free function to convert a typed argument from a raw pointer using the active call frame.
@@ -990,6 +1047,24 @@ pub mod v1 {
     {
         // SAFETY: caller guarantees raw is live for this call.
         unsafe { frame.convert_reference(name, raw) }
+    }
+
+    /// Helper free function to query cell presence while retaining the validated operand.
+    #[doc(hidden)]
+    #[allow(unsafe_code, reason = "Internal C-ABI raw memory access")]
+    pub unsafe fn argument_presence_borrowed<
+        'call,
+        E: crate::RtdSubscription,
+        C: crate::RtdSourceCatalog<E>,
+        X: ExecutionMode,
+        M: InputMode,
+    >(
+        frame: &CallFrame<'_, 'call, M, E, C, X>,
+        name: &'static str,
+        raw: *mut xlfn_sys::XLOPER12,
+    ) -> XllResult<(CellPresence, crate::value::XlValueRef<'call>)> {
+        // SAFETY: caller guarantees raw is live for `'call`.
+        unsafe { frame.argument_presence_borrowed(name, raw) }
     }
 
     /// Helper free function to query cell presence for default/missing policies.

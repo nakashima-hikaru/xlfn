@@ -54,58 +54,45 @@ impl ReturnStorage {
                 },
             )
         })?;
+        let total_units = usize::from(length) + 1;
+        let units = self
+            .arena
+            .try_alloc_slice_fill_copy(total_units, MaybeUninit::<u16>::uninit())
+            .map_err(|_| XllError::OVERLOADED)?;
+        units[0].write(length);
+        let payload = &mut units[1..];
         // For valid UTF-8, byte length equals UTF-16 length exactly when the
         // string is ASCII. The caller already counted the units, so this
         // selects direct widening without another ASCII scan or decoder.
         if text.len() == usize::from(length) {
-            let bytes = text.as_bytes();
-            let units = self
-                .arena
-                .try_alloc_slice_fill_with(bytes.len() + 1, |index| {
-                    if index == 0 {
-                        length
-                    } else {
-                        u16::from(bytes[index - 1])
-                    }
-                })
-                .map_err(|_| XllError::OVERLOADED)?;
-            return Ok(units.as_mut_ptr());
-        }
-        // UTF-8 uses at most three bytes per UTF-16 unit. Equality proves
-        // every scalar is a three-byte BMP scalar (astral scalars use two
-        // units for four bytes). Rust str validity already excludes surrogates.
-        if text.len() == usize::from(length) * 3 {
-            let bytes = text.as_bytes().as_chunks::<3>().0;
-            let units = self
-                .arena
-                .try_alloc_slice_fill_with(bytes.len() + 1, |index| {
-                    if index == 0 {
-                        length
-                    } else {
-                        let [first, second, third] = bytes[index - 1];
-                        (u16::from(first & 0x0f) << 12)
-                            | (u16::from(second & 0x3f) << 6)
-                            | u16::from(third & 0x3f)
-                    }
-                })
-                .map_err(|_| XllError::OVERLOADED)?;
-            return Ok(units.as_mut_ptr());
-        }
-        let mut encoded = text.encode_utf16();
-        let units = self
-            .arena
-            .try_alloc_slice_fill_with(length as usize + 1, |index| {
-                if index == 0 {
-                    length
-                } else {
+            for (unit, &byte) in payload.iter_mut().zip(text.as_bytes()) {
+                unit.write(u16::from(byte));
+            }
+        } else if text.len() == usize::from(length) * 3 {
+            // UTF-8 uses at most three bytes per UTF-16 unit. Equality proves
+            // every scalar is a three-byte BMP scalar (astral scalars use two
+            // units for four bytes). Rust str validity already excludes surrogates.
+            for (unit, &[first, second, third]) in
+                payload.iter_mut().zip(text.as_bytes().as_chunks::<3>().0)
+            {
+                unit.write(
+                    (u16::from(first & 0x0f) << 12)
+                        | (u16::from(second & 0x3f) << 6)
+                        | u16::from(third & 0x3f),
+                );
+            }
+        } else {
+            let mut encoded = text.encode_utf16();
+            for unit in payload {
+                unit.write(
                     encoded
                         .next()
-                        .expect("the UTF-16 length was counted before allocation")
-                }
-            })
-            .map_err(|_| XllError::OVERLOADED)?;
-        debug_assert!(encoded.next().is_none());
-        Ok(units.as_mut_ptr())
+                        .expect("the UTF-16 length was counted before allocation"),
+                );
+            }
+            debug_assert!(encoded.next().is_none());
+        }
+        Ok(units.as_mut_ptr().cast::<u16>())
     }
 }
 

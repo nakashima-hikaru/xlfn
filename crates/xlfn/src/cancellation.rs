@@ -131,7 +131,12 @@ impl CancellationRegistry {
     fn allocate_in_shard(&self, shard: usize) -> (NonNull<CancellationSlot>, u64, u32) {
         let mut state = self.shards[shard].lock();
         if let Some(index) = state.free.pop() {
-            let slot = &state.slots[index as usize];
+            let slot_ptr = NonNull::from(&*state.slots[index as usize]);
+            // Release the shard lock before locking slot.waiters: `index` has
+            // been removed from the freelist and slots live for the process.
+            drop(state);
+            // SAFETY: slots remain allocated for the lifetime of the process.
+            let slot = unsafe { slot_ptr.as_ref() };
             let mut waiters = slot.waiters.lock();
             let generation = waiters
                 .generation
@@ -147,11 +152,7 @@ impl CancellationRegistry {
             slot.generation.store(generation, Ordering::Release);
             slot.cancelled.store(false, Ordering::Release);
             slot.delivery_state.store(STATE_RUNNING, Ordering::Release);
-            (
-                NonNull::from(&**slot),
-                generation,
-                Self::slot_id(shard, index),
-            )
+            (slot_ptr, generation, Self::slot_id(shard, index))
         } else {
             let index =
                 u32::try_from(state.slots.len()).expect("cancellation slot index exhausted");
@@ -182,25 +183,42 @@ impl CancellationRegistry {
         (index << CANCELLATION_SHARD_BITS) | shard as u32
     }
 
+    #[cfg(any(test, feature = "bench-internals"))]
     fn release(&self, slot_index: u32, expected_gen: u64) {
         let shard = (slot_index as usize) & (CANCELLATION_SHARDS - 1);
         let index = slot_index >> CANCELLATION_SHARD_BITS;
+        let slot_ptr = {
+            let state = self.shards[shard].lock();
+            NonNull::from(&*state.slots[index as usize])
+        };
+        self.release_slot(slot_ptr, slot_index, expected_gen);
+    }
+
+    fn release_slot(
+        &self,
+        slot_ptr: NonNull<CancellationSlot>,
+        slot_index: u32,
+        expected_gen: u64,
+    ) {
+        let shard = (slot_index as usize) & (CANCELLATION_SHARDS - 1);
+        let index = slot_index >> CANCELLATION_SHARD_BITS;
+        // SAFETY: slots remain allocated for the lifetime of the process.
+        let slot = unsafe { slot_ptr.as_ref() };
         let waiters = {
-            let mut state = self.shards[shard].lock();
-            let slot = &state.slots[index as usize];
             let mut waiters = slot.waiters.lock();
             if waiters.generation != expected_gen {
                 return;
             }
-            let detached = slot.cancel_locked(&mut waiters);
-            drop(waiters);
-            // A wrapped generation could make a process-live old token valid
-            // again. Exhausted slots remain allocated, but are never reused.
-            if expected_gen != u64::MAX {
-                state.free.push(index);
-            }
-            detached
+            slot.cancel_locked(&mut waiters)
         };
+        // A wrapped generation could make a process-live old token valid
+        // again. Exhausted slots remain allocated, but are never reused.
+        // Returning the index after cancel_locked publishes cancellation avoids
+        // nesting slot.waiters under shards[shard].
+        if expected_gen != u64::MAX {
+            let mut state = self.shards[shard].lock();
+            state.free.push(index);
+        }
         waiters.wake();
     }
 }
@@ -262,6 +280,7 @@ impl CancellationSource {
         )
     }
 
+    #[cfg(any(test, all(feature = "bench-internals", feature = "async-builtin")))]
     pub(crate) fn cancel(&self) {
         // SAFETY: self.slot is valid for the lifetime of this CancellationSource.
         let slot = unsafe { self.slot.as_ref() };
@@ -308,8 +327,15 @@ pub(crate) struct TaskCancellationAuthority {
 }
 #[cfg(feature = "async")]
 impl TaskCancellationAuthority {
+    #[cfg(test)]
     pub(crate) fn cancel(&self) {
         self.source.cancel();
+    }
+
+    pub(crate) fn cancel_and_release(self) {
+        // Dropping the unique CancellationSource cancels, detaches waiters,
+        // returns the slot to its shard freelist, and wakes waiters in one lock.
+        drop(self.source);
     }
 }
 
@@ -388,7 +414,7 @@ impl TaskCancellationRegistration {
         }
         // SAFETY: slots remain allocated for the process lifetime.
         let slot = unsafe { self.slot.as_ref() };
-        {
+        if self.registered_waker.is_some() {
             let waiters = slot.waiters.lock();
             if waiters.generation != self.generation || self.is_cancelled() {
                 self.registered_waker = None;
@@ -436,6 +462,9 @@ impl TaskCancellationRegistration {
 #[cfg(feature = "async")]
 impl Drop for TaskCancellationRegistration {
     fn drop(&mut self) {
+        if self.registered_waker.is_none() {
+            return;
+        }
         // SAFETY: source destruction/reuse never frees the process-stable slot.
         let slot = unsafe { self.slot.as_ref() };
         let detached = {
@@ -454,7 +483,7 @@ impl Drop for TaskCancellationRegistration {
 
 impl Drop for CancellationSource {
     fn drop(&mut self) {
-        CANCELLATION_REGISTRY.release(self.slot_index, self.generation);
+        CANCELLATION_REGISTRY.release_slot(self.slot, self.slot_index, self.generation);
     }
 }
 

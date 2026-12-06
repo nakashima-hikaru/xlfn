@@ -3,7 +3,9 @@ use super::future::{NoUnwindFuture, TaskDestruction};
 use super::registry::{RegistryPtr, TaskRegistry};
 
 use crate::cancellation::{TaskCancellationAuthority, TaskCancellationRegistration};
-use quiescent::drain_gate::DetachedDrainPermit;
+use quiescent::drain_gate::{
+    DEFAULT_STRIPE_COUNT, DetachedStripedDrainPermit, current_thread_stripe,
+};
 use quiescent::rollback::{Rollback, RollbackGuard};
 use smallvec::SmallVec;
 use std::future::Future;
@@ -137,8 +139,12 @@ impl<'a> ActiveReservation<'a> {
         // SAFETY: this reservation borrows the registry. Once committed, close
         // waits for both task accounting and the notification tail before
         // reclaiming the allocation.
-        let tail = unsafe { registry.activity.try_enter_detached() }
-            .map_err(|_| crate::XllError::CLOSING)?;
+        let tail = unsafe {
+            registry
+                .activity
+                .try_enter_detached(current_thread_stripe())
+        }
+        .map_err(|_| crate::XllError::CLOSING)?;
         registry
             .active_tasks
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |active| {
@@ -163,7 +169,7 @@ impl<'a> ActiveReservation<'a> {
 /// Keeps the registry borrowed through reservation rollback or transfer.
 struct ReservedRegistryActivity<'a> {
     registry: &'a TaskRegistry,
-    tail: DetachedDrainPermit,
+    tail: DetachedStripedDrainPermit<DEFAULT_STRIPE_COUNT>,
 }
 
 impl ReservedRegistryActivity<'_> {
@@ -196,7 +202,7 @@ macro_rules! release_task_activity {
 struct RegistryActivity {
     registry: RegistryPtr,
     // Drop glue releases this after the count update and notification.
-    _tail: DetachedDrainPermit,
+    _tail: DetachedStripedDrainPermit<DEFAULT_STRIPE_COUNT>,
 }
 
 impl Drop for RegistryActivity {

@@ -1255,7 +1255,7 @@ impl Drop for TlsReaderRegistration {
                 .rposition(|reader| *reader == self.address)
                 .expect("cache reader owns a TLS entry");
             readers.remove(index);
-            if readers.is_empty() {
+            if readers.is_empty() && readers.spilled() {
                 *readers = SmallVec::new();
             }
         });
@@ -1853,6 +1853,14 @@ where
         let (resident_request, hit) = self.first_lookup(key.get(), epoch);
         if let Some(lease) = hit {
             self.maintain(false);
+            // Drop all user-owned inputs and the operation guard before
+            // dismissing unwind reclamation so any panicking destructor still
+            // triggers cleanup.
+            drop(weight_opt);
+            drop(compute_opt);
+            drop(key);
+            drop(_operation);
+            std::mem::DropGuard::dismiss(_reclaim_on_unwind);
             return Ok(lease);
         }
 

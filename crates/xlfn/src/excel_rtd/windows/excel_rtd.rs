@@ -8,7 +8,7 @@ use super::server::{SERVER_STARTED, ServerObservation};
 use super::subscription_backend::BackendSubscriptions;
 use crate::XllResult;
 #[cfg(feature = "handles")]
-use crate::excel_rtd::counted_string::CountedString;
+use crate::excel_rtd::counted_string::InlineCountedHandleTopic;
 #[cfg(any(test, feature = "rtd"))]
 use crate::excel_rtd::counted_string::InlineCountedTransport;
 #[cfg(feature = "handles")]
@@ -49,7 +49,7 @@ pub(crate) fn observe<E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>>(
         Some(TemporaryRegistration::new(active, &module_path)?)
     };
 
-    let topic = CountedString::concat(["handle:", rtd_key])?;
+    let topic = InlineCountedHandleTopic::new(rtd_key)?;
 
     let lifetime_generation = FormulaLifetimeGeneration::from_non_zero(active.generation.get());
     handles.claim_lifetime(rtd_key, lifetime_generation)?;

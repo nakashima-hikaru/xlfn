@@ -71,6 +71,9 @@ pub(crate) fn udf_trace_enabled() -> bool {
     if !tracing::dispatcher::has_been_set() {
         return false;
     }
+    if tracing::level_filters::LevelFilter::current() < tracing::Level::INFO {
+        return false;
+    }
     catch_no_unwind(AssertUnwindSafe(
         || tracing::enabled!(target: UDF_TRACE_TARGET, tracing::Level::INFO),
     ))

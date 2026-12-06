@@ -51,9 +51,10 @@ pub(super) unsafe fn defer<T, F: FnOnce(T)>(value: T, destroy: F) {
 }
 
 pub(super) fn flush() {
-    if !HAS_PENDING.replace(false) {
+    if !HAS_PENDING.get() {
         return;
     }
+    HAS_PENDING.set(false);
     // Drop outside the TLS borrow so destructors may initialize another cache.
     // Reset the hint before callbacks: a nested operation owns its own queue
     // and must not have its new hint overwritten by this flush's completion.

@@ -623,18 +623,25 @@ pub(super) struct PublisherQueue {
 
 impl PublisherQueue {
     fn push(&self, channel: SharedChannel) {
-        let mut ready = self.ready.lock();
-        if !ready.stopping {
+        let should_notify = {
+            let mut ready = self.ready.lock();
+            if ready.stopping {
+                drop(ready);
+                drop(channel);
+                return;
+            }
+            let was_empty = ready.channels.is_empty();
             ready.channels.push_back(channel);
+            was_empty
+        };
+        if should_notify {
             self.changed.notify_one();
         }
     }
 
+    #[cfg(test)]
     fn publish_one(&self, channel: SharedChannel) {
         if channel.publish_batch() {
-            // The final state transition already reserved the next turn.
-            // Move the same owner behind other ready topics, outside all
-            // channel locks and without cloning it.
             self.push(channel);
         }
     }
@@ -652,9 +659,18 @@ impl PublisherQueue {
     }
 
     fn run(&self) {
+        let mut requeue: Option<SharedChannel> = None;
         loop {
             let channel = {
                 let mut ready = self.ready.lock();
+                if let Some(channel) = requeue.take() {
+                    if ready.stopping {
+                        drop(ready);
+                        drop(channel);
+                        return;
+                    }
+                    ready.channels.push_back(channel);
+                }
                 while ready.channels.is_empty() && !ready.stopping {
                     self.changed.wait(&mut ready);
                 }
@@ -663,7 +679,12 @@ impl PublisherQueue {
                 }
                 ready.channels.pop_front().expect("ready queue is nonempty")
             };
-            self.publish_one(channel);
+            if channel.publish_batch() {
+                // The final state transition already reserved the next turn.
+                // Move the same owner behind other ready topics at the top of
+                // the next loop under one lock acquisition without cloning it.
+                requeue = Some(channel);
+            }
         }
     }
 }

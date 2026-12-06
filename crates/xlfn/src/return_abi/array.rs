@@ -81,7 +81,10 @@ impl ExcelArrayBuilder {
             .ok_or(XllError::domain(DomainErrorCode::Overflow))?;
 
         validate_matrix_dimensions(rows, columns, len)?;
+        Self::new_validated(rows, columns, len)
+    }
 
+    fn new_validated(rows: usize, columns: usize, len: usize) -> XllResult<Self> {
         let cell_bytes = len
             .checked_mul(std::mem::size_of::<XLOPER12>())
             .ok_or(XllError::domain(DomainErrorCode::Overflow))?;
@@ -113,13 +116,33 @@ impl ExcelArrayBuilder {
     /// [`Matrix<f64>`](crate::value::Matrix) or a capacity check per element.
     pub(crate) fn from_f64(rows: usize, columns: usize, values: &[f64]) -> XllResult<Self> {
         validate_matrix_dimensions(rows, columns, values.len())?;
-        let mut builder = Self::new(rows, columns)?;
-        for (cell, &value) in builder.cells.iter_mut().zip(values) {
-            let value = crate::value::output::validate_number(value)?;
-            cell.write(XLOPER12::number(value));
-        }
-        builder.initialized = values.len();
+        let mut builder = Self::new_validated(rows, columns, values.len())?;
+        builder.extend_f64_slice(values)?;
         Ok(builder)
+    }
+
+    pub(crate) fn extend_f64_slice(&mut self, values: &[f64]) -> XllResult<()> {
+        let remaining = self.cells.len() - self.initialized;
+        if values.len() > remaining {
+            return Err(XllError::input(
+                "<array output>",
+                InputError::Malformed("too many array cells"),
+            ));
+        }
+        let target = &mut self.cells[self.initialized..self.initialized + values.len()];
+        for (dst_chunk, src_chunk) in target.chunks_mut(64).zip(values.chunks(64)) {
+            if !src_chunk
+                .iter()
+                .fold(true, |finite, value| finite & value.is_finite())
+            {
+                return Err(XllError::domain(DomainErrorCode::InvalidInput));
+            }
+            for (cell, &value) in dst_chunk.iter_mut().zip(src_chunk) {
+                cell.write(XLOPER12::number(value));
+            }
+        }
+        self.initialized += values.len();
+        Ok(())
     }
 
     #[inline]
@@ -135,10 +158,15 @@ impl ExcelArrayBuilder {
     }
 
     #[inline]
-    fn push_oper(&mut self, oper: XLOPER12) -> XllResult<()> {
-        self.ensure_capacity()?;
+    fn push_oper_unchecked(&mut self, oper: XLOPER12) {
         self.cells[self.initialized].write(oper);
         self.initialized += 1;
+    }
+
+    #[inline]
+    fn push_oper(&mut self, oper: XLOPER12) -> XllResult<()> {
+        self.ensure_capacity()?;
+        self.push_oper_unchecked(oper);
 
         Ok(())
     }
@@ -195,10 +223,10 @@ impl ExcelArrayBuilder {
             crate::utf16::EXCEL_STRING_LIMIT,
             utf16_length,
         )?;
-        self.push_oper(XLOPER12 {
+        self.push_oper_unchecked(XLOPER12 {
             value: XLOPER12Value { string: pointer },
             xltype: XLTYPE_STR,
-        })?;
+        });
 
         self.payload_bytes = next_bytes;
         Ok(())
@@ -256,6 +284,10 @@ impl crate::value::output::ExcelCellSink for ExcelArrayBuilder {
 
     fn push_f64(&mut self, value: f64) -> XllResult<()> {
         Self::push_f64(self, value)
+    }
+
+    fn push_f64_slice(&mut self, values: &[f64]) -> XllResult<()> {
+        Self::extend_f64_slice(self, values)
     }
 
     fn push_bool(&mut self, value: bool) -> XllResult<()> {

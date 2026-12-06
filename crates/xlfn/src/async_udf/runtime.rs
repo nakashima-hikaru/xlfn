@@ -10,7 +10,7 @@ use crate::cancellation::CancellationSource;
 use crate::cancellation::TaskCancellationOwner;
 use crate::sync::{Condvar, Mutex};
 use crate::{XllError, XllResult};
-use quiescent::drain_gate::{DrainGate, DrainPermit};
+use quiescent::drain_gate::{DEFAULT_STRIPE_COUNT, StripedDrainGate, StripedDrainPermit};
 use quiescent::published_owner::PublishedOwner;
 use std::future::Future;
 use std::ops::Deref;
@@ -36,7 +36,7 @@ pub(crate) struct AsyncRuntime<E: AsyncExecutor> {
     registry: OnceLock<PublishedOwner<TaskRegistry>>,
     state: Mutex<ExecutorSlot<E>>,
     publication: AtomicPtr<E>,
-    spawn_admission: DrainGate,
+    spawn_admission: StripedDrainGate<DEFAULT_STRIPE_COUNT>,
     state_changed: Condvar,
     #[cfg(test)]
     after_executor_snapshot: Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>>,
@@ -57,7 +57,7 @@ use closing::ExecutorClose;
 
 pub(crate) struct ExecutorRead<'a, E> {
     pointer: NonNull<E>,
-    _permit: DrainPermit<'a>,
+    _permit: StripedDrainPermit<'a, DEFAULT_STRIPE_COUNT>,
 }
 
 impl<E> Deref for ExecutorRead<'_, E> {
@@ -203,7 +203,7 @@ impl<E: AsyncExecutor> AsyncRuntime<E> {
             registry: OnceLock::new(),
             state: Mutex::new(ExecutorSlot::Stopped),
             publication: AtomicPtr::new(std::ptr::null_mut()),
-            spawn_admission: DrainGate::new_sealed(),
+            spawn_admission: StripedDrainGate::new_sealed(),
             state_changed: Condvar::new(),
             #[cfg(test)]
             after_executor_snapshot: Mutex::new(None),
@@ -237,7 +237,7 @@ impl<E: AsyncExecutor> AsyncRuntime<E> {
     }
 
     fn executor(&self) -> Option<ExecutorRead<'_, E>> {
-        let permit = self.spawn_admission.try_enter().ok()?;
+        let permit = self.spawn_admission.try_enter_current().ok()?;
         let pointer = NonNull::new(self.publication.load(Ordering::Acquire))?;
         Some(ExecutorRead {
             pointer,

@@ -187,10 +187,14 @@ fn miri_close_preparation_unwind_releases_the_lock_before_returning_the_claim() 
 /// an unpublished candidate. Abandonment changes no registry state. The
 /// candidate drops after the guards, so no payload destruction runs under them.
 pub(in crate::async_udf) struct RegistryPreparedStart<'registry> {
-    publication: MutexGuard<'registry, ()>,
+    publication: super::PublicationWriteGuard<'registry>,
     control: MutexGuard<'registry, RegistryControl>,
     transition: MutexGuard<'registry, ()>,
-    activity: quiescent::drain_gate::GateControl<'registry, quiescent::drain_gate::GateDrained>,
+    activity: quiescent::drain_gate::StripedGateControl<
+        'registry,
+        quiescent::drain_gate::GateDrained,
+        { quiescent::drain_gate::DEFAULT_STRIPE_COUNT },
+    >,
     registry: &'registry TaskRegistry,
     candidate: PublishedOwner<CalculationState>,
     limit: crate::addin_impl::AsyncTaskLimit,
@@ -239,7 +243,7 @@ impl TaskRegistry {
         // Control excludes a concurrent change of the published epoch, but
         // snapshots need only publication and can proceed during allocation.
         let candidate = PublishedOwner::new(CalculationState::new(self.current_epoch()));
-        let publication = self.publication.lock();
+        let publication = self.publication.lock_writer();
         // SAFETY: publication retains the exact old allocation through this read.
         let current = unsafe { &*self.current.load(Ordering::Acquire) };
         if current.pin_count() != 0 {

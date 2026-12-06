@@ -417,6 +417,11 @@ impl ExcelInputIdentity for f64 {
     fn encode_input_identity(&self, encoder: &mut InputIdentityEncoder) {
         encoder.f64(*self);
     }
+
+    #[inline]
+    fn __encode_slice_input_identity(slice: &[Self], encoder: &mut InputIdentityEncoder) {
+        let _ = encoder.f64_slice(slice);
+    }
 }
 
 #[allow(
@@ -2356,6 +2361,10 @@ impl IntoExcel for f64 {
 
     fn write_into<S: output::ExcelCellSink>(self, sink: &mut S) -> XllResult<()> {
         sink.push_f64(self)
+    }
+
+    fn write_vec_into<S: output::ExcelCellSink>(values: Vec<Self>, sink: &mut S) -> XllResult<()> {
+        sink.push_f64_slice(&values)
     }
 }
 

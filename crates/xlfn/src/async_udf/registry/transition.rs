@@ -63,7 +63,7 @@ impl<'registry> AdvanceOwner<'registry> {
             // at this epoch without publishing it.
             displaced = stopped.calculations().insert(next, state);
             {
-                let _publication = registry.publication.lock();
+                let _publication = registry.publication.lock_writer();
                 registry.publish_current(pointer, next);
             }
             let retired = stopped.take_retired(next);
@@ -79,7 +79,7 @@ impl<'registry> AdvanceOwner<'registry> {
         let Some(running) = control.running() else {
             return AdvanceAcquisition::Done(false);
         };
-        let publication = registry.publication.lock();
+        let publication = registry.publication.lock_writer();
         // SAFETY: publication excludes allocation reclamation while pinning.
         let current = unsafe { &*registry.current.load(Ordering::Acquire) };
         let pending = RollbackGuard::new(PendingAdvance {
@@ -125,7 +125,7 @@ impl<'registry> AdvanceOwner<'registry> {
         );
         let pointer = NonNull::from(state.as_ref());
         displaced = advancing.calculations().insert(self.next, state);
-        let publication = registry.publication.lock();
+        let publication = registry.publication.lock_writer();
         // After publication the successor's gate is open. On unwind, publish
         // close intent before unlocking publication and exposing the successor
         // to new snapshots.

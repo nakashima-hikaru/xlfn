@@ -83,13 +83,15 @@ struct ObjectAllocation<A: 'static, I: Copy + 'static, T> {
 }
 
 const fn combine_object_allocation<A: 'static, I: Copy + 'static, T>() -> bool {
-    // Coallocate only when it removes an allocation without introducing any
-    // header/tail alignment padding. Zero-sized Box payloads allocate nothing.
+    // Coallocate nonzero-sized payloads that require no inner padding after
+    // the header. Allowing up to align_of::<ObjectCell>() - 1 bytes of tail
+    // padding removes a second heap allocation while avoiding overaligned
+    // inner gaps. Zero-sized Box payloads allocate nothing.
     size_of::<T>() != 0
-        && match size_of::<ObjectCell<A, I>>().checked_add(size_of::<T>()) {
-            Some(size) => size == size_of::<ObjectAllocation<A, I, T>>(),
-            None => false,
-        }
+        && align_of::<T>() <= align_of::<ObjectCell<A, I>>()
+        && size_of::<ObjectCell<A, I>>()
+            .checked_add(size_of::<T>())
+            .is_some()
 }
 
 /// Unique erased allocation owner. Unlike a Box, moving this owner cannot
@@ -272,5 +274,20 @@ mod tests {
         assert!(Arc::ptr_eq(&payload.0, &drops));
         drop(moved);
         assert_eq!(drops.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn miri_small_tail_padding_types_coallocate_cleanly() {
+        struct Issuer;
+        let mut issuer = Issuer;
+        let issuer_address = NonNull::from(&mut issuer);
+        assert!(ObjectAllocationOwner::<Issuer, u64>::can_coallocate::<u32>());
+        assert!(ObjectAllocationOwner::<Issuer, u64>::can_coallocate::<bool>());
+        assert!(!ObjectAllocationOwner::<Issuer, u64>::can_coallocate::<()>());
+        let owner = ObjectAllocationOwner::new(issuer_address, 7_u64, 0x1234_5678_u32);
+        let projection = owner.cell().typed_projection::<u32>().unwrap();
+        // SAFETY: owner retains the combined allocation throughout the read.
+        assert_eq!(*unsafe { projection.as_ref_unchecked() }, 0x1234_5678_u32);
+        drop(owner);
     }
 }

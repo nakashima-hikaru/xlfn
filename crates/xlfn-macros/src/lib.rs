@@ -2429,9 +2429,9 @@ mod tests {
         .to_string();
         assert!(expanded.contains("sync_udf"));
         assert!(expanded.contains("assert_main_thread_return"));
-        assert!(expanded.contains("prepare_argument"));
+        assert!(expanded.contains("prepare_present_argument"));
         assert!(
-            expanded.find("prepare_argument").unwrap()
+            expanded.find("prepare_present_argument").unwrap()
                 < expanded.find("ExcelReturn :: invoke").unwrap()
         );
         assert!(

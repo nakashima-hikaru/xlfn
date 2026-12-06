@@ -87,7 +87,14 @@ fn find_task(index: usize, shared: &PoolShared, local: &Worker<Runnable>) -> Opt
     local
         .pop()
         .or_else(|| shared.queue.steal_injector_batch_and_pop(local))
-        .or_else(|| shared.queue.steal_peer(index))
+        .or_else(|| shared.queue.steal_peer(index, local))
+}
+
+#[inline]
+fn clear_idle_bit(shared: &PoolShared, bit: u64) {
+    if (shared.queue.idle_pollers.load(Ordering::Relaxed) & bit) != 0 {
+        shared.queue.idle_pollers.fetch_and(!bit, Ordering::Relaxed);
+    }
 }
 
 pub(super) fn run_poller(
@@ -112,11 +119,7 @@ pub(super) fn run_poller(
         // final time. A seal alone can race an already-admitted scheduler.
         let admission_drained = exit_guard.shared.queue.admission_drained();
         if let Some(runnable) = find_task(index, &exit_guard.shared, &exit_guard.local) {
-            exit_guard
-                .shared
-                .queue
-                .idle_pollers
-                .fetch_and(!bit, Ordering::Relaxed);
+            clear_idle_bit(&exit_guard.shared, bit);
             #[cfg(test)]
             if let Some(hook) = exit_guard.shared.before_poll_hook.lock().clone() {
                 hook();
@@ -125,19 +128,11 @@ pub(super) fn run_poller(
             continue;
         }
         if admission_drained {
-            exit_guard
-                .shared
-                .queue
-                .idle_pollers
-                .fetch_and(!bit, Ordering::Relaxed);
+            clear_idle_bit(&exit_guard.shared, bit);
             break;
         }
         parker.park();
-        exit_guard
-            .shared
-            .queue
-            .idle_pollers
-            .fetch_and(!bit, Ordering::Relaxed);
+        clear_idle_bit(&exit_guard.shared, bit);
     }
 }
 

@@ -84,7 +84,7 @@ pub(super) struct QuickResidentIndex<K, V> {
     // fallback poisons after key equality panics, including during final clear.
     // Own synchronization with the same non-poisoning lock as the rest of xlfn.
     #[cfg(target_os = "linux")]
-    cache: crate::sync::Mutex<PolicyCache<K, V>>,
+    cache: crate::sync::RwLock<PolicyCache<K, V>>,
     hash_builder: RandomState,
 }
 
@@ -124,19 +124,29 @@ where
             #[cfg(not(target_os = "linux"))]
             cache,
             #[cfg(target_os = "linux")]
-            cache: crate::sync::Mutex::new(cache),
+            cache: crate::sync::RwLock::new(cache),
             hash_builder: RandomState::default(),
         }
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn with_cache<T>(&self, operation: impl FnOnce(&PolicyCache<K, V>) -> T) -> T {
+    fn with_cache_read<T>(&self, operation: impl FnOnce(&PolicyCache<K, V>) -> T) -> T {
         operation(&self.cache)
     }
 
     #[cfg(target_os = "linux")]
-    fn with_cache<T>(&self, operation: impl FnOnce(&mut PolicyCache<K, V>) -> T) -> T {
-        operation(&mut self.cache.lock())
+    fn with_cache_read<T>(&self, operation: impl FnOnce(&PolicyCache<K, V>) -> T) -> T {
+        operation(&self.cache.read())
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn with_cache_write<T>(&self, operation: impl FnOnce(&PolicyCache<K, V>) -> T) -> T {
+        operation(&self.cache)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn with_cache_write<T>(&self, operation: impl FnOnce(&mut PolicyCache<K, V>) -> T) -> T {
+        operation(&mut self.cache.write())
     }
 
     pub(super) fn hash<Q: Hash + ?Sized>(&self, key: &VersionedKeyRef<'_, Q>) -> u64 {
@@ -149,39 +159,39 @@ where
         Q: Eq + ?Sized,
     {
         let key = &HashedKey { hash, key };
-        self.with_cache(|cache| cache.get(key).map(|entry| entry.snapshot()))
+        self.with_cache_read(|cache| cache.get(key).map(|entry| entry.snapshot()))
     }
 
     pub(super) fn insert_resident(&self, key: ResidentKey<K>, hash: u64, entry: ResidentEntry<V>) {
         let key = HashedKey { hash, key };
-        self.with_cache(|cache| cache.insert(key, entry));
+        self.with_cache_write(|cache| cache.insert(key, entry));
     }
 
     pub(super) fn invalidate(&self, key: &VersionedKey<K>, hash: u64) {
         let key = &HashedKey { hash, key };
-        self.with_cache(|cache| drop(cache.remove(key)));
+        self.with_cache_write(|cache| drop(cache.remove(key)));
     }
 
     pub(super) fn invalidate_before(&self, epoch: u64) {
-        self.with_cache(|cache| {
+        self.with_cache_write(|cache| {
             cache.retain(|key, _| key.key.get().epoch >= epoch);
         });
     }
 
     pub(super) fn clear(&self) {
-        self.with_cache(|cache| cache.clear());
+        self.with_cache_write(|cache| cache.clear());
     }
 
     pub(super) fn resident_count(&self) -> u64 {
-        self.with_cache(|cache| cache.len() as u64)
+        self.with_cache_read(|cache| cache.len() as u64)
     }
 
     pub(super) fn resident_weight(&self) -> u64 {
-        self.with_cache(|cache| cache.weight())
+        self.with_cache_read(|cache| cache.weight())
     }
 
     #[cfg(feature = "bench-internals")]
     pub(super) fn estimated_index_bytes(&self) -> usize {
-        self.with_cache(|cache| cache.memory_used().total())
+        self.with_cache_read(|cache| cache.memory_used().total())
     }
 }

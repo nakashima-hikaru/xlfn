@@ -8,9 +8,10 @@ use super::{AsyncExecutor, AsyncTask};
 use crate::sync::{Condvar, Mutex, MutexGuard};
 use crate::{XllError, XllResult};
 use async_task::Runnable;
+use crossbeam_utils::CachePadded;
 use lifetime::{PollerPool, Running};
 use queue::RunnableQueue;
-use quiescent::operation_gate::OperationGate;
+use quiescent::drain_gate::{DEFAULT_STRIPE_COUNT, StripedDrainGate};
 use std::cell::Cell;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -292,8 +293,8 @@ impl Drop for BuiltinAsyncExecutor {
 
 struct PoolShared {
     queue: RunnableQueue,
-    scheduler_callbacks: OperationGate,
-    live_pollers: AtomicUsize,
+    scheduler_callbacks: StripedDrainGate<DEFAULT_STRIPE_COUNT>,
+    live_pollers: CachePadded<AtomicUsize>,
     failed: AtomicBool,
     closing: AtomicBool,
     #[cfg(test)]
@@ -304,7 +305,7 @@ struct PoolShared {
 
 impl PoolShared {
     fn schedule(&self, runnable: Runnable) {
-        let Ok(_callback) = self.scheduler_callbacks.enter() else {
+        let Ok(_callback) = self.scheduler_callbacks.try_enter_current() else {
             drop_runnable(runnable);
             return;
         };

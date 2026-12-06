@@ -112,19 +112,15 @@ impl UdfStripe {
     }
 
     fn enter(&self) {
-        self.active
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |active| {
-                active.checked_add(1)
-            })
-            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
+        if self.active.fetch_add(1, Ordering::Relaxed) == usize::MAX {
+            xlfn_common::invariant::fail_stop();
+        }
     }
 
     fn leave(&self) {
-        self.active
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |active| {
-                active.checked_sub(1)
-            })
-            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
+        if self.active.fetch_sub(1, Ordering::Relaxed) == 0 {
+            xlfn_common::invariant::fail_stop();
+        }
     }
 
     fn active(&self) -> usize {

@@ -8,6 +8,7 @@
 
 use crate::error::{DomainErrorCode, InputError};
 use crate::{ExcelError, XllError, XllResult};
+use crossbeam_utils::CachePadded;
 use std::cell::Cell;
 use std::marker::PhantomData;
 use std::mem::{ManuallyDrop, MaybeUninit};
@@ -89,24 +90,20 @@ const FP_OFFSET: usize = std::mem::offset_of!(NumericBlock, fp);
 const VALUES_OFFSET: usize = FP_OFFSET + std::mem::offset_of!(FP12, array);
 const _: () = assert!(std::mem::align_of::<NumericBlock>() == std::mem::align_of::<FP12>());
 
-static MODULE_BYTES: AtomicUsize = AtomicUsize::new(0);
-static MODULE_BUFFERS: AtomicUsize = AtomicUsize::new(0);
-static MODULE_PEAK_BYTES: AtomicUsize = AtomicUsize::new(0);
+static MODULE_BYTES: CachePadded<AtomicUsize> = CachePadded::new(AtomicUsize::new(0));
+static MODULE_BUFFERS: CachePadded<AtomicUsize> = CachePadded::new(AtomicUsize::new(0));
+static MODULE_PEAK_BYTES: CachePadded<AtomicUsize> = CachePadded::new(AtomicUsize::new(0));
 
 #[derive(Clone, Copy)]
-struct ThreadState {
-    depth: usize,
-    head: *mut NumericBlock,
+struct ThreadStats {
     bytes: usize,
     buffers: usize,
     peak_bytes: usize,
 }
 
-impl ThreadState {
+impl ThreadStats {
     const fn new() -> Self {
         Self {
-            depth: 0,
-            head: std::ptr::null_mut(),
             bytes: 0,
             buffers: 0,
             peak_bytes: 0,
@@ -115,14 +112,18 @@ impl ThreadState {
 }
 
 thread_local! {
-    static THREAD_STATE: Cell<ThreadState> = const { Cell::new(ThreadState::new()) };
+    static THREAD_DEPTH: Cell<usize> = const { Cell::new(0) };
+    static THREAD_HEAD: Cell<*mut NumericBlock> = const { Cell::new(std::ptr::null_mut()) };
+    static THREAD_STATS: Cell<ThreadStats> = const { Cell::new(ThreadStats::new()) };
     #[cfg(test)]
     static FAIL_NEXT_BLOCK_FREE: Cell<bool> = const { Cell::new(false) };
 }
 
 // No TLS destructor may free memory still readable by Excel, or call module
 // code after physical unload.
-const _: () = assert!(!std::mem::needs_drop::<Cell<ThreadState>>());
+const _: () = assert!(!std::mem::needs_drop::<Cell<usize>>());
+const _: () = assert!(!std::mem::needs_drop::<Cell<*mut NumericBlock>>());
+const _: () = assert!(!std::mem::needs_drop::<Cell<ThreadStats>>());
 
 /// Retained FP12 memory for this thread and the current loaded module image.
 ///
@@ -168,20 +169,18 @@ pub struct NumericReturnMemoryMetrics {
 /// Returns an error if the process accounting mapping cannot be attached or its
 /// protocol is incompatible. Unavailable accounting is never reported as zero.
 pub fn numeric_return_memory_metrics() -> XllResult<NumericReturnMemoryMetrics> {
-    THREAD_STATE.with(|slot| {
-        let state = slot.get();
-        let mut metrics = NumericReturnMemoryMetrics {
-            thread_published_bytes: state.bytes,
-            thread_published_buffers: state.buffers,
-            thread_peak_published_bytes: state.peak_bytes,
-            module_published_bytes: MODULE_BYTES.load(Ordering::Relaxed),
-            module_published_buffers: MODULE_BUFFERS.load(Ordering::Relaxed),
-            module_peak_published_bytes: MODULE_PEAK_BYTES.load(Ordering::Relaxed),
-            ..NumericReturnMemoryMetrics::default()
-        };
-        process::read_metrics(&mut metrics)?;
-        Ok(metrics)
-    })
+    let stats = THREAD_STATS.get();
+    let mut metrics = NumericReturnMemoryMetrics {
+        thread_published_bytes: stats.bytes,
+        thread_published_buffers: stats.buffers,
+        thread_peak_published_bytes: stats.peak_bytes,
+        module_published_bytes: MODULE_BYTES.load(Ordering::Relaxed),
+        module_published_buffers: MODULE_BUFFERS.load(Ordering::Relaxed),
+        module_peak_published_bytes: MODULE_PEAK_BYTES.load(Ordering::Relaxed),
+        ..NumericReturnMemoryMetrics::default()
+    };
+    process::read_metrics(&mut metrics)?;
+    Ok(metrics)
 }
 
 /// A synchronous worksheet entry, including entries using the Q return ABI.
@@ -197,35 +196,34 @@ impl Fp12CallGuard {
     /// Every synchronous UDF and async launch keeps this frame around its
     /// ingress guard. It cannot drain itself during same-thread Excel reentry.
     pub(crate) fn on_current_thread() -> bool {
-        THREAD_STATE
-            .try_with(|state| state.get().depth != 0)
+        THREAD_DEPTH
+            .try_with(|depth| depth.get() != 0)
             .unwrap_or(true)
     }
 
     pub(crate) fn enter() -> Self {
-        THREAD_STATE.with(|slot| {
-            let mut state = slot.get();
-            if state.depth == 0 {
-                let previous = state;
-                state.head = std::ptr::null_mut();
-                state.bytes = 0;
-                state.buffers = 0;
-                state.depth = 1;
-                slot.set(state);
+        let depth = THREAD_DEPTH.get();
+        if depth == 0 {
+            THREAD_DEPTH.set(1);
+            let head = THREAD_HEAD.get();
+            if !head.is_null() {
+                THREAD_HEAD.set(std::ptr::null_mut());
+                THREAD_STATS.with(|slot| {
+                    let mut stats = slot.get();
+                    stats.bytes = 0;
+                    stats.buffers = 0;
+                    slot.set(stats);
+                });
                 // SAFETY: this is the next outer worksheet entry on this
                 // thread. Excel has consumed the preceding outer epoch, and
                 // no nested call can still be using its results.
-                unsafe { reclaim_epoch(previous.head) };
-            } else {
-                // Stack exhaustion necessarily occurs long before usize depth
-                // could overflow. Keep this checked rather than wrap to zero.
-                state.depth = state
-                    .depth
-                    .checked_add(1)
-                    .expect("FP12 call depth overflow");
-                slot.set(state);
+                unsafe { reclaim_epoch(head) };
             }
-        });
+        } else {
+            // Stack exhaustion necessarily occurs long before usize depth
+            // could overflow. Keep this checked rather than wrap to zero.
+            THREAD_DEPTH.set(depth.checked_add(1).expect("FP12 call depth overflow"));
+        }
         Self {
             _thread_bound: PhantomData,
         }
@@ -234,12 +232,9 @@ impl Fp12CallGuard {
 
 impl Drop for Fp12CallGuard {
     fn drop(&mut self) {
-        THREAD_STATE.with(|slot| {
-            let mut state = slot.get();
-            debug_assert!(state.depth > 0);
-            state.depth -= 1;
-            slot.set(state);
-        });
+        let depth = THREAD_DEPTH.get();
+        debug_assert!(depth > 0);
+        THREAD_DEPTH.set(depth - 1);
     }
 }
 
@@ -412,42 +407,40 @@ impl NumericArrayOutput {
     }
 
     pub(crate) fn publish(self, _call: &Fp12CallGuard) -> XllResult<*mut FP12> {
-        THREAD_STATE.with(|slot| {
-            let mut state = slot.get();
-            debug_assert!(state.depth > 0);
-            let bytes = self.allocation.bytes;
-            let thread_bytes = retained_bytes_after(
-                state.bytes,
-                bytes,
-                MAX_THREAD_NUMERIC_RETURN_BYTES,
-                "<numeric thread retention>",
-            )?;
-            reserve_module_bytes(bytes)?;
+        debug_assert!(THREAD_DEPTH.get() > 0);
+        let mut stats = THREAD_STATS.get();
+        let bytes = self.allocation.bytes;
+        let thread_bytes = retained_bytes_after(
+            stats.bytes,
+            bytes,
+            MAX_THREAD_NUMERIC_RETURN_BYTES,
+            "<numeric thread retention>",
+        )?;
+        reserve_module_bytes(bytes)?;
 
-            // From here to publication only primitive non-panicking operations
-            // remain. The block becomes process owned and has no Rust drop.
-            let mut output = ManuallyDrop::new(self);
-            // SAFETY: this consuming publication disarms NumericAllocation's
-            // Drop. Its unique reservation is moved once into the raw header.
-            let reservation = unsafe { ManuallyDrop::take(&mut output.allocation.reservation) };
-            let charge = reservation.publish();
-            let pointer = output.allocation.pointer.as_ptr();
-            // SAFETY: this unpublished exclusive header has no initialized
-            // charge yet; install its matching charge before linking it.
-            unsafe { (*pointer).charge.write(charge) };
-            // SAFETY: this is an unpublished exclusive block; changing its
-            // private list link does not touch any already published FP12.
-            unsafe { (*pointer).next = state.head };
-            state.head = pointer;
-            state.bytes = thread_bytes;
-            state.buffers += 1;
-            state.peak_bytes = state.peak_bytes.max(thread_bytes);
-            slot.set(state);
-            MODULE_BUFFERS.fetch_add(1, Ordering::Relaxed);
-            // SAFETY: this raw pointer covers the initialized FP12 header and
-            // its complete validated array. The epoch retains its allocation.
-            Ok(unsafe { pointer.cast::<u8>().add(FP_OFFSET).cast() })
-        })
+        // From here to publication only primitive non-panicking operations
+        // remain. The block becomes process owned and has no Rust drop.
+        let mut output = ManuallyDrop::new(self);
+        // SAFETY: this consuming publication disarms NumericAllocation's
+        // Drop. Its unique reservation is moved once into the raw header.
+        let reservation = unsafe { ManuallyDrop::take(&mut output.allocation.reservation) };
+        let charge = reservation.publish();
+        let pointer = output.allocation.pointer.as_ptr();
+        // SAFETY: this unpublished exclusive header has no initialized
+        // charge yet; install its matching charge before linking it.
+        unsafe { (*pointer).charge.write(charge) };
+        // SAFETY: this is an unpublished exclusive block; changing its
+        // private list link does not touch any already published FP12.
+        unsafe { (*pointer).next = THREAD_HEAD.get() };
+        THREAD_HEAD.set(pointer);
+        stats.bytes = thread_bytes;
+        stats.buffers += 1;
+        stats.peak_bytes = stats.peak_bytes.max(thread_bytes);
+        THREAD_STATS.set(stats);
+        MODULE_BUFFERS.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: this raw pointer covers the initialized FP12 header and
+        // its complete validated array. The epoch retains its allocation.
+        Ok(unsafe { pointer.cast::<u8>().add(FP_OFFSET).cast() })
     }
 }
 
@@ -456,6 +449,7 @@ pub struct NumericArrayBuilder {
     allocation: NumericAllocation,
     rows: usize,
     columns: usize,
+    capacity: usize,
     initialized: usize,
 }
 
@@ -463,10 +457,15 @@ impl NumericArrayBuilder {
     /// Allocates a builder after checking positive dimensions and byte limits.
     pub fn new(rows: usize, columns: usize) -> XllResult<Self> {
         let len = numeric_element_count(rows, columns)?;
+        Self::new_validated(rows, columns, len)
+    }
+
+    fn new_validated(rows: usize, columns: usize, len: usize) -> XllResult<Self> {
         Ok(Self {
             allocation: NumericAllocation::new(rows, columns, len)?,
             rows,
             columns,
+            capacity: len,
             initialized: 0,
         })
     }
@@ -482,7 +481,7 @@ impl NumericArrayBuilder {
                 values.len(),
             ));
         }
-        let mut builder = Self::new(rows, columns)?;
+        let mut builder = Self::new_validated(rows, columns, expected)?;
         for (index, values) in values.chunks(64).enumerate() {
             // Bounded reductions allow finite checks to vectorize while
             // retaining early rejection without scanning the entire input.
@@ -508,7 +507,7 @@ impl NumericArrayBuilder {
     #[inline]
     pub fn push_f64(&mut self, value: f64) -> XllResult<()> {
         let value = crate::value::output::validate_number(value)?;
-        if self.initialized == self.rows * self.columns {
+        if self.initialized == self.capacity {
             return Err(XllError::input(
                 "<numeric return>",
                 InputError::Malformed("too many array cells"),
@@ -525,12 +524,11 @@ impl NumericArrayBuilder {
 
     /// Completes the result, rejecting an incomplete number of elements.
     pub fn finish(self) -> XllResult<NumericArrayOutput> {
-        let expected = self.rows * self.columns;
-        if self.initialized != expected {
+        if self.initialized != self.capacity {
             return Err(XllError::element_count_mismatch(
                 self.rows,
                 self.columns,
-                expected,
+                self.capacity,
                 self.initialized,
             ));
         }
@@ -585,7 +583,9 @@ fn reserve_module_bytes(bytes: usize) -> XllResult<()> {
             Ordering::Relaxed,
         ) {
             Ok(_) => {
-                MODULE_PEAK_BYTES.fetch_max(next, Ordering::Relaxed);
+                if next > MODULE_PEAK_BYTES.load(Ordering::Relaxed) {
+                    MODULE_PEAK_BYTES.fetch_max(next, Ordering::Relaxed);
+                }
                 return Ok(());
             }
             Err(observed) => current = observed,
@@ -1112,18 +1112,15 @@ mod tests {
             .unwrap()
             .publish(&call)
             .unwrap();
-        let original = THREAD_STATE.with(|slot| {
-            let original = slot.get();
-            slot.set(ThreadState {
-                bytes: MAX_THREAD_NUMERIC_RETURN_BYTES,
-                ..original
-            });
-            original
+        let original = THREAD_STATS.get();
+        THREAD_STATS.set(ThreadStats {
+            bytes: MAX_THREAD_NUMERIC_RETURN_BYTES,
+            ..original
         });
         let rejected = NumericArrayOutput::from_f64(1, 1, &[9.0])
             .unwrap()
             .publish(&call);
-        THREAD_STATE.with(|slot| slot.set(original));
+        THREAD_STATS.set(original);
         assert!(matches!(
             (rejected).as_ref().map_err(crate::error::construct::view),
             Err(crate::error::construct::ErrorView::Input {

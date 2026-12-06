@@ -54,7 +54,7 @@ pub(crate) struct CalculationState {
     /// Preparation snapshots, reservations, and completion guards, including
     /// canceled tasks whose controls have already been drained. This is the
     /// calculation allocation's reclamation authority.
-    pins: AtomicUsize,
+    pins: CachePadded<AtomicUsize>,
     // Only a live admission can initialize the table. Keep it published until
     // the calculation itself is reclaimed, even if all tasks finish first.
     shards: OnceLock<Box<[CachePadded<TaskShard>]>>,
@@ -65,7 +65,7 @@ impl CalculationState {
         Self {
             epoch,
             admission: quiescent::operation_gate::OperationGate::new(),
-            pins: AtomicUsize::new(0),
+            pins: CachePadded::new(AtomicUsize::new(0)),
             shards: OnceLock::new(),
         }
     }

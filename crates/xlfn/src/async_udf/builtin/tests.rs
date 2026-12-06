@@ -219,7 +219,7 @@ fn shutdown_waits_for_scheduler_task_destruction_and_final_callback_release() {
     let closing_executor = Arc::clone(&executor);
     let (closed_tx, closed_rx) = mpsc::channel();
     let closing = thread::spawn(move || closed_tx.send(closing_executor.shutdown()).unwrap());
-    wait_until(|| shared.scheduler_callbacks.is_closing());
+    wait_until(|| shared.scheduler_callbacks.is_sealed());
     assert!(matches!(
         closed_rx.try_recv(),
         Err(mpsc::TryRecvError::Empty)
@@ -242,7 +242,7 @@ fn miri_executor_drop_seals_and_joins_pollers() {
     drop(executor);
     assert_eq!(shared.live_pollers.load(Ordering::Acquire), 0);
     assert!(shared.queue.is_sealed());
-    assert!(shared.scheduler_callbacks.is_closing());
+    assert!(shared.scheduler_callbacks.is_sealed());
 }
 
 #[test]
@@ -334,7 +334,7 @@ fn last_executor_owner_can_be_destroyed_by_its_scheduler_callback() {
     let scheduling = thread::spawn(move || runnable.schedule());
     dropped_rx.recv_timeout(TIMEOUT).unwrap();
     scheduling.join().unwrap();
-    assert!(shared.scheduler_callbacks.is_closing());
+    assert!(shared.scheduler_callbacks.is_sealed());
     assert_eq!(shared.scheduler_callbacks.active(), 0);
 }
 
@@ -466,7 +466,7 @@ fn poller_can_steal_opaque_runnable_from_peer_queue() {
     let ran = Arc::new(AtomicBool::new(false));
     let drops = Arc::new(AtomicUsize::new(0));
     peer.push(runnable(&queue, &ran, &drops));
-    queue.steal_peer(0).unwrap().run();
+    queue.steal_peer(0, &local).unwrap().run();
     assert!(ran.load(Ordering::Acquire));
     assert!(peer.is_empty());
     assert_eq!(drops.load(Ordering::Acquire), 1);
@@ -492,7 +492,7 @@ fn peer_steal_continues_waking_pollers_while_local_work_remains() {
     }
     // Poller 1 has just been woken by the batch thief. Poller 2 is still idle.
     queue.announce_idle(1 << 2);
-    queue.steal_peer(1).unwrap().run();
+    queue.steal_peer(1, &workers[1]).unwrap().run();
     assert_eq!(
         queue.idle_pollers.load(Ordering::Acquire),
         0,
@@ -501,7 +501,12 @@ fn peer_steal_continues_waking_pollers_while_local_work_remains() {
     let started = Instant::now();
     parkers[2].park_timeout(TIMEOUT);
     assert!(started.elapsed() < TIMEOUT / 2);
-    queue.steal_peer(2).unwrap().run();
-    workers[0].pop().unwrap().run();
+    queue.steal_peer(2, &workers[2]).unwrap().run();
+    workers[0]
+        .pop()
+        .or_else(|| workers[1].pop())
+        .or_else(|| workers[2].pop())
+        .unwrap()
+        .run();
     assert_eq!(drops.load(Ordering::Acquire), 3);
 }

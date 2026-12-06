@@ -621,6 +621,23 @@ fn emit_conversions(plan: &model::UdfPlan) -> impl Iterator<Item = proc_macro2::
             if let Some(value) = argument.conversion.checked_presence() {
                 let blank = &value.blank;
                 let missing = &value.missing;
+                let present_conversion = {
+                    let convert = if is_async {
+                        quote_spanned!(generated=>#krate::__private::v1::convert_present_argument::<#return_type, #ty, _, _, _>(&mut __frame, #index, #argument_name, __borrowed))
+                    } else {
+                        quote_spanned!(generated=>__frame.prepare_present_argument::<#ty>(#index, #argument_name, __borrowed))
+                    };
+                    let async_assertion = is_async.then(|| {
+                        quote_spanned!(generated=>#krate::__private::v1::assert_async_parameter::<#return_type, #ty>();)
+                    });
+                    quote_spanned! {generated=>
+                        {
+                            #async_assertion
+                            #krate::__private::v1::assert_excel_parameter::<#return_type, #ty, _, _, _>(&__frame);
+                            #convert
+                        }
+                    }
+                };
                 let blank_arm = match blank {
                     model::PresenceAction::Convert => quote_spanned!(generated=>),
                     model::PresenceAction::Error => quote_spanned!(generated=>
@@ -665,13 +682,14 @@ fn emit_conversions(plan: &model::UdfPlan) -> impl Iterator<Item = proc_macro2::
                 };
                 quote_spanned! {generated=>
                     // SAFETY: the raw argument belongs to the current Excel
-                    // call and is validated by the conversion boundary.
-                    let #converted: #binding_type = match unsafe {
-                        #krate::__private::v1::argument_presence(&__frame, #argument_name, #raw)
-                    }? {
+                    // call and is validated once by the conversion boundary.
+                    let (__presence, __borrowed) = unsafe {
+                        #krate::__private::v1::argument_presence_borrowed(&__frame, #argument_name, #raw)
+                    }?;
+                    let #converted: #binding_type = match __presence {
                         #blank_arm
                         #missing_arm
-                        _ => #conversion?,
+                        _ => #present_conversion?,
                     };
                 }
             } else {

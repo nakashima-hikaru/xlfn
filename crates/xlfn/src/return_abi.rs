@@ -618,16 +618,8 @@ where
 {
     let instrumentation = crate::execution::InstrumentationPlan::for_call(guard);
     if !instrumentation.enabled() {
-        let caught = crate::panic_boundary::catch_udf_no_unwind(AssertUnwindSafe(|| {
-            B::prepare(operation(guard.state(), guard)?, numeric)
-        }));
-        let result = match caught {
-            Ok(result) => result,
-            Err(message) => {
-                report_sync_panic(runtime, udf_id, call_id, calculation_id, &message);
-                return B::error(&XllError::PANIC);
-            }
-        };
+        let result =
+            operation(guard.state(), guard).and_then(|payload| B::prepare(payload, numeric));
         return match result {
             Ok(pointer) => pointer,
             Err(error) => {
