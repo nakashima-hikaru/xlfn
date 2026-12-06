@@ -13,23 +13,18 @@ name: Benchmarks
   schedule:
     - cron: "0 18 * * *"
   workflow_dispatch:
-    inputs:
-      windows_candidates:
-        description: Measure detached scalar admission and unit-weight cache sharding on Windows x64 and x86
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: benchmarks-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ inputs.windows_candidates && '-windows-candidates' || '' }}
+  group: benchmarks-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   benchmark-lint:
     name: Benchmark lint
-    if: inputs.windows_candidates != true && (github.event_name != 'pull_request' || github.event.action != 'closed')
+    if: github.event_name != 'pull_request' || github.event.action != 'closed'
     runs-on: windows-2025
     timeout-minutes: 25
     permissions:
@@ -52,7 +47,7 @@ jobs:
 
   benchmark:
     name: Criterion benchmarks
-    if: inputs.windows_candidates != true && (github.event_name != 'pull_request' || github.event.action != 'closed')
+    if: github.event_name != 'pull_request' || github.event.action != 'closed'
     permissions:
       contents: read
     runs-on: windows-2025
@@ -87,92 +82,6 @@ jobs:
           name: benchmark-results
           path: benchmark-results.txt
           if-no-files-found: error
-
-  windows-candidates:
-    name: Windows candidate benchmarks (${{ matrix.target }})
-    if: github.event_name == 'workflow_dispatch' && inputs.windows_candidates
-    runs-on: windows-2025
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [x86_64-pc-windows-msvc, i686-pc-windows-msvc]
-    env:
-      BENCH_TARGET: ${{ matrix.target }}
-      XLFN_BENCH_MEASUREMENT_MS: 3000
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install benchmark target
-        shell: bash
-        run: rustup target add "$BENCH_TARGET"
-
-      - name: Test detached numeric return admission
-        shell: bash
-        run: |
-          cargo test --release --locked -p xlfn --target "$BENCH_TARGET" \
-            --features 'bench-internals cache' --lib detached_numeric_admission
-
-      - name: Build both benchmark executables
-        shell: bash
-        run: |
-          cargo bench --locked -p xlfn --target "$BENCH_TARGET" \
-            --features 'bench-internals cache' --bench sync_boundary --bench cache_miss_concurrency --no-run
-
-      - name: Run paired comparisons in both orders
-        shell: bash
-        run: |
-          set -o pipefail
-          results="$PWD/windows-candidate-results"
-          mkdir -p "$results"
-          {
-            git rev-parse HEAD
-            rustc --version --verbose
-            printf 'target=%s\nimage=%s\nprocessor=%s\n' \
-              "$BENCH_TARGET" "$ImageVersion" "$PROCESSOR_IDENTIFIER"
-          } > "$results/environment.txt"
-
-          measure() {
-            local bench=$1 filter=$2 log=$3
-            cargo bench --locked -p xlfn --target "$BENCH_TARGET" \
-              --features 'bench-internals cache' --bench "$bench" -- \
-              --warm-up-time 1 --sample-size 30 --noplot "$filter" 2>&1 | tee "$log"
-            if ! grep -q 'time:[[:space:]]*\[' "$log"; then
-              echo "No Criterion measurements in $log" >&2
-              return 1
-            fi
-          }
-
-          for round in 1 2; do
-            order=(producer:single read_only:sharded)
-            if [[ "$round" == 2 ]]; then
-              order=(read_only:sharded producer:single)
-            fi
-            round_dir="$results/round-$round"
-            mkdir -p "$round_dir"
-            export CRITERION_HOME="$(cygpath -w "$round_dir/criterion")"
-            for pair in "${order[@]}"; do
-              producer=${pair%:*}
-              policy=${pair#*:}
-              measure sync_boundary \
-                "^sync_boundary/detached_scalar_admission/$producer/" \
-                "$round_dir/return-$producer.txt"
-              measure cache_miss_concurrency \
-                "^cache_shard_candidate/$policy/" \
-                "$round_dir/cache-$policy.txt"
-            done
-          done
-
-      - name: Upload candidate measurements
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-candidates-${{ matrix.target }}
-          path: windows-candidate-results/
-          if-no-files-found: ignore
 
   publish:
     name: Publish benchmark measurements

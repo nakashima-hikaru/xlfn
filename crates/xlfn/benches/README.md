@@ -52,14 +52,6 @@ check used for primitive numeric returns. The cache group compares a
 single resident index with fixed shards for unit-weight entries. The mixed
 executor group submits short ready tasks alongside tasks that wake themselves.
 
-To collect the scalar admission and unit-weight cache results without a local
-Windows installation, run [Benchmarks](../../../.github/workflows/benchmark.yml)
-with `windows_candidates` enabled. Each architecture compares both variants
-on one `windows-2025` runner and reverses the order in the second round. The
-`windows-candidates-<target>` artifacts contain the logs, Criterion estimates
-and samples, and the runner and compiler details. The x86 job runs a 32-bit
-process under WOW64. These benchmarks exercise Rust code independently of Excel.
-
 Criterion targets normally measure for ten seconds per case.
 `XLFN_BENCH_MEASUREMENT_MS` provides a local override; Criterion warmup and sample
 count options are separate. Allocation targets use deterministic iteration
