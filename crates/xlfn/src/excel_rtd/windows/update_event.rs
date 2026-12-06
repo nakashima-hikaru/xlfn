@@ -6,12 +6,12 @@ use crate::excel_rtd::notification::NotificationPump;
 use crate::sync::{Mutex, MutexGuard};
 use crate::win32::S_OK;
 use crate::{XllError, XllResult};
+use quiescent::published_owner::PublishedOwner;
 use std::num::NonZeroU32;
 use std::ptr::NonNull;
 #[cfg(test)]
 use std::sync::Arc;
 pub(super) use xlfn_host::com_transport::update_event::{OwnedRtdUpdateEvent, RtdUpdateEvent};
-use xlfn_kernel::published_owner::PublishedOwner;
 
 #[derive(Default)]
 pub(super) struct ServerCallbacks {

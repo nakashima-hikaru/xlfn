@@ -1,5 +1,5 @@
 use crate::XllError;
-use xlfn_kernel::thread_affine::ThreadAffineError;
+use quiescent::thread_affine::ThreadAffineError;
 
 mod authority;
 mod phase;

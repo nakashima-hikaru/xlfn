@@ -133,7 +133,7 @@ impl ModuleResidency {
         state.lease_sequence = state
             .lease_sequence
             .checked_add(1)
-            .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
         Ok(ResidencyAcquisition::NewlyAcquired(ResidencyLeaseId(
             state.lease_sequence,
         )))
@@ -224,7 +224,7 @@ impl ModuleResidency {
                 state.lease_sequence = state
                     .lease_sequence
                     .checked_add(1)
-                    .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+                    .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
             }
             *state.event(event) = EventSlot::Registering;
         }

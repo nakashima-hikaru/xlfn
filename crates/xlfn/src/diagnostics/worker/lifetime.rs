@@ -3,14 +3,14 @@
 use super::{DiagnosticObserver, DiagnosticObserverPtr, QueuedDiagnosticEvent};
 use crate::diagnostics::{DiagnosticInitError, DiagnosticSink};
 use crate::panic_boundary::{catch_no_unwind, contain_panic};
+use quiescent::published_owner::PublishedOwner;
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::io;
 use std::mem::DropGuard;
 use std::panic::AssertUnwindSafe;
 use std::sync::mpsc::{self, SyncSender};
 use std::thread::{JoinHandle, ThreadId};
-use xlfn_kernel::invariant::fail_stop;
-use xlfn_kernel::published_owner::PublishedOwner;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use xlfn_common::invariant::fail_stop;
 
 pub(super) struct DiagnosticWorker {
     running: RollbackGuard<RunningDiagnosticWorker>,

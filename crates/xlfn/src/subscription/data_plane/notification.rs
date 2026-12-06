@@ -3,9 +3,9 @@ use super::*;
 use crate::subscription::delivery::{
     NotificationAttempt as RawNotificationAttempt, NotificationCompletion,
 };
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 pub(crate) struct NotificationAttempt<'a, H: SubscriptionHost> {
     pending: RollbackGuard<PendingNotification<'a, H>>,

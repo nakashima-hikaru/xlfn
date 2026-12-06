@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use async_task::Runnable;
 use crossbeam_deque::{Injector, Stealer, Worker};
 use crossbeam_utils::sync::Unparker;
-use xlfn_kernel::drain_gate::DrainGate;
+use quiescent::drain_gate::DrainGate;
 
 // Keep the memory-order handshake shared with the Loom model. Every work
 // publication and idle announcement must participate in the same RMW order.

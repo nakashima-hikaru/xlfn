@@ -2,7 +2,7 @@ use super::*;
 use std::{cell::Cell, time::Instant};
 
 use crate::subscription::TOPIC_SHARDS;
-use xlfn_kernel::published_owner::PublishedOwner;
+use quiescent::published_owner::PublishedOwner;
 
 struct InlineBenchmarkSubscription(u64);
 

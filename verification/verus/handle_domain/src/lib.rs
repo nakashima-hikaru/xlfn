@@ -398,11 +398,11 @@ mod batch_transitions;
 
 mod batches;
 
-#[path = "../../rotating_read_domain/src/lib.rs"]
+#[path = "../../quiescent/verification/verus/rotating_read_domain/src/lib.rs"]
 mod rotation;
-#[path = "../../published_owner/src/heap_permission.rs"]
+#[path = "../../quiescent/verification/verus/published_owner/src/heap_permission.rs"]
 mod heap_permission;
-#[path = "../../published_owner/src/permission.rs"]
+#[path = "../../quiescent/verification/verus/published_owner/src/permission.rs"]
 mod ownership;
 
 mod binding_ownership;

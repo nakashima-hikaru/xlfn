@@ -1,6 +1,7 @@
 //! Verus formal verification of OperationGate concurrent protocol and permit ownership.
 //!
-//! Verifies the safety invariants and linear capability model of `crates/xlfn-kernel/src/operation_gate.rs`.
+//! Verifies the safety invariants and linear capability model of
+//! `quiescent::operation_gate::OperationGate` (quiescent 0.1.0).
 //! All proofs ensure zero verification failures, zero assumes, and zero runtime overhead.
 
 use vstd::prelude::*;
@@ -116,7 +117,7 @@ pub open spec fn step_release_manual(s: OperationGateState) -> Option<OperationG
     }
 }
 
-/// Observes completion of close_and_wait_begin().wait(). Waiting cannot
+/// Observes completion of close().wait(). Waiting cannot
 /// discharge another owner's permit: release transitions must first make the
 /// sealed gate idle. This is a safety condition, not a termination theorem.
 pub open spec fn step_wait_until_quiescent(s: OperationGateState) -> Option<OperationGateState> {
@@ -145,7 +146,7 @@ pub proof fn og1_closed_gate_precludes_admission(s: OperationGateState)
 }
 
 /// **[OG-2] Operation Quiescence on Termination Wait**:
-/// Completion of `close_and_wait_begin().wait()` guarantees that the gate is closing
+/// Completion of `close().wait()` guarantees that the gate is closing
 /// and all operations have drained (`active == 0` and zero outstanding guards).
 pub proof fn og2_termination_wait_establishes_quiescence(
     s: OperationGateState,

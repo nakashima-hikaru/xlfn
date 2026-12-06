@@ -172,7 +172,7 @@ static PROCESS_STATE: ProcessState = ProcessState::new();
 static PROCESS_STATE: std::sync::OnceLock<&'static ProcessState> = std::sync::OnceLock::new();
 
 #[cfg(target_os = "windows")]
-static ATTACH_LOCK: xlfn_kernel::sync::Mutex<()> = xlfn_kernel::sync::Mutex::new(());
+static ATTACH_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 fn shared() -> XllResult<&'static ProcessState> {
     #[cfg(target_os = "windows")]

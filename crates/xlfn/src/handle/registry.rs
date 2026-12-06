@@ -143,7 +143,7 @@ pub(crate) struct HandleRegistry {
     pub(super) codec: TokenCodec,
     pub(super) phase: AtomicU8,
     pub(super) bindings: BindingTable,
-    pub(super) objects: xlfn_kernel::published_owner::PublishedOwner<ObjectArena>,
+    pub(super) objects: quiescent::published_owner::PublishedOwner<ObjectArena>,
     #[cfg(test)]
     pub(super) after_lookup_live: Mutex<
         Option<(
@@ -202,7 +202,7 @@ impl HandleRegistry {
             codec: TokenCodec::new(session, secret),
             phase: AtomicU8::new(HandleRegistryPhase::Open as u8),
             bindings: BindingTable::new(maximum_bindings),
-            objects: xlfn_kernel::published_owner::PublishedOwner::new(ObjectArena::new()),
+            objects: quiescent::published_owner::PublishedOwner::new(ObjectArena::new()),
             #[cfg(test)]
             after_lookup_live: Mutex::new(None),
             #[cfg(test)]
@@ -515,7 +515,7 @@ impl Drop for HandleRegistry {
         // from a raw capability would violate that capability's owner contract;
         // stop before recovering any published allocation in that case.
         if self.bindings.read_domain().is_reclaiming_here() {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
         self.objects.seal();
         self.retire_values_for_seal();

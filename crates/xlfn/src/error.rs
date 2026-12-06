@@ -54,14 +54,19 @@ assert_excel_error_codes!(
 
 #[cfg(any(feature = "handles", feature = "rtd"))]
 pub(crate) fn map_service_slot_error(
-    error: xlfn_kernel::service_slot::ServiceSlotError<XllError>,
+    error: quiescent::service_slot::ServiceSlotError<XllError>,
 ) -> XllError {
     match error {
-        xlfn_kernel::service_slot::ServiceSlotError::Closed => XllError::CLOSING,
-        xlfn_kernel::service_slot::ServiceSlotError::Fault(fault) => match fault {
-            xlfn_kernel::service_slot::ServiceFault::Error(error) => error,
-            xlfn_kernel::service_slot::ServiceFault::Panicked => XllError::PANIC,
-        },
+        // An out-of-phase arm/disarm reports the slot as unavailable, as a
+        // closed slot does.
+        quiescent::service_slot::ServiceSlotError::Closed
+        | quiescent::service_slot::ServiceSlotError::InvalidState => XllError::CLOSING,
+        quiescent::service_slot::ServiceSlotError::Fault(
+            quiescent::service_slot::ServiceFault::Error(error),
+        ) => error,
+        // A panicked callback, or any fault kind added later, is reported as
+        // an internal failure rather than as a recoverable domain error.
+        _ => XllError::PANIC,
     }
 }
 

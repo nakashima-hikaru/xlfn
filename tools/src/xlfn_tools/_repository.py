@@ -11,7 +11,7 @@ def repository_root() -> Path:
             if (
                 (candidate / "Cargo.toml").is_file()
                 and (candidate / "tools/pyproject.toml").is_file()
-                and (candidate / "crates/xlfn-kernel/Cargo.toml").is_file()
+                and (candidate / "crates/xlfn/Cargo.toml").is_file()
             ):
                 return candidate
     raise RuntimeError("xlfn tools require an xlfn checkout; run from its repository directory")

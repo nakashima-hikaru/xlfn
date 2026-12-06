@@ -28,17 +28,6 @@ from ._repository import ROOT
 
 MODULES = {
     "boundary/host": Path("crates/xlfn/src/boundary/host.rs"),
-    "kernel/lib": Path("crates/xlfn-kernel/src/lib.rs"),
-    "kernel/drain_gate": Path("crates/xlfn-kernel/src/drain_gate.rs"),
-    "kernel/operation_gate": Path("crates/xlfn-kernel/src/operation_gate.rs"),
-    "kernel/rotating_read_domain": Path("crates/xlfn-kernel/src/rotating_read_domain.rs"),
-    "kernel/rotating_read_domain/transition": Path(
-        "crates/xlfn-kernel/src/rotating_read_domain/transition.rs"
-    ),
-    "kernel/thread_affine": Path("crates/xlfn-kernel/src/thread_affine.rs"),
-    "kernel/quota": Path("crates/xlfn-kernel/src/quota.rs"),
-    "kernel/service_slot": Path("crates/xlfn-kernel/src/service_slot.rs"),
-    "kernel/service_slot/transaction": Path("crates/xlfn-kernel/src/service_slot/transaction.rs"),
     "async_udf": Path("crates/xlfn/src/async_udf.rs"),
     "async_udf/boundary": Path("crates/xlfn/src/async_udf/boundary.rs"),
     "async_udf/builtin": Path("crates/xlfn/src/async_udf/builtin.rs"),
@@ -183,9 +172,7 @@ def compile_config(
     fixture: Fixture, compile_target: str | None, extra_features: tuple[str, ...]
 ) -> CompileConfig:
     package = (
-        "xlfn-kernel"
-        if fixture.module.startswith("kernel/")
-        else "xlfn-macros"
+        "xlfn-macros"
         if fixture.module.startswith("macros/")
         else "xlfn-host"
         if fixture.module.startswith("host/")

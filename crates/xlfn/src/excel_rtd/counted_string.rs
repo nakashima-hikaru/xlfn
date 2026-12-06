@@ -3,8 +3,8 @@
 use crate::XllResult;
 #[cfg(any(test, feature = "handles"))]
 use crate::error::InputError;
+use quiescent::published_owner::PublishedOwner;
 use std::ptr::NonNull;
-use xlfn_kernel::published_owner::PublishedOwner;
 use xlfn_sys::{XLOPER12, XLOPER12Value, XLTYPE_STR};
 
 pub(super) struct CountedString(PublishedOwner<[u16]>);

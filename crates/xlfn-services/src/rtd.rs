@@ -190,7 +190,7 @@ impl<Id: Copy + Eq, Server: Copy + Eq, Connection: Copy + Eq> EntryState<Id, Ser
             self.phase, self.incarnation, ticket.0, committed,
             reservations => {
                 let Some(count) = reservations else {
-                    xlfn_kernel::invariant::fail_stop();
+                    xlfn_common::invariant::fail_stop();
                 };
                 NonZeroUsize::new(count.get() - 1)
             }

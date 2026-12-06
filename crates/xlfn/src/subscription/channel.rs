@@ -12,6 +12,7 @@ use super::topic::RtdTopic;
 use super::value::{IntoRtdValue, StoredRtdValue};
 use crate::sync::{Condvar, Mutex, MutexGuard};
 use crate::{ExcelError, XllError, XllResult};
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::collections::VecDeque;
 use std::fmt;
 use std::marker::PhantomData;
@@ -22,7 +23,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{Builder, JoinHandle, ThreadId};
 use std::time::Duration;
 use triomphe::Arc;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 struct TopicDiagnostic<'topic>(&'topic RtdTopic);
 
@@ -689,7 +689,7 @@ struct PublisherResources {
 impl Rollback for PublisherResources {
     fn rollback(self) {
         // Dropping a live join owner would detach the publisher.
-        xlfn_kernel::invariant::fail_stop();
+        xlfn_common::invariant::fail_stop();
     }
 }
 
@@ -698,7 +698,7 @@ impl RunningPublisher {
         let PublisherResources { queue, handle } = self.pending.complete();
         // This owner cannot abandon the worker. Only a returned join result
         // proves exit, including when it reports a panic inside the worker.
-        let require_join = std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+        let require_join = std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
         queue.stop();
         #[cfg(test)]
         FAIL_PUBLISHER_JOIN
@@ -749,7 +749,7 @@ impl PublisherStartup<'_> {
         });
         let shared = Arc::clone(&queue);
         let builder = Builder::new().name("xlfn-rtd-publisher".into());
-        let require_spawn = std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+        let require_spawn = std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
         let result = builder.spawn(move || run(shared));
         #[cfg(test)]
         FAIL_PUBLISHER_SPAWN
@@ -816,7 +816,7 @@ impl PublisherPool {
                     }
                     PublisherWorker::Joining(publisher) => {
                         if *publisher == std::thread::current().id() {
-                            xlfn_kernel::invariant::fail_stop();
+                            xlfn_common::invariant::fail_stop();
                         }
                         self.joined.wait(&mut worker);
                     }
@@ -824,12 +824,12 @@ impl PublisherPool {
                 }
             };
             if publisher == std::thread::current().id() {
-                xlfn_kernel::invariant::fail_stop();
+                xlfn_common::invariant::fail_stop();
             }
             let PublisherWorker::Running(running) =
                 std::mem::replace(&mut *worker, PublisherWorker::Joining(publisher))
             else {
-                xlfn_kernel::invariant::fail_stop();
+                xlfn_common::invariant::fail_stop();
             };
             running
         };
@@ -843,7 +843,7 @@ impl PublisherPool {
     pub(super) fn joined(&self) -> JoinedPublisher {
         match *self.worker.lock() {
             PublisherWorker::Joined(joined) => joined,
-            _ => xlfn_kernel::invariant::fail_stop(),
+            _ => xlfn_common::invariant::fail_stop(),
         }
     }
 
@@ -1343,7 +1343,7 @@ impl RunningProducer {
         } = self;
         // A returned result proves exit even when the producer panicked. An
         // unwind from the join itself cannot certify the teardown barrier.
-        let require_join = std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+        let require_join = std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
         let result = handle.join();
         std::mem::DropGuard::dismiss(require_join);
         crate::panic_boundary::contain_panic(result).map_err(|_| XllError::PANIC)
@@ -1434,7 +1434,7 @@ impl<D: RtdDeliveryPolicy> PreparingLocalChannel<D> {
         // Quotas limit admission. They cannot certify module quiescence if
         // the native spawn unwinds before reporting whether a worker started.
         let require_outcome =
-            std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+            std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
         let spawn_result = worker.spawn(move || {
             let result = crate::panic_boundary::catch_no_unwind(AssertUnwindSafe(|| {
                 producer(sender.clone())

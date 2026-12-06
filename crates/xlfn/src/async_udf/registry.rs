@@ -13,11 +13,11 @@ use crate::cancellation::CancellationSource;
 use crate::cancellation::{TaskCancellationAuthority, TaskCancellationOwner};
 use crate::sync::{Condvar, Mutex};
 use crate::{XllError, XllResult};
+use quiescent::drain_gate::DrainGate;
+use quiescent::published_owner::PublishedOwner;
 use std::future::Future;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
-use xlfn_kernel::drain_gate::DrainGate;
-use xlfn_kernel::published_owner::PublishedOwner;
 
 /// Framework task ownership, independent of any executor implementation.
 ///

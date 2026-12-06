@@ -77,7 +77,7 @@ impl<F: Future, C: PanicContext> Future for NoUnwindFuture<F, C> {
         // is pinned for every delegated poll.
         let this = unsafe { self.get_unchecked_mut() };
         if this.destroyed {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
         // SAFETY: the enclosing pin keeps F at this address until destroy drops
         // it in place, even after this reborrow ends. The pointer being pinned

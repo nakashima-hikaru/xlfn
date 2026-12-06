@@ -142,7 +142,8 @@ mod utf16;
 /// Safe worksheet input views, owned values, and explicit output shapes.
 pub mod value;
 
-pub(crate) use xlfn_kernel::sync;
+/// Non-poisoning synchronization primitives.
+use parking_lot as sync;
 
 #[cfg(all(feature = "async", test))]
 pub(crate) use addin_impl::AsyncContext;

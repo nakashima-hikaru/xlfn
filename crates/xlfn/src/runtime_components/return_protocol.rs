@@ -14,7 +14,7 @@ fn next_return_epoch() -> u64 {
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
             value.checked_add(1)
         })
-        .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop())
+        .unwrap_or_else(|_| xlfn_common::invariant::fail_stop())
 }
 
 // One identity per protocol, not per admission epoch. Ranges can survive
@@ -58,7 +58,7 @@ impl CallIds {
     fn initialize_issuer(&self) -> NonZeroU64 {
         let candidate = NEXT_CALL_ISSUER
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-            .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
         // The stamp carries identity only, not visibility of any runtime
         // state. Concurrent initializers agree on the first published value.
         let raw =
@@ -69,7 +69,7 @@ impl CallIds {
                 Ok(_) => candidate,
                 Err(issuer) => issuer,
             };
-        NonZeroU64::new(raw).unwrap_or_else(|| xlfn_kernel::invariant::fail_stop())
+        NonZeroU64::new(raw).unwrap_or_else(|| xlfn_common::invariant::fail_stop())
     }
 
     // MAX is the exhaustion sentinel, never a returned ID. Use the remaining
@@ -89,7 +89,7 @@ impl CallIds {
     fn refill(&self, issuer: NonZeroU64, slot: &Cell<CallIdRange>) -> NonZeroU64 {
         let (start, end) = self
             .reserve(CALL_ID_BATCH)
-            .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
         slot.set(CallIdRange {
             issuer: Some(issuer),
             next: start.saturating_add(1),
@@ -119,7 +119,7 @@ impl CallIds {
             .unwrap_or_else(|_| {
                 // Keep correlation available even if invoked during TLS teardown.
                 self.reserve(1)
-                    .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop())
+                    .unwrap_or_else(|| xlfn_common::invariant::fail_stop())
                     .0
             })
     }

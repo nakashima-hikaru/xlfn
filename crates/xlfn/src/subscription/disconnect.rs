@@ -8,13 +8,13 @@ use crate::excel_rtd::drain_wait::{DrainWork, UnstartedDrain};
 use crate::panic_boundary::{CaughtPanic, catch_no_unwind, contain_panic};
 use crate::sync::{Condvar, Mutex};
 use crate::{XllError, XllResult};
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{Builder, JoinHandle};
 use triomphe::Arc;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 pub(super) struct DeferredDisconnect<
     H: SubscriptionHost,
@@ -140,7 +140,7 @@ impl<H: SubscriptionHost, E: RtdSubscription, C: crate::RtdSourceCatalog<E>> Rol
     fn rollback(self) {
         // Losing a join handle would detach a worker that can still
         // hold runtime and COM resources.
-        xlfn_kernel::invariant::fail_stop();
+        xlfn_common::invariant::fail_stop();
     }
 }
 
@@ -169,7 +169,7 @@ impl<H: SubscriptionHost, E: RtdSubscription, C: crate::RtdSourceCatalog<E>> Dra
             handle,
             helper,
         } = self.pending.complete();
-        let require_join = std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+        let require_join = std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
         queue.closed.store(true, Ordering::Release);
         queue.ready.lock().stopping = true;
         queue.changed.notify_all();
@@ -177,7 +177,7 @@ impl<H: SubscriptionHost, E: RtdSubscription, C: crate::RtdSourceCatalog<E>> Dra
         let secondary = helper.map(join_worker).transpose();
         if primary.is_err() || secondary.is_err() || queue.outstanding.load(Ordering::Acquire) != 0
         {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
         std::mem::DropGuard::dismiss(require_join);
     }
@@ -186,7 +186,7 @@ impl<H: SubscriptionHost, E: RtdSubscription, C: crate::RtdSourceCatalog<E>> Dra
 fn join_worker(handle: JoinHandle<()>) -> Result<(), CaughtPanic> {
     // A native join unwind may have consumed the only handle without proving
     // worker exit. A returned panic payload, by contrast, is a joined thread.
-    let require_outcome = std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+    let require_outcome = std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
     let result = handle.join();
     std::mem::DropGuard::dismiss(require_outcome);
     contain_panic(result)
@@ -335,7 +335,7 @@ impl<H: SubscriptionHost, E: RtdSubscription, C: crate::RtdSourceCatalog<E>>
         // transferring its join owner. A returned initialization failure is
         // safe to join here: no apartment or published job can wait on the STA.
         let require_outcome =
-            std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+            std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
         let result = (|| {
             let handle = builder
                 .spawn(move || {
@@ -449,7 +449,7 @@ impl<H: SubscriptionHost, E: RtdSubscription, C: crate::RtdSourceCatalog<E>> Dro
         if self.stop().is_err() {
             // A normal teardown retains the runtime on preflight failure.
             // Destruction has no owner to quarantine this worker under.
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
     }
 }
@@ -483,7 +483,7 @@ impl<H: SubscriptionHost, E: RtdSubscription, C: crate::RtdSourceCatalog<E>> Dro
 {
     fn drop(&mut self) {
         if self.queue.outstanding.fetch_sub(1, Ordering::AcqRel) == 0 {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
     }
 }

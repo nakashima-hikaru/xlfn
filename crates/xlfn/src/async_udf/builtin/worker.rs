@@ -46,7 +46,7 @@ macro_rules! release_poller {
         loop {
             let next = previous
                 .checked_sub(1)
-                .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
             match counter.compare_exchange_weak(previous, next, Ordering::AcqRel, Ordering::Acquire)
             {
                 Ok(previous) => break previous == 1,

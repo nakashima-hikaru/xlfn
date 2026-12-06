@@ -2,10 +2,10 @@
 //! session, or callback is required to allocate or inspect an object here.
 //! Binding counts and quiescence decide when the owner may be dropped.
 
+use quiescent::published_owner::PublishedOwner;
 use std::any::{Any, TypeId, type_name};
 use std::marker::PhantomData;
 use std::ptr::NonNull;
-use xlfn_kernel::published_owner::PublishedOwner;
 
 /// A type-checked, non-owning projection into an [`ObjectCell`].
 pub struct TypedObjectProjection<T: 'static> {

@@ -149,7 +149,7 @@ impl SubscriptionCatalog {
         if was_identifiable && !entry.state.is_identifiable() {
             let identity_key = SubscriptionIdentityKey::new(entry.source_id, &entry.topic);
             if !self.identities.remove(identity_key, id) {
-                xlfn_kernel::invariant::fail_stop();
+                xlfn_common::invariant::fail_stop();
             }
         }
         self.quota
@@ -164,7 +164,7 @@ impl SubscriptionCatalog {
             .remove(removed.topic.byte_len(), removed.state.counts_as_pending());
         let identity_key = SubscriptionIdentityKey::new(removed.source_id, &removed.topic);
         if removed.state.is_identifiable() && !self.identities.remove(identity_key, id) {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
         Some(removed)
     }

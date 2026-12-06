@@ -12,10 +12,10 @@ use crate::runtime::Runtime;
 #[cfg(test)]
 use crate::value::ExcelCellOutput;
 use crate::{XllError, XllResult};
+use quiescent::published_owner::PublishedOwner;
 #[cfg(test)]
 use std::cell::Cell;
 use std::panic::AssertUnwindSafe;
-use xlfn_kernel::published_owner::PublishedOwner;
 
 #[cfg(test)]
 use std::sync::atomic::Ordering;
@@ -227,7 +227,7 @@ impl Drop for ReturnBlock {
             if self.array.is_some() {
                 RETURN_BLOCKS_WITH_ARRAY.fetch_add(1, Ordering::Relaxed);
             }
-            let _ = xlfn_kernel::invariant::checked_atomic_dec(&LIVE_BLOCKS);
+            let _ = xlfn_common::invariant::checked_atomic_dec(&LIVE_BLOCKS);
             let payload = PANICKING_RETURN_DROP_PAYLOAD.lock().unwrap().take();
             if let Some(payload) = payload {
                 std::panic::panic_any(payload);
@@ -725,10 +725,10 @@ unsafe fn enter_return_free_operation(pointer: *mut XLOPER12) -> Option<ReturnFr
     // concurrent readers. The free bit alone cannot establish that contract.
     let block = unsafe { &mut *block };
     if block.magic != RETURN_MAGIC {
-        xlfn_kernel::invariant::fail_stop();
+        xlfn_common::invariant::fail_stop();
     }
     let Some(obligation) = block.obligation.take() else {
-        xlfn_kernel::invariant::fail_stop();
+        xlfn_common::invariant::fail_stop();
     };
     obligation.observe_begin_free();
     Some(ReturnFreeGuard { obligation })

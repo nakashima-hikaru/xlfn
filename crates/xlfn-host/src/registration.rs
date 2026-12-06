@@ -81,14 +81,14 @@ fn store_validated_units(
     units: impl Iterator<Item = u16>,
 ) {
     if length > EXCEL_STRING_LIMIT {
-        xlfn_kernel::invariant::fail_stop();
+        xlfn_common::invariant::fail_stop();
     }
     storage.clear();
     storage.reserve(length + 1);
     storage.push(length as u16);
     storage.extend(units);
     if storage.len() != length + 1 {
-        xlfn_kernel::invariant::fail_stop();
+        xlfn_common::invariant::fail_stop();
     }
 }
 
@@ -250,7 +250,7 @@ impl TemporaryString {
         if storage.first().is_none_or(|length| {
             usize::from(*length) > EXCEL_STRING_LIMIT || usize::from(*length) + 1 != storage.len()
         }) {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
         Self {
             storage,

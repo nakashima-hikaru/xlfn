@@ -57,7 +57,7 @@ use observer::RuntimeObserver;
 #[cfg(any(test, feature = "bench-internals"))]
 use open_txn::LifecycleInstalled;
 pub(crate) use open_txn::{Begun, OpeningTxn};
-use xlfn_kernel::thread_affine::{ThreadAffineAccess, ThreadAffineError, ThreadAffineSlot};
+use quiescent::thread_affine::{ThreadAffineAccess, ThreadAffineError, ThreadAffineSlot};
 
 pub struct Runtime<A: crate::Addin, P: UnloadPolicy<A> = LogicalUnload> {
     lifecycle: LifecycleCoordinator<A>,
@@ -125,7 +125,7 @@ impl<A: crate::Addin> Drop for StaSession<'_, A> {
         // handed to an affine lifecycle transaction. A failed or completed
         // rollback may already have invalidated this exact access.
         if self.tentative
-            && let Ok(xlfn_kernel::thread_affine::BindingState::Empty(empty)) =
+            && let Ok(quiescent::thread_affine::BindingState::Empty(empty)) =
                 self.slot.binding(&self.access)
         {
             let _ = empty.release();
@@ -695,7 +695,7 @@ impl<A: crate::Addin, P: UnloadPolicy<A>> Runtime<A, P> {
             let value = std::num::NonZeroU64::new(
                 self.return_protocol.calculation_id.load(Ordering::Acquire),
             )
-            .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
             crate::execution::CalculationId::new(value)
         }
     }

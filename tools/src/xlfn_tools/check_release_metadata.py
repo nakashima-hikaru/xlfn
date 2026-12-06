@@ -38,9 +38,9 @@ def dependency_tables(document: dict):
 
 
 IMPLEMENTATION_DEPENDENCIES = {
-    "xlfn-engine": {"xlfn-common", "xlfn-kernel"},
-    "xlfn-services": {"xlfn-common", "xlfn-engine", "xlfn-kernel"},
-    "xlfn-host": {"xlfn-common", "xlfn-engine", "xlfn-kernel", "xlfn-services", "xlfn-sys"},
+    "xlfn-engine": {"xlfn-common"},
+    "xlfn-services": {"xlfn-common", "xlfn-engine"},
+    "xlfn-host": {"xlfn-common", "xlfn-engine", "xlfn-services", "xlfn-sys"},
 }
 
 

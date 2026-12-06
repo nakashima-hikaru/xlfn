@@ -2,10 +2,10 @@
 use super::*;
 use crate::sync::MutexGuard;
 use crate::{XllError, XllResult};
+use quiescent::published_owner::PublishedOwner;
+use quiescent::rollback::{Rollback, RollbackGuard};
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
-use xlfn_kernel::published_owner::PublishedOwner;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,7 +160,7 @@ impl<'registry> CloseClaim<'registry> {
     pub(super) fn finish(self) {
         let mut control = self.registry().control.lock();
         if !matches!(control.state, State::CloseClaimed) {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
         self.pending.complete();
         control.state = State::Stopped;
@@ -190,7 +190,7 @@ pub(in crate::async_udf) struct RegistryPreparedStart<'registry> {
     publication: MutexGuard<'registry, ()>,
     control: MutexGuard<'registry, RegistryControl>,
     transition: MutexGuard<'registry, ()>,
-    activity: xlfn_kernel::drain_gate::GateControl<'registry, xlfn_kernel::drain_gate::GateDrained>,
+    activity: quiescent::drain_gate::GateControl<'registry, quiescent::drain_gate::GateDrained>,
     registry: &'registry TaskRegistry,
     candidate: PublishedOwner<CalculationState>,
     limit: crate::addin_impl::AsyncTaskLimit,

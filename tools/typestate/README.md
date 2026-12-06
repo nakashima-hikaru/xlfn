@@ -5,8 +5,8 @@ From the repository root, run
 The checker copies the current tracked and nonignored working files into a
 temporary workspace, injects fixtures as private internal modules, and runs
 offline, locked `cargo check` against each owning package. Facade fixtures
-check `xlfn` with `async,rtd,handles,cache`; `kernel/*` fixtures check
-`xlfn-kernel` without facade features. The default target is the rustc host.
+check `xlfn` with `async,rtd,handles,cache`. Fixtures for the `quiescent`
+primitives live in that crate's repository. The default target is the rustc host.
 Windows COM fixtures run on Windows and are explicitly reported as skipped on
 other hosts. `--target x86_64-pc-windows-msvc` includes them in a cross-target
 check when the Windows native dependency toolchain is configured;

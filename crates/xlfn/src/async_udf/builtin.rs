@@ -10,6 +10,7 @@ use crate::{XllError, XllResult};
 use async_task::Runnable;
 use lifetime::{PollerPool, Running};
 use queue::RunnableQueue;
+use quiescent::operation_gate::OperationGate;
 use std::cell::Cell;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -18,7 +19,6 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use triomphe::Arc;
-use xlfn_kernel::operation_gate::OperationGate;
 
 thread_local! {
     static SCHEDULER_POOL: Cell<usize> = const { Cell::new(0) };

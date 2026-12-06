@@ -8,6 +8,7 @@ use crate::error::IntoXllError;
 use crate::panic_boundary::catch_no_unwind;
 use crate::sync::Mutex;
 use crate::{XllError, XllResult};
+use quiescent::service_slot::ReplaceableServiceSlot;
 #[cfg(test)]
 use std::fs;
 #[cfg(test)]
@@ -20,7 +21,6 @@ use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
-use xlfn_kernel::service_slot::ReplaceableServiceSlot;
 
 /// Public diagnostic events, sink configuration, and observable statistics.
 pub(crate) mod event;
@@ -200,21 +200,20 @@ impl DiagnosticRouter {
         let candidate_worker = sink.worker_thread_id();
         self.mark_retiring(&sink);
         let candidate = std::mem::DropGuard::new(candidate_worker, |id| self.unmark_retiring(id));
-        let previous = self
-            .sink
-            .replace_with_guard(sink, |had_previous, old_service| {
-                let linearization = crate::ingress::diagnostic_linearization();
+        let previous = self.sink.replace_with_guard(sink, |old_service| {
+            let had_previous = old_service.is_some();
+            let linearization = crate::ingress::diagnostic_linearization();
+            if let Some(old) = old_service {
+                self.mark_retiring(old);
+            }
+            if let Err(error) = on_published(had_previous) {
                 if let Some(old) = old_service {
-                    self.mark_retiring(old);
+                    self.unmark_retiring(old.worker_thread_id());
                 }
-                if let Err(error) = on_published(had_previous) {
-                    if let Some(old) = old_service {
-                        self.unmark_retiring(old.worker_thread_id());
-                    }
-                    return Err(error);
-                }
-                Ok(linearization)
-            })?;
+                return Err(error);
+            }
+            Ok(linearization)
+        })?;
         drop(candidate);
 
         let Some(previous) = previous else {
@@ -421,9 +420,11 @@ impl DiagnosticRouter {
                 crate::diagnostics::catalog::DIAGNOSTICS_RESET,
             ));
         }
-        self.sink.reset().map_err(|_| {
-            crate::error::construct::internal(crate::diagnostics::catalog::DIAGNOSTICS_RESET)
-        })?;
+        if !self.sink.is_empty() {
+            return Err(crate::error::construct::internal(
+                crate::diagnostics::catalog::DIAGNOSTICS_RESET,
+            ));
+        }
         *phase = DiagnosticPhase::Open;
         Ok(())
     }

@@ -14,8 +14,8 @@ use crate::runtime::shutdown::{
     TeardownTxn,
 };
 use crate::runtime::{AddinLifecycleAccess, Runtime};
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::panic::AssertUnwindSafe;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 use crate::boundary::{report_boundary_error, report_cleanup_issue};
 use crate::lifecycle::lifecycle_access_error;

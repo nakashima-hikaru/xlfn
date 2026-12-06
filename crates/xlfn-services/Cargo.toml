@@ -15,7 +15,9 @@ cache = ["dep:crossbeam-utils", "dep:foldhash", "dep:hashbrown", "dep:papaya", "
 bench-internals = []
 
 [dependencies]
-xlfn-kernel.workspace = true
+quiescent = { workspace = true, features = ["smallvec"] }
+parking_lot.workspace = true
+xlfn-common.workspace = true
 xlfn-engine = { workspace = true, optional = true }
 crossbeam-utils = { workspace = true, optional = true }
 foldhash = { workspace = true, optional = true }
@@ -25,8 +27,8 @@ rustc-hash = { workspace = true, optional = true }
 smallvec = { workspace = true, optional = true }
 triomphe = { workspace = true, optional = true }
 
-# Linux/Miri uses Quick Cache's unsynchronized policy with the kernel's
-# non-poisoning mutex. Other hosts use its concurrent parking_lot backend.
+# Linux/Miri uses Quick Cache's unsynchronized policy with the parking_lot
+# mutex. Other hosts use its concurrent parking_lot backend.
 [target.'cfg(target_os = "linux")'.dependencies]
 quick_cache = { workspace = true, optional = true }
 

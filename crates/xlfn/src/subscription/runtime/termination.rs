@@ -8,7 +8,7 @@ use super::*;
 use crate::subscription::termination::{
     TerminationClaim, TerminationCompleted, TerminationOwner, TerminationWaiter,
 };
-use xlfn_kernel::operation_gate::TerminationWaitGuard;
+use quiescent::operation_gate::TerminationWaitGuard;
 
 #[derive(Default)]
 pub(in crate::subscription) struct RuntimeTerminationControl {
@@ -94,7 +94,7 @@ impl<'runtime, H: SubscriptionHost, E: RtdSubscription, C: crate::RtdSourceCatal
     pub(super) fn request_stop(
         self,
     ) -> RuntimeTermination<'runtime, H, E, C, StopRequested<'runtime>> {
-        let wait = self.runtime.services.runtime_gate.close_and_wait_begin();
+        let wait = self.runtime.services.runtime_gate.close();
         // A deferred disconnect can hold admission while waiting for shared
         // work to stop. Request every source before waiting on that admission.
         // SourceArena contains each panic and continues through all hooks.

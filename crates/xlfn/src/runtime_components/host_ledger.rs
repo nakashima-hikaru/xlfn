@@ -1,8 +1,8 @@
 //! Host registration and metadata-debt recovery ledger.
 
 use crate::sync::Mutex;
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::collections::btree_map::Entry;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 #[cfg(test)]
 use crate::registration::ExcelNameKey;

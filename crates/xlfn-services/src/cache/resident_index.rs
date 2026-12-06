@@ -7,10 +7,10 @@
 
 use super::{CacheNode, CachePanicReporter, NodePtr, ResidentPin, VersionedKey, VersionedKeyRef};
 use quick_cache::Equivalent;
+use quiescent::published_owner::PublishedOwner;
 use std::borrow::Borrow;
 use std::hash::Hash;
 use std::ptr::NonNull;
-use xlfn_kernel::published_owner::PublishedOwner;
 
 mod key_retirement;
 use key_retirement::RetiredKeys;

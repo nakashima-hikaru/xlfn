@@ -206,7 +206,7 @@ fn thread_local_cache_reclaims_after_reader_tls_teardown() {
 #[cfg_attr(miri, ignore)]
 fn stripe_collision_does_not_suppress_blocking_writer_quiescence() {
     let domain = Arc::new(CacheLookupDomain::<()>::new());
-    let stripe = xlfn_kernel::drain_gate::current_thread_stripe();
+    let stripe = quiescent::drain_gate::current_thread_stripe();
     let old_generation = domain.domain.current_generation();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let reading = Arc::clone(&domain);

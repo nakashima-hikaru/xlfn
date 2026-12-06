@@ -10,8 +10,8 @@ use crate::shutdown_trace::ShutdownTraceHandle;
 use crate::shutdown_trace::{ObservationSink, ShutdownEvent};
 use crate::sync::Mutex;
 use crate::{XllError, XllResult};
-use xlfn_kernel::operation_gate::OperationGate;
-use xlfn_kernel::quota::Quota;
+use quiescent::operation_gate::OperationGate;
+use quiescent::quota::Quota;
 
 pub(crate) struct RuntimeServices {
     #[cfg(feature = "rtd")]

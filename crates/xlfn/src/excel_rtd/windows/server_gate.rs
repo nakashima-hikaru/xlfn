@@ -1,12 +1,12 @@
 use super::event::{ManualResetEvent, Win32EventError};
 use crate::sync::{Condvar, Mutex, MutexGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 use rustc_hash::FxHashMap;
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::ThreadId;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) enum ServerPhase {
@@ -575,7 +575,7 @@ impl<E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>>
         // An OS error proves the worker never started. If spawn unwinds without
         // a result, stop before either startup reservation can reopen admission.
         let require_spawn_result =
-            std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+            std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
         match work.spawn() {
             Ok(handle) => {
                 worker_start.commit(handle);
@@ -1006,10 +1006,10 @@ impl TerminationWorkerStart<'_> {
     pub(super) fn commit(self, handle: std::thread::JoinHandle<()>) {
         let worker = self.pending.get().worker;
         let require_install =
-            std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+            std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
         let mut state = worker.state.lock();
         if !matches!(state.phase, TerminationWorkerPhase::Starting { .. }) {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
         // Keep the mutex through disarm and publication. An already-started
         // worker keeps this slot until a joiner takes the installed handle.
@@ -1024,7 +1024,7 @@ impl Rollback for PendingWorkerStart<'_> {
     fn rollback(self) {
         let mut state = self.worker.state.lock();
         if !matches!(state.phase, TerminationWorkerPhase::Starting { .. }) {
-            xlfn_kernel::invariant::fail_stop();
+            xlfn_common::invariant::fail_stop();
         }
         state.phase = TerminationWorkerPhase::Idle;
         self.worker.changed.notify_all();

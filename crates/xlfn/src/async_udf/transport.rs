@@ -2,8 +2,8 @@ use super::completion::{OwnedDeliveryOutcome, return_error};
 use crate::error::InputError;
 use crate::return_abi::AsyncReturnValue;
 use crate::{XllError, XllResult};
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::ptr::NonNull;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 use xlfn_sys::{XLOPER12, XLOPER12BigData, XLOPER12Value, XLTYPE_BIG_DATA};
 
 /// Owns the copied Excel async handle until its single delivery attempt.

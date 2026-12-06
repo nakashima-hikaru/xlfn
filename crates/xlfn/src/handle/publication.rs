@@ -10,7 +10,7 @@ use super::{
 };
 use crate::XllResult;
 use crate::generation::TopicGeneration;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 
 /// Owns the single-flight marker for one cold topic preparation.
 ///

@@ -1,13 +1,13 @@
 use super::{DrainWork, UnstartedDrain, WorkerJoined};
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::mem::DropGuard;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread::{Builder, Scope, ScopedJoinHandle};
+use xlfn_common::invariant::fail_stop;
 use xlfn_engine::panic_boundary::{CaughtPanic, catch_no_unwind, contain_panic};
-use xlfn_kernel::invariant::fail_stop;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 /// The helper exclusively owns the work and must be joined before teardown.
 #[must_use = "join the helper before releasing the dispatch resources"]

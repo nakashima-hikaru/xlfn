@@ -29,6 +29,7 @@ mod singleflight_tests;
 use crate::sync::{Condvar, Mutex};
 use crossbeam_utils::CachePadded;
 use hashbrown::HashTable;
+use quiescent::drain_gate::DEFAULT_STRIPE_COUNT;
 use resident_index::{PreparedResident, ResidentEntry, ResidentIndex};
 use rustc_hash::FxBuildHasher;
 use smallvec::SmallVec;
@@ -43,7 +44,6 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize,
 #[cfg(any(test, feature = "bench-internals"))]
 use std::time::Instant;
 use triomphe::Arc;
-use xlfn_kernel::drain_gate::DEFAULT_STRIPE_COUNT;
 
 const CACHE_REENTRANT: DiagnosticId = from_ascii8(*b"CACHEREC");
 const CACHE_TYPE: DiagnosticId = from_ascii8(*b"CACHETYP");
@@ -57,10 +57,8 @@ const fn ignore_cache_panic(_: &'static str, _: &XllError) {}
 fn report_drop_panic(report: CachePanicReporter, context: &'static str) {
     let _ = catch_no_unwind(AssertUnwindSafe(|| report(context, &XllError::PANIC)));
 }
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
-use xlfn_kernel::rotating_read_domain::{
-    GenerationIndex, RotatingReadPermit, RotatingRetirementDomain,
-};
+use quiescent::rollback::{Rollback, RollbackGuard};
+use quiescent::rotating_read_domain::{RotatingReadPermit, RotatingRetirementDomain};
 
 trait EpochAtomic {
     fn new(value: u64) -> Self;
@@ -157,7 +155,7 @@ impl CacheOperationGuard {
             CACHE_OPERATION_DEPTH
                 .get()
                 .checked_add(1)
-                .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop()),
+                .unwrap_or_else(|| xlfn_common::invariant::fail_stop()),
         );
         Self {
             _thread_affine: PhantomData,
@@ -169,7 +167,7 @@ impl Drop for CacheOperationGuard {
         let depth = CACHE_OPERATION_DEPTH
             .get()
             .checked_sub(1)
-            .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
         CACHE_OPERATION_DEPTH.set(depth);
         if depth == 0 && ACTIVE_CACHE_INITIALIZATION_DEPTH.get() == 0 {
             deferred_drop::flush();
@@ -405,7 +403,7 @@ where
 }
 
 struct CacheEntry {
-    cache: xlfn_kernel::published_owner::PublishedOwner<dyn ErasedCache>,
+    cache: quiescent::published_owner::PublishedOwner<dyn ErasedCache>,
 }
 
 type CacheMap = papaya::HashMap<(TypeId, &'static str), CacheEntry, FxBuildHasher>;
@@ -587,7 +585,7 @@ impl CacheRegistry {
         let entry = caches.get_or_insert(
             cache_key,
             CacheEntry {
-                cache: xlfn_kernel::published_owner::PublishedOwner::from_box(erased),
+                cache: quiescent::published_owner::PublishedOwner::from_box(erased),
             },
         );
         Self::downcast_cache::<Marker, K, V>(entry)
@@ -873,7 +871,7 @@ impl<V> CacheNode<V> {
             classify = pin_transitions::release(previous as _),
             fence = std::sync::atomic::fence(Ordering::Acquire),
             last = true, pinned = false,
-            fail_stop = xlfn_kernel::invariant::fail_stop(),
+            fail_stop = xlfn_common::invariant::fail_stop(),
         )
     }
 }
@@ -1138,7 +1136,7 @@ impl<'a, V> CreatorPinGuard<'a, V> {
             .try_update(Ordering::Release, Ordering::Relaxed, |pins| {
                 pins.checked_add(1)
             })
-            .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
         NodePtr(self.node)
     }
 }
@@ -1174,34 +1172,28 @@ impl<V> ReclaimEntry<V> {
     }
 
     fn enqueue(self) {
-        self.enqueue_with_hook(|_| {});
-    }
-
-    fn enqueue_with_hook(self, after_generation_load: impl Fn(GenerationIndex)) {
         // SAFETY: final-pin ownership retains the allocation and its original
         // domain until registration and the final maintenance tail finish.
         let domain = unsafe { self.domain.as_ref() };
         let entry = self;
-        domain
-            .domain
-            .register_retired_with_hook(after_generation_load, |_, mut queue| {
-                let weight = entry.weight;
-                queue.append(entry);
-                let mut debt = domain.pending_debt.lock();
-                debt.enqueue(weight);
-                domain.pending_nodes.store(debt.nodes, Ordering::Release);
-                #[cfg(any(test, feature = "bench-internals"))]
-                {
-                    domain
-                        .metrics
-                        .peak_pending_nodes
-                        .fetch_max(debt.nodes, Ordering::Relaxed);
-                    domain
-                        .metrics
-                        .peak_pending_weight
-                        .fetch_max(debt.weight(), Ordering::Relaxed);
-                }
-            });
+        domain.domain.register_retired(|_, mut queue| {
+            let weight = entry.weight;
+            queue.append(entry);
+            let mut debt = domain.pending_debt.lock();
+            debt.enqueue(weight);
+            domain.pending_nodes.store(debt.nodes, Ordering::Release);
+            #[cfg(any(test, feature = "bench-internals"))]
+            {
+                domain
+                    .metrics
+                    .peak_pending_nodes
+                    .fetch_max(debt.nodes, Ordering::Relaxed);
+                domain
+                    .metrics
+                    .peak_pending_weight
+                    .fetch_max(debt.weight(), Ordering::Relaxed);
+            }
+        });
     }
 
     /// Queue-only tests never pass sentinel entries to a node reclaimer.
@@ -1285,7 +1277,7 @@ struct CacheLookupDomain<V> {
     // D1-D5 are provided by RotatingReadDomain. A cache node must be freed
     // only after the grace period covering every reader that could
     // have observed its pointer has ended.
-    domain: RotatingRetirementDomain<DEFAULT_STRIPE_COUNT, PendingEntries<V>>,
+    domain: RotatingRetirementDomain<PendingEntries<V>, DEFAULT_STRIPE_COUNT>,
     // Fast observation for readers that would otherwise lock on every release.
     // Writes occur only while holding pending_debt.
     pending_nodes: AtomicUsize,
@@ -1307,7 +1299,7 @@ impl PendingDebt {
         self.nodes = self
             .nodes
             .checked_add(1)
-            .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
         self.weight = self.weight.and_then(|current| current.checked_add(weight));
     }
 
@@ -1315,12 +1307,12 @@ impl PendingDebt {
         self.nodes = self
             .nodes
             .checked_sub(nodes)
-            .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
         if let Some(current) = self.weight {
             self.weight = Some(
                 current
                     .checked_sub(weight)
-                    .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop()),
+                    .unwrap_or_else(|| xlfn_common::invariant::fail_stop()),
             );
         } else if self.nodes == 0 {
             self.weight = Some(0);
@@ -1463,7 +1455,7 @@ where
     weigher: fn(&V) -> usize,
     generation: CacheGeneration,
     flights: FlightRegistry<K, V>,
-    domain: xlfn_kernel::published_owner::PublishedOwner<CacheLookupDomain<V>>,
+    domain: quiescent::published_owner::PublishedOwner<CacheLookupDomain<V>>,
     clear_lock: Mutex<()>,
     index: ResidentIndex<K, V>,
     report: CachePanicReporter,
@@ -1519,7 +1511,7 @@ where
             weigher,
             generation: CacheGeneration::new(),
             flights: FlightRegistry::new(),
-            domain: xlfn_kernel::published_owner::PublishedOwner::new(
+            domain: quiescent::published_owner::PublishedOwner::new(
                 CacheLookupDomain::with_reporter(report),
             ),
             clear_lock: Mutex::new(()),
@@ -1742,7 +1734,7 @@ where
                 node: node_ptr.0,
                 _marker: PhantomData,
             }),
-            overflow = xlfn_kernel::invariant::fail_stop(),
+            overflow = xlfn_common::invariant::fail_stop(),
         )
     }
 
@@ -1944,7 +1936,7 @@ where
                         // Node pins became 0; retry without mutating the request epoch.
                         continue 'outer;
                     }
-                    Err(PinOverflow) => xlfn_kernel::invariant::fail_stop(),
+                    Err(PinOverflow) => xlfn_common::invariant::fail_stop(),
                 }
             }
 
@@ -2415,50 +2407,12 @@ mod tests {
     }
 
     #[test]
-    fn enqueue_reclaim_racing_rotation_is_not_lost() {
-        let domain = Arc::new(CacheLookupDomain::<()>::new());
-        let (loaded_tx, loaded_rx) = mpsc::sync_channel(0);
-        let (resume_tx, resume_rx) = mpsc::sync_channel(0);
-        let (rotated_tx, rotated_rx) = mpsc::sync_channel(0);
-
-        let enqueuer_domain = Arc::clone(&domain);
-        let enqueuer = std::thread::spawn(move || {
-            let first_load = std::cell::Cell::new(true);
-            ReclaimEntry::sentinel(&enqueuer_domain, 0).enqueue_with_hook(|generation| {
-                if first_load.replace(false) {
-                    loaded_tx.send(generation).unwrap();
-                    resume_rx.recv().unwrap();
-                }
-            });
-        });
-
-        assert_eq!(loaded_rx.recv().unwrap().index(), 0);
-
-        let rotating_domain = Arc::clone(&domain);
-        let rotator = std::thread::spawn(move || {
-            let _ = rotating_domain.quiesce_and_drain();
-            rotated_tx.send(()).unwrap();
-        });
-
-        rotated_rx
-            .recv_timeout(Duration::from_secs(1))
-            .expect("rotation must publish the next generation");
-        resume_tx.send(()).unwrap();
-        enqueuer.join().unwrap();
-        rotator.join().unwrap();
-
-        assert!(domain.domain.queue_len(0) == 0);
-        assert_eq!(domain.domain.queue_len(1), 1);
-        let _ = domain.seal().drain();
-    }
-
-    #[test]
     fn cache_idle_reclamation_does_not_publish_before_registration_unlocks() {
         let domain = Arc::new(CacheLookupDomain::<()>::new());
         ReclaimEntry::sentinel(&domain, 7).enqueue();
         let generation = domain.domain.current_generation();
         let (worker, result, observed_generation) =
-            domain.domain.observe_queue_len(generation.index(), |_| {
+            domain.domain.observe_queue_len(generation, |_| {
                 let (done_tx, done_rx) = mpsc::channel();
                 let worker_domain = Arc::clone(&domain);
                 let worker = std::thread::spawn(move || {

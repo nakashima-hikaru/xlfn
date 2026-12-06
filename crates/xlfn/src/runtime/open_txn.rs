@@ -15,8 +15,8 @@ use crate::runtime::AddinLifecycleAccess;
 use crate::runtime::capabilities::{InstalledLifecycle, OpenDeps};
 use crate::runtime_components::GenerationServices;
 use crate::{XllError, XllResult};
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
-use xlfn_kernel::thread_affine::ThreadAffineError;
+use quiescent::rollback::{Rollback, RollbackGuard};
+use quiescent::thread_affine::ThreadAffineError;
 
 /// A state payload in the open transaction protocol.
 pub(crate) trait OpeningState<A: crate::Addin>: Sized {

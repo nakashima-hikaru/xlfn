@@ -1,7 +1,7 @@
 //! One advancing transaction retains its registry, old allocation and target.
 use super::*;
 use crate::sync::MutexGuard;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 
 struct AdvanceOwner<'registry> {
     pending: RollbackGuard<PendingAdvance<'registry>>,

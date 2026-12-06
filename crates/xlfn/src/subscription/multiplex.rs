@@ -13,6 +13,7 @@ use super::topic::RtdTopic;
 use super::value::IntoRtdValue;
 use crate::sync::{Condvar, Mutex};
 use crate::{XllError, XllResult};
+use quiescent::rollback::{Rollback, RollbackGuard};
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
@@ -20,7 +21,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{Builder, JoinHandle};
 use std::time::Duration;
 use triomphe::Arc;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 /// Identifies one connection to a multiplexed source.
 ///
@@ -230,7 +230,7 @@ struct SpawnResources<'a, P> {
 
 impl<P> Rollback for SpawnResources<'_, P> {
     fn rollback(self) {
-        xlfn_kernel::invariant::fail_stop();
+        xlfn_common::invariant::fail_stop();
     }
 }
 
@@ -279,7 +279,7 @@ impl StartedWorker {
         // A native wait panic cannot certify thread exit. Source shutdown's
         // caller treats any returned error or unwind as a completed barrier.
         let joined = crate::panic_boundary::catch_no_unwind(AssertUnwindSafe(|| handle.join()))
-            .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+            .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
         let result = crate::panic_boundary::contain_panic(joined).map_err(|_| XllError::PANIC);
         drop(permit);
         result
@@ -473,13 +473,13 @@ impl<T, D: RtdDeliveryPolicy> Shared<T, D> {
             let active = state
                 .active
                 .remove(&id)
-                .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
             let Some(event @ ControlEvent::Subscribe { id: queued, .. }) = state.events.pop_back()
             else {
-                xlfn_kernel::invariant::fail_stop();
+                xlfn_common::invariant::fail_stop();
             };
             if queued != id {
-                xlfn_kernel::invariant::fail_stop();
+                xlfn_common::invariant::fail_stop();
             }
             (active, event)
         };
@@ -808,7 +808,7 @@ impl<T, D: RtdDeliveryPolicy> RtdMultiplexedSubscription<T, D> {
         let revoked = self.pending.take_if(|pending| {
             let require_barrier = std::mem::DropGuard::new(fail_stop_on_unwind, |required| {
                 if required {
-                    xlfn_kernel::invariant::fail_stop();
+                    xlfn_common::invariant::fail_stop();
                 }
             });
             // A returned error also certifies revocation. If explicit finish

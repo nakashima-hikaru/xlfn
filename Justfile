@@ -85,7 +85,6 @@ miri-core-lane:
     CARGO_BUILD_WARNINGS=allow MIRIFLAGS="-Zmiri-tree-borrows" cargo +{{miri-toolchain}} miri test --manifest-path probes/ghostcell-call-model/Cargo.toml --locked
     # Layer metadata reads wall-clock time, so run these reentry cases without isolation.
     CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-disable-isolation" cargo +{{miri-toolchain}} miri test -p xlfn --no-default-features --lib --locked -- scalar_publication_survives --test-threads=1
-    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" cargo +{{miri-toolchain}} miri test -p xlfn-kernel --lib --locked -- miri_
     CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" cargo +{{miri-toolchain}} miri test -p xlfn-host --lib --locked -- drain::threaded::tests::miri_
     CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" cargo +{{miri-toolchain}} miri test -p xlfn-host --lib --locked -- process_quota::tests::miri_
     just miri-cache-ownership
@@ -133,7 +132,7 @@ miri-cache-endpoints:
     CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- cache::endpoint_cache::tests::miri_
     CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-tree-borrows" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- cache::endpoint_cache::tests::miri_
 
-# Verus formal verification of concurrent kernel primitives.
+# Verus formal verification of xlfn concurrency protocols.
 verus:
     just verus-audit
     just verus-refinement
@@ -145,6 +144,7 @@ verus-refinement:
 
 # Audit Verus verification TCB compliance (enforces 0 assumes and approved external_bodies).
 verus-audit:
+    uv run --project tools --locked python -B -m xlfn_tools.check_vendored_quiescent
     uv run --project tools --locked python -B -m unittest discover -s tools/tests -p test_check_verus_tcb.py
     uv run --project tools --locked python -B -m xlfn_tools.check_verus_tcb
 
@@ -219,7 +219,6 @@ semver:
     # track the definitions it re-exports from those crates.
     CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo semver-checks \
         --workspace \
-        --exclude xlfn-kernel \
         --exclude xlfn-engine \
         --exclude xlfn-host \
         --exclude xlfn-services \

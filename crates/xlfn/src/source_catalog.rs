@@ -133,9 +133,9 @@ mod sealed {
             Self: RtdSourceCatalog<E>;
     }
     impl<E: RtdSubscription> Catalog<E> for () {
-        type Stored = xlfn_kernel::published_owner::PublishedOwner<Self>;
+        type Stored = quiescent::published_owner::PublishedOwner<Self>;
         fn store(self) -> Self::Stored {
-            xlfn_kernel::published_owner::PublishedOwner::new(self)
+            quiescent::published_owner::PublishedOwner::new(self)
         }
         #[cfg(any(feature = "rtd", feature = "handles"))]
         fn len(&self) -> usize {
@@ -215,8 +215,8 @@ mod tuples {
             #[allow(private_interfaces, reason = "sealed implementation protocol is crate-internal")]
             impl<E, $($S),+> sealed::Catalog<E> for ($($S,)+)
             where E: RtdSubscription, $($S: RtdSource, $S::Subscription: IntoRtdSubscription<E>,)+ {
-                type Stored = xlfn_kernel::published_owner::PublishedOwner<Self>;
-                fn store(self) -> Self::Stored { xlfn_kernel::published_owner::PublishedOwner::new(self) }
+                type Stored = quiescent::published_owner::PublishedOwner<Self>;
+                fn store(self) -> Self::Stored { quiescent::published_owner::PublishedOwner::new(self) }
                 fn len(&self) -> usize { [$(stringify!($S)),+].len() }
                 fn handles(&self, generation: RuntimeGeneration, registration: u64) -> <Self as RtdSourceCatalog<E>>::Handles {
                     ($(RtdSourceHandle::from_id(SourceHandleId { generation, registration, sequence: $index + 1 }),)+)

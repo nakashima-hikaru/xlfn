@@ -1,4 +1,4 @@
-use xlfn_kernel::drain_gate::{DEFAULT_STRIPE_COUNT, StripedDrainGate, StripedDrainPermit};
+use quiescent::drain_gate::{DEFAULT_STRIPE_COUNT, StripedDrainGate, StripedDrainPermit};
 
 pub(crate) struct HandlePrepareState {
     admission: StripedDrainGate<DEFAULT_STRIPE_COUNT>,

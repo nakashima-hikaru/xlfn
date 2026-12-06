@@ -1,7 +1,7 @@
 //! Refresh authority keeps its issuer, admission and rollback buffer private.
 use super::*;
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::panic::AssertUnwindSafe;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 #[cfg(any(
     all(target_os = "windows", any(feature = "rtd", feature = "handles")),
@@ -50,7 +50,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
             // drain iterator and shard guard; account immediately.
             let update = delivered_updates
                 .pop()
-                .unwrap_or_else(|| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
             let shard_idx = shard_index(TopicId(update.topic_id));
             let mut shard = self.shards[shard_idx].lock();
             complete_update(
@@ -330,7 +330,7 @@ impl<H: SubscriptionHost> Drop for RefreshRetirements<'_, H> {
     #[inline]
     fn drop(&mut self) {
         if self.removed != 0 {
-            let _ = xlfn_kernel::invariant::checked_atomic_sub(
+            let _ = xlfn_common::invariant::checked_atomic_sub(
                 &self.publish.pending_updates,
                 self.removed,
             );

@@ -3,7 +3,7 @@
 use super::{LifecycleAccess, LifecycleCoordinator};
 use crate::generation::{OpenAttemptId, RemovalEpoch};
 use crate::{Addin, XllResult};
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 
 /// Owns the canonical opening attempt and its original lock until the runtime
 /// installs its existing opening owner. Abandonment retains terminal state;

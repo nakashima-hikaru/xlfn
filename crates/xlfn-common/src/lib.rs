@@ -2,6 +2,8 @@
 
 #![deny(unsafe_code)]
 
+pub mod invariant;
+
 use std::fmt;
 
 /// The physical result ABI shared by generated entrypoints and registration.

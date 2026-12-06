@@ -28,7 +28,7 @@ pub(crate) struct SubscriptionServiceSlot<
     E: RtdSubscription = (),
     C: crate::RtdSourceCatalog<E> = crate::DynamicRtdSources<E>,
 > {
-    service: xlfn_kernel::service_slot::GenerationServiceSlot<
+    service: quiescent::service_slot::GenerationServiceSlot<
         SubscriptionRuntimeConfig<E, C>,
         SubscriptionRuntime<E, C>,
         crate::XllError,
@@ -38,7 +38,7 @@ pub(crate) struct SubscriptionServiceSlot<
 }
 
 pub(crate) type SubscriptionRuntimeRead<'a, E = (), C = crate::DynamicRtdSources<E>> =
-    xlfn_kernel::service_slot::GenerationServiceRead<'a, SubscriptionRuntime<E, C>>;
+    quiescent::service_slot::GenerationServiceRead<'a, SubscriptionRuntime<E, C>>;
 
 struct SubscriptionRuntimeConfig<
     E: RtdSubscription = (),
@@ -52,7 +52,7 @@ struct SubscriptionRuntimeConfig<
 impl<E: RtdSubscription, C: crate::RtdSourceCatalog<E>> SubscriptionServiceSlot<E, C> {
     pub(crate) const fn new() -> Self {
         Self {
-            service: xlfn_kernel::service_slot::GenerationServiceSlot::new(),
+            service: quiescent::service_slot::GenerationServiceSlot::new(),
             #[cfg(any(test, feature = "refinement"))]
             observer: crate::shutdown_trace::ObservationSink::new(),
         }
@@ -79,7 +79,7 @@ impl<E: RtdSubscription, C: crate::RtdSourceCatalog<E>> SubscriptionServiceSlot<
         host: crate::excel_rtd::RtdSubscriptionHost,
     ) -> crate::XllResult<SubscriptionRuntimeRead<'_, E, C>> {
         self.service
-            .read(
+            .read_with_hook(
                 |config| {
                     Ok(Box::new(SubscriptionRuntime::with_host(
                         config.generation,
@@ -102,7 +102,7 @@ impl<E: RtdSubscription, C: crate::RtdSourceCatalog<E>> SubscriptionServiceSlot<
 
     #[inline]
     pub(crate) fn is_none(&self) -> bool {
-        self.service.is_none()
+        self.service.is_empty()
     }
 
     /// Signal an existing runtime without initializing a cold slot or waiting
@@ -125,7 +125,7 @@ impl<E: RtdSubscription, C: crate::RtdSourceCatalog<E>> SubscriptionServiceSlot<
         });
         let sealed = self
             .service
-            .seal(
+            .seal_with(
                 move || StopOutcome {
                     certificate: SubscriptionsStopped::new(generation),
                     issues: Vec::new(),

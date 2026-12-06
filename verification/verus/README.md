@@ -19,14 +19,17 @@ The verification layers have distinct scopes:
 
 | Target | Shared or modeled behavior | Remaining native boundary |
 | --- | --- | --- |
-| `sealable_counter` | Checked 32/64-bit admission, release, seal and reopen transitions | Actual atomic location and concurrent history |
-| `drain_gate` | Release/notify/unlock, wait reobservation, striped drain, idle seal and rollback | Native atomics, guards, wait/notify and stripe identity |
-| `published_owner` | Initialized memory, provenance and allocator permission ownership | Native Box conversion, unsized payloads and Drop |
 | `operation_gate` | Admission closure and permit conservation; shared quarantine claim/completion and RTD preparation/revocation | Native guard and owner lifetime; quarantine lock/identity/owner composition; RTD catalog lock and quotas |
-| `rotating_read_domain` | Reader retry, seal/publish/reopen, pending/idle recovery and certified queue withdrawal | Native atomic/lock/queue identity and weak memory |
-| `service_slot` | Publication, withdrawal and fault-state ownership | Native pointer publication and destruction |
 | `cache_lease` | Pin/observation resources, shared lookup, retirement and heap-permission recovery | Native pin field, resident index, queue cutoff and allocation recovery |
 | `handle_domain` | Retained observations, publication, batch recovery and post-destructor debt accounting | Native binding/debt fields, queue history and Drop |
+
+The shared primitives (`sealable_counter`, `drain_gate`, `published_owner`,
+`rotating_read_domain` and `service_slot`) come from the
+[`quiescent`](https://github.com/nakashima-hikaru/quiescent) crate, whose
+repository verifies those proof targets. `cache_lease` and `handle_domain`
+compose its rotating read domain, drain gate and published owner models from
+the byte-identical copy in [`quiescent/`](quiescent/README.md); `just
+verus-audit` rejects drift between that copy and the locked crate.
 
 Native consuming service transactions bind publication and recovery to one
 slot/lane and retain its transition lock. Published/withdrawn owners retain their
@@ -87,7 +90,7 @@ dedicated directory as the first argument. Updating the verifier requires
 reviewing and committing the corresponding platform hashes.
 
 `just verus` runs the TCB compliance audit (`just verus-audit`) and verifies
-all eight maintained proof targets directly with Verus.
+all three maintained proof targets directly with Verus.
 
 ```bash
 # List proof entry points without invoking Verus.

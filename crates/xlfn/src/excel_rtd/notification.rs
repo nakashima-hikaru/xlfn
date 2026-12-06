@@ -65,7 +65,7 @@ impl NotificationPump {
         // Even an idle worker can keep executing module code. Require a
         // definite spawn result before letting its owners unwind.
         let require_spawn_result =
-            std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+            std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
         let spawn_result = builder.spawn(move || {
             // The state lock is declared later and released first at exit, so
             // worker resources also drop without the queue lock.
@@ -171,7 +171,7 @@ impl NotificationPump {
     pub(super) fn stop(&mut self) {
         // The transport owner drains admitted callbacks before dropping the
         // pump. Preserve its cookie if stopping or joining the worker unwinds.
-        let require_join = std::mem::DropGuard::new((), |()| xlfn_kernel::invariant::fail_stop());
+        let require_join = std::mem::DropGuard::new((), |()| xlfn_common::invariant::fail_stop());
         {
             let mut state = self.shared.state.lock();
             state.stopping = true;
@@ -183,7 +183,7 @@ impl NotificationPump {
             {
                 use std::os::windows::io::AsHandle;
                 if worker.thread().id() == std::thread::current().id() {
-                    xlfn_kernel::invariant::fail_stop();
+                    xlfn_common::invariant::fail_stop();
                 }
                 // Releasing the worker's GIT reference and leaving COM happen
                 // on its thread, after the last admitted UpdateNotify. An STA
@@ -193,10 +193,10 @@ impl NotificationPump {
                     worker.as_handle(),
                     crate::win32::INFINITE,
                 )
-                .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
             }
             if crate::panic_boundary::contain_panic(worker.join()).is_err() {
-                xlfn_kernel::invariant::fail_stop();
+                xlfn_common::invariant::fail_stop();
             }
         }
         std::mem::DropGuard::dismiss(require_join);

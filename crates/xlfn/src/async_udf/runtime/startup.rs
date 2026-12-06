@@ -1,6 +1,6 @@
 //! Startup owns the executor and recovery responsibility until publication.
 use super::*;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
+use quiescent::rollback::{Rollback, RollbackGuard};
 
 pub(super) struct StartupClaim<'a, E: AsyncExecutor> {
     owner: RollbackGuard<StartupExecutor<'a, E>>,

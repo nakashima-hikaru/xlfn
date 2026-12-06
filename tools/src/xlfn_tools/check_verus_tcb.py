@@ -251,7 +251,6 @@ def main() -> int:
 
     search_dirs = [
         ROOT / "verification/verus",
-        ROOT / "crates/xlfn-kernel",
         ROOT / "crates/xlfn-services",
         ROOT / "crates/xlfn-engine",
         ROOT / "crates/xlfn/src",

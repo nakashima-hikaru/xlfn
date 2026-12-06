@@ -135,6 +135,7 @@ futures-util = { workspace = true, optional = true }
 getrandom = { workspace = true, optional = true }
 papaya = { workspace = true, optional = true }
 parking_lot.workspace = true
+quiescent = { workspace = true, features = ["smallvec"] }
 serde.workspace = true
 serde_json.workspace = true
 rustc-hash.workspace = true
@@ -144,7 +145,6 @@ thiserror.workspace = true
 tracing.workspace = true
 triomphe.workspace = true
 xlfn-common.workspace = true
-xlfn-kernel.workspace = true
 xlfn-engine.workspace = true
 xlfn-host.workspace = true
 xlfn-services = { workspace = true, optional = true }

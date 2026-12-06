@@ -13,6 +13,7 @@ serde = ["dep:serde"]
 
 [dependencies]
 parking_lot.workspace = true
+quiescent.workspace = true
 serde = { workspace = true, features = ["derive"], optional = true }
 thiserror.workspace = true
 

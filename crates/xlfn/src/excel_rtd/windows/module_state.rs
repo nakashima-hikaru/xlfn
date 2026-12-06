@@ -1,9 +1,9 @@
 use super::event::ManualResetEvent;
 use super::update_event::ComApartmentGuard;
 use crate::sync::Mutex;
+use quiescent::rollback::{Rollback, RollbackGuard};
 use std::num::NonZeroU32;
 use triomphe::Arc;
-use xlfn_kernel::rollback::{Rollback, RollbackGuard};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct ComModuleState {
@@ -57,7 +57,7 @@ impl ComModuleLifetimeInner {
         if let Some(event) = &self.quiescence_changed {
             event
                 .set()
-                .unwrap_or_else(|_| xlfn_kernel::invariant::fail_stop());
+                .unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
         }
     }
 }
