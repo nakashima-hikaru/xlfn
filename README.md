@@ -105,6 +105,24 @@ and select the `.xll` in `package/win-x64/`. Then enter:
 For 32-bit Excel, use `i686-pc-windows-msvc` in both commands and load the XLL
 from `package/win-x86/`.
 
+## Startup performance
+
+GitHub-hosted runners have no Excel, so CI compares only how much each framework
+adds to opening an add-in. An [emulated Excel host](benchmarks/excel-comparison/README.md#startup-without-excel-emulated-host)
+loads the [benchmark fixture](benchmarks/excel-comparison) built with xlfn and
+with Excel-DNA compiled by NativeAOT, calls `xlAutoOpen`, and answers the Excel
+C API callbacks made while each add-in registers its functions. The extra
+functions are trivial `BENCH.EXTRA.*` worksheet functions that measure
+registration scaling.
+
+<!-- emulated-startup:start -->
+<!-- emulated-startup:end -->
+
+These numbers exclude Excel's own startup, its processing of registrations,
+recalculation, worksheet calls, COM, async, and RTD, so they are not end-to-end
+Excel performance. The suite's [Excel runner](benchmarks/excel-comparison)
+measures those on a machine with Excel.
+
 ## Learn more
 
 See the [user guide](https://nakashima-hikaru.github.io/xlfn/) for configuration,
