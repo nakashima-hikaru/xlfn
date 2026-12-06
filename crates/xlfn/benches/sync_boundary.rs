@@ -49,6 +49,40 @@ fn sync_boundary_benchmarks(c: &mut Criterion) {
     }
     group_no_sub.finish();
 
+    for (kind, name) in [
+        (
+            SyncBenchKind::ScalarWithReturnProducer,
+            "scalar_with_producer",
+        ),
+        (
+            SyncBenchKind::ScalarWithoutReturnProducer,
+            "scalar_without_producer",
+        ),
+        (SyncBenchKind::Fp12WithReturnProducer, "fp12_with_producer"),
+        (
+            SyncBenchKind::Fp12WithoutReturnProducer,
+            "fp12_without_producer",
+        ),
+    ] {
+        let mut group =
+            c.benchmark_group(format!("sync_boundary/return_producer_upper_bound/{name}"));
+        group.measurement_time(benchmark_measurement_time());
+        for threads in THREAD_COUNTS {
+            group.throughput(Throughput::Elements(
+                (threads * ITERATIONS_PER_THREAD) as u64,
+            ));
+            group.bench_with_input(
+                BenchmarkId::from_parameter(threads),
+                &threads,
+                |b, &threads| {
+                    let pool = SyncBoundaryWorkerPool::new(threads, ITERATIONS_PER_THREAD, kind);
+                    b.iter(|| pool.run_batch());
+                },
+            );
+        }
+        group.finish();
+    }
+
     for arguments in [1, 2, 4, 8] {
         let mut group = c.benchmark_group(format!("sync_boundary/scalar_arguments/{arguments}"));
         group.measurement_time(benchmark_measurement_time());

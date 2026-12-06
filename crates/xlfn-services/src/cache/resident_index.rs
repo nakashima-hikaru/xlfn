@@ -190,8 +190,24 @@ where
     }
 
     pub(super) fn with_reporter(capacity: u64, report: CachePanicReporter) -> Self {
+        Self::with_index(QuickResidentIndex::new(capacity), report)
+    }
+
+    #[cfg(any(test, feature = "bench-internals"))]
+    pub(super) fn sharded(
+        capacity: u64,
+        representative_weight: std::num::NonZeroU64,
+        report: CachePanicReporter,
+    ) -> Self {
+        Self::with_index(
+            QuickResidentIndex::sharded(capacity, representative_weight),
+            report,
+        )
+    }
+
+    fn with_index(index: QuickResidentIndex<K, V>, report: CachePanicReporter) -> Self {
         Self {
-            index: QuickResidentIndex::new(capacity),
+            index,
             retired_keys: std::mem::needs_drop::<K>()
                 .then(|| PublishedOwner::new(RetiredKeys::new(report))),
         }

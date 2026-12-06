@@ -78,12 +78,23 @@ impl RunnableQueue {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn schedule(&self, runnable: Runnable) {
+        self.schedule_with(runnable, Err);
+    }
+
+    pub(super) fn schedule_with(
+        &self,
+        runnable: Runnable,
+        push_local: impl FnOnce(Runnable) -> Result<(), Runnable>,
+    ) {
         let Ok(_permit) = self.schedule_admission.try_enter_current() else {
             super::drop_runnable(runnable);
             return;
         };
-        self.injector.push(runnable);
+        if let Err(runnable) = push_local(runnable) {
+            self.injector.push(runnable);
+        }
         self.wake_one();
     }
 

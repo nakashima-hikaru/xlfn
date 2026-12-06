@@ -3,9 +3,9 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use xlfn::benchmark_support::{
-    BenchHandleObject, NumericArrayOutputBenchmark, RawArgumentIngressBenchmark,
-    RegistrationBenchmark, ScalarOutputBenchmark, SemanticIdentityBenchmark,
-    Utf16IdentityBenchmark,
+    BenchHandleObject, NumericArrayOutputBenchmark, NumericMatrixIngressBenchmark,
+    RawArgumentIngressBenchmark, RegistrationBenchmark, ScalarOutputBenchmark,
+    SemanticIdentityBenchmark, Utf16IdentityBenchmark,
 };
 use xlfn::output::ExcelArrayBuilder;
 
@@ -155,6 +155,33 @@ fn main() {
             );
         });
         assert_runtime_allocation_free("registry borrowed resident hit", borrowed);
+
+        #[derive(Clone, PartialEq, Eq, Hash)]
+        struct DropKey(u8);
+
+        impl Drop for DropKey {
+            fn drop(&mut self) {
+                black_box(self.0);
+            }
+        }
+
+        let cache = CalculationCache::new(xlfn::cache::CacheBudget::weight_units(1));
+        let mut pinned = cache.get_or_try_insert_with(DropKey(0), || Ok(0)).unwrap();
+        let eviction = measure("cache/resident_key_eviction", || {
+            let next = *pinned ^ 1;
+            let new = cache
+                .get_or_try_insert_with(DropKey(next), || Ok(next))
+                .unwrap();
+            // The retired value stays pinned until after insert and key maintenance.
+            pinned = new;
+        });
+        if !cfg!(feature = "refinement") {
+            // The flight, new node, and deferred flight key each allocate once.
+            // The separately owned resident key is destroyed at the epilogue.
+            assert_eq!(eviction.allocations, MEASURED_CALLS * 3);
+            assert_eq!(eviction.deallocations, eviction.allocations);
+            assert_eq!(eviction.reallocations, 0);
+        }
     }
     for cells in [1_000, 100_000] {
         let calls = 5;
@@ -265,6 +292,20 @@ fn main() {
             ARRAY_OUTPUT_CALLS,
             || benchmark.run_borrowed(),
         );
+        #[cfg(feature = "async")]
+        {
+            let scoped = measure_calls(
+                &format!("scalar_output/{label}/async_borrowed"),
+                ARRAY_OUTPUT_CALLS,
+                || benchmark.run_async_borrowed(),
+            );
+            assert_eq!(scoped.allocations, ARRAY_OUTPUT_CALLS);
+            assert_eq!(scoped.deallocations, ARRAY_OUTPUT_CALLS);
+            assert_eq!(scoped.reallocations, 0);
+            if !cfg!(feature = "refinement") {
+                assert_eq!(scoped, borrowed, "both ABI paths use one string allocation");
+            }
+        }
         let owned = measure_calls(
             &format!("scalar_output/{label}/owned"),
             ARRAY_OUTPUT_CALLS,
@@ -276,6 +317,9 @@ fn main() {
             || benchmark.run_copy(),
         );
         if !cfg!(feature = "refinement") {
+            assert_eq!(borrowed.allocations, ARRAY_OUTPUT_CALLS);
+            assert_eq!(borrowed.deallocations, ARRAY_OUTPUT_CALLS);
+            assert_eq!(borrowed.reallocations, 0);
             assert_eq!(
                 copied, owned,
                 "strict UTF-16 copy must allocate only its owned UTF-8 input and the return"
@@ -299,10 +343,8 @@ fn main() {
         "scalar enum labels must use the borrowed writer"
     );
     if !cfg!(feature = "refinement") {
-        // The counted string and its Excel-owned root each have independent
-        // storage. Primitive scalar results keep the existing borrowed path.
-        assert_eq!(text.allocations, 2 * MEASURED_CALLS);
-        assert_eq!(text.deallocations, 2 * MEASURED_CALLS);
+        assert_eq!(text.allocations, MEASURED_CALLS);
+        assert_eq!(text.deallocations, MEASURED_CALLS);
         assert_eq!(text.reallocations, 0);
     }
     let numbers = measure("scalar_output/number", || scalar.run_number());
@@ -328,6 +370,15 @@ fn main() {
     if !cfg!(feature = "refinement") {
         assert!(single.allocations + single.reallocations <= 2 * MEASURED_CALLS);
         assert!(single.requested_bytes <= 16 * 1024 * MEASURED_CALLS);
+    }
+    for (size, columns) in [("short", 1), ("large", 64)] {
+        let mut fixture = NumericMatrixIngressBenchmark::new(1, columns);
+        let digest = fixture.run_fingerprint_only(false);
+        assert_eq!(fixture.run_identity(), digest);
+        let retained = measure(&format!("identity/fp12/{size}/logical_unload"), || {
+            black_box(fixture.run_identity());
+        });
+        assert_runtime_allocation_free("warmed FP12 identity in logical unload mode", retained);
     }
     for cells in [1, 1_000] {
         measure(&format!("array{cells}/one_string_rest_numbers"), || {

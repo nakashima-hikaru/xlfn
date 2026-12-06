@@ -56,9 +56,12 @@ impl NumericMatrixIngressBenchmark {
     }
 
     /// Hashes the known-finite fixture without ABI validation or scope setup.
-    pub fn run_fingerprint_only(&self) -> [u8; 32] {
+    pub fn run_fingerprint_only(&self, reuse_thread_scratch: bool) -> [u8; 32] {
         use crate::value::{FormulaInputMode, InputMode};
-        let mut fingerprint = crate::input_identity::InputFingerprintBuilder::new(1);
+        let mut fingerprint = crate::input_identity::InputFingerprintBuilder::with_scratch_reuse(
+            1,
+            reuse_thread_scratch,
+        );
         fingerprint
             .with_argument(0, "arg", |identity| {
                 identity.u64(self.rows as u64);

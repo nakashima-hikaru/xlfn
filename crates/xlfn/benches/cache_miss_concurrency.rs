@@ -11,11 +11,12 @@
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use std::hint::black_box;
+use std::num::NonZeroU64;
 use std::sync::{Arc, Barrier, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use xlfn::benchmark_support::benchmark_measurement_time;
-use xlfn::cache::CalculationCache;
+use xlfn::cache::{CacheBudget, CalculationCache};
 
 const WORKERS: [usize; 4] = [1, 4, 16, 32];
 const REQUESTS_PER_WORKER: usize = 256;
@@ -169,12 +170,27 @@ struct Pool {
 
 impl Pool {
     fn new(workers: usize, keys: Keys, compute: Compute, operation: Operation) -> Self {
+        Self::with_cache(
+            workers,
+            keys,
+            compute,
+            operation,
+            CalculationCache::with_weigher(CacheBudget::weight_units(BUDGET_BYTES), |_| {
+                VALUE_BYTES
+            }),
+        )
+    }
+
+    fn with_cache(
+        workers: usize,
+        keys: Keys,
+        compute: Compute,
+        operation: Operation,
+        cache: CalculationCache<u64, u64>,
+    ) -> Self {
         assert!(workers != 0);
         assert!(REQUESTS_PER_WORKER * workers * VALUE_BYTES < BUDGET_BYTES);
-        let cache = Arc::new(CalculationCache::with_weigher(
-            xlfn::cache::CacheBudget::weight_units(BUDGET_BYTES),
-            |_| VALUE_BYTES,
-        ));
+        let cache = Arc::new(cache);
         // This is a representative numerical reduction, not an Excel call or
         // input-conversion measurement. The fixed source is allocated once.
         let input: Arc<[f64]> = (0..NUMERIC_ELEMENTS)
@@ -452,5 +468,131 @@ fn long_key_misses(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, long_key_misses, benchmarks);
+fn concurrent_shard_candidate(c: &mut Criterion) {
+    let mut group = c.benchmark_group("cache_shard_candidate");
+    group.measurement_time(benchmark_measurement_time());
+    for workers in WORKERS {
+        let budget = CacheBudget::weight_units(BUDGET_BYTES);
+        for (name, cache) in [
+            (
+                "single",
+                CalculationCache::with_weigher(budget, |_| VALUE_BYTES),
+            ),
+            (
+                "sharded",
+                CalculationCache::with_sharded_resident_index_for_benchmark(
+                    budget,
+                    |_| VALUE_BYTES,
+                    NonZeroU64::new(VALUE_BYTES as u64).unwrap(),
+                ),
+            ),
+        ] {
+            let pool = Pool::with_cache(
+                workers,
+                Keys::Distinct,
+                Compute::Cheap,
+                Operation::Cache,
+                cache,
+            );
+            pool.verify();
+            group.throughput(Throughput::Elements(pool.total_requests() as u64));
+            group.bench_function(BenchmarkId::new(name, workers), |b| {
+                b.iter_custom(|iterations| (0..iterations).map(|_| pool.run(false).0).sum());
+            });
+        }
+    }
+    group.finish();
+}
+
+fn replay_weights<const OBSERVE: bool>(
+    cache: &CalculationCache<u64, usize>,
+    trace: &[(u64, usize)],
+    samples: &mut Vec<Duration>,
+) -> (Duration, usize) {
+    cache.clear();
+    let mut computes = 0;
+    let start = Instant::now();
+    for &(key, weight) in trace {
+        let request_started = OBSERVE.then(Instant::now);
+        let lease = cache
+            .get_or_try_insert_with(black_box(key), || {
+                if OBSERVE {
+                    computes += 1;
+                }
+                Ok(weight)
+            })
+            .expect("weighted trace returned a value");
+        black_box(*lease);
+        drop(lease);
+        if let Some(request_started) = request_started {
+            samples.push(request_started.elapsed());
+        }
+    }
+    (start.elapsed(), computes)
+}
+
+fn weighted_shard_candidate(c: &mut Criterion) {
+    const BUDGET: usize = 1_024;
+    const REQUESTS: usize = 1_024;
+    let budget = CacheBudget::weight_units(BUDGET);
+    let mut group = c.benchmark_group("cache_shard_weighted_trace");
+    group.measurement_time(benchmark_measurement_time());
+    group.throughput(Throughput::Elements(REQUESTS as u64));
+    for (workload, heavy_interval) in [("full_then_small", REQUESTS), ("alternating_heavy", 16)] {
+        let trace = (0..REQUESTS)
+            .map(|index| {
+                if index % heavy_interval == 0 {
+                    (0, BUDGET)
+                } else {
+                    (1 + (index % 128) as u64, 4)
+                }
+            })
+            .collect::<Vec<_>>();
+        for (name, cache) in [
+            (
+                "single",
+                CalculationCache::with_weigher(budget, |weight| *weight),
+            ),
+            (
+                "sharded",
+                CalculationCache::with_sharded_resident_index_for_benchmark(
+                    budget,
+                    |weight| *weight,
+                    NonZeroU64::new(4).unwrap(),
+                ),
+            ),
+        ] {
+            let mut samples = Vec::with_capacity(trace.len());
+            let (_, computes) = replay_weights::<true>(&cache, &trace, &mut samples);
+            samples.sort_unstable();
+            assert!(cache.used_weight() <= BUDGET);
+            println!(
+                "{}",
+                serde_json::json!({
+                    "probe": "cache_shard_weighted_trace", "workload": workload,
+                    "policy": name, "requests": trace.len(), "computes": computes,
+                    "resident_hits": trace.len() - computes,
+                    "p95_ns": samples[(95 * samples.len()).div_ceil(100) - 1].as_nanos(),
+                    "p99_ns": samples[(99 * samples.len()).div_ceil(100) - 1].as_nanos(),
+                })
+            );
+            group.bench_function(BenchmarkId::new(workload, name), |b| {
+                b.iter_custom(|iterations| {
+                    (0..iterations)
+                        .map(|_| replay_weights::<false>(&cache, &trace, &mut samples).0)
+                        .sum()
+                });
+            });
+        }
+    }
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    long_key_misses,
+    benchmarks,
+    concurrent_shard_candidate,
+    weighted_shard_candidate
+);
 criterion_main!(benches);

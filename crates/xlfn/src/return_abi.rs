@@ -15,7 +15,9 @@ use crate::{XllError, XllResult};
 use quiescent::published_owner::PublishedOwner;
 #[cfg(test)]
 use std::cell::Cell;
+use std::num::NonZeroU16;
 use std::panic::AssertUnwindSafe;
+use std::ptr::NonNull;
 
 #[cfg(test)]
 use std::sync::atomic::Ordering;
@@ -44,6 +46,7 @@ pub use numeric::{
 };
 pub use scalar::XlScalarOutput;
 pub(crate) use storage::ReturnStorage;
+use storage::ScalarStringStorage;
 
 const RETURN_MAGIC: u64 = 0x584c_4c52_4554_3132;
 const MAX_RETURN_BYTES: usize = core::cfg_select! {
@@ -51,32 +54,46 @@ const MAX_RETURN_BYTES: usize = core::cfg_select! {
     _ => 256 * 1024 * 1024,
 };
 
-/// String ownership is selected once when a completed scalar or array is
-/// published. Array builders retain their untagged arena on the per-cell path.
-#[derive(Debug)]
-enum ReturnStringStorage {
-    Array(ReturnStorage),
-    Scalar(storage::ScalarStringStorage),
+#[repr(C)]
+struct ReturnHeader {
+    // Excel receives the address of this first field. Both allocation forms
+    // recover their private header from that exact address.
+    oper: XLOPER12,
+    obligation: Option<ReturnObligation<'static>>,
+    magic: u64,
+    // A scalar's allocation extends this header with the length prefix and
+    // UTF-16 payload. Recovery must use this count, not the Excel-visible union.
+    scalar_units: Option<NonZeroU16>,
+    #[cfg(test)]
+    published_storage: Option<(bool, bool)>,
 }
 
 #[repr(C)]
 struct ReturnBlock {
-    // This must remain first: Excel receives a pointer to this field and
-    // xlAutoFree12 casts it back to ReturnBlock.
-    oper: XLOPER12,
-    storage: Option<ReturnStringStorage>,
+    header: ReturnHeader,
+    storage: Option<ReturnStorage>,
     array: Option<PublishedOwner<[XLOPER12]>>,
-    obligation: Option<ReturnObligation<'static>>,
-    magic: u64,
 }
 
-const _: () = assert!(std::mem::offset_of!(ReturnBlock, oper) == 0);
+const _: () = {
+    assert!(std::mem::offset_of!(ReturnHeader, oper) == 0);
+    assert!(std::mem::offset_of!(ReturnBlock, header) == 0);
+};
+
+#[derive(Debug)]
+enum PreparedValue {
+    Fixed(PreparedFixedReturn),
+    String(ScalarStringStorage),
+}
 
 #[derive(Debug)]
 #[doc(hidden)]
-pub struct PreparedReturn {
+pub struct PreparedReturn(PreparedValue);
+
+#[derive(Debug)]
+struct PreparedFixedReturn {
     oper: XLOPER12,
-    storage: Option<ReturnStringStorage>,
+    storage: Option<ReturnStorage>,
     array: Option<PublishedOwner<[XLOPER12]>>,
 }
 
@@ -86,10 +103,9 @@ impl PreparedReturn {
     }
 
     pub(crate) fn from_scalar_output(encoded: XlScalarOutput) -> Self {
-        Self {
-            oper: encoded.oper,
-            storage: encoded.storage.map(ReturnStringStorage::Scalar),
-            array: None,
+        match encoded.0 {
+            scalar::ScalarOutput::Primitive(oper) => Self::primitive(oper),
+            scalar::ScalarOutput::String(storage) => Self(PreparedValue::String(storage)),
         }
     }
 
@@ -110,10 +126,9 @@ impl PreparedReturn {
         // Establish the non-retagging owner before deriving the ABI pointer:
         // PreparedReturn and ReturnBlock both move after cells are published.
         let cells = PublishedOwner::from_box(encoded.cells);
-        let storage = encoded.storage.map(ReturnStringStorage::Array);
         let pointer = cells.as_ptr().cast::<XLOPER12>();
 
-        Ok(Self {
+        Ok(Self(PreparedValue::Fixed(PreparedFixedReturn {
             oper: XLOPER12 {
                 value: XLOPER12Value {
                     array: XLOPER12Array {
@@ -124,39 +139,60 @@ impl PreparedReturn {
                 },
                 xltype: XLTYPE_MULTI,
             },
-            storage,
+            storage: encoded.storage,
             array: Some(cells),
-        })
+        })))
     }
 
     fn error(error: &XllError) -> Self {
-        Self {
-            oper: XLOPER12::error(error.to_excel_error().code()),
+        Self::primitive(XLOPER12::error(error.to_excel_error().code()))
+    }
+
+    fn primitive(oper: XLOPER12) -> Self {
+        Self(PreparedValue::Fixed(PreparedFixedReturn {
+            oper,
             storage: None,
             array: None,
+        }))
+    }
+
+    fn unowned_primitive(&self) -> Option<XLOPER12> {
+        if let PreparedValue::Fixed(prepared) = &self.0
+            && prepared.storage.is_none()
+            && prepared.array.is_none()
+            && matches!(
+                prepared.oper.base_type(),
+                xlfn_sys::XLTYPE_NUM | xlfn_sys::XLTYPE_BOOL | xlfn_sys::XLTYPE_ERR
+            )
+        {
+            Some(prepared.oper)
+        } else {
+            None
         }
     }
 
     fn publish_excel(self, producer: ReturnPublicationTxn) -> ValuePublication {
-        if self.storage.is_none()
-            && self.array.is_none()
-            && matches!(
-                self.oper.base_type(),
-                xlfn_sys::XLTYPE_NUM | xlfn_sys::XLTYPE_BOOL | xlfn_sys::XLTYPE_ERR
-            )
-        {
+        if let Some(oper) = self.unowned_primitive() {
             // Layer exits, tracing, and call teardown may reenter a UDF. Keep
             // the primitive private until those callbacks have completed.
-            return ValuePublication::Scalar(self.oper);
+            return ValuePublication::Scalar(oper);
         }
         match self.publish_owned_excel(producer) {
             Ok(pointer) => ValuePublication::Owned(pointer),
-            Err(error) => ValuePublication::Scalar(Self::error(&error).oper),
+            Err(error) => ValuePublication::Scalar(XLOPER12::error(error.to_excel_error().code())),
         }
     }
 
     fn publish_owned_excel(self, producer: ReturnPublicationTxn) -> XllResult<*mut XLOPER12> {
         producer.prepare(self).commit()
+    }
+
+    #[cfg(feature = "async")]
+    fn as_raw_mut(&mut self) -> &mut XLOPER12 {
+        match &mut self.0 {
+            PreparedValue::Fixed(prepared) => &mut prepared.oper,
+            PreparedValue::String(storage) => storage.as_raw_mut(),
+        }
     }
 }
 
@@ -168,40 +204,33 @@ struct PreparedPublication {
 }
 
 impl PreparedPublication {
-    fn into_block(self) -> ReturnBlock {
+    fn commit(self) -> XllResult<*mut XLOPER12> {
         let Self {
-            value: mut prepared,
+            value: PreparedReturn(value),
             producer,
         } = self;
-        let obligation = producer.transfer_to_block();
-        #[cfg(test)]
-        if PANIC_ON_RETURN_PUBLICATION.swap(false, Ordering::AcqRel) {
-            panic!("injected return publication panic after obligation transfer");
+        match value {
+            PreparedValue::String(storage) => Ok(storage.publish_excel(producer)),
+            PreparedValue::Fixed(prepared) => {
+                // Allocate before transferring the producer obligation. Excel
+                // receives a pointer only after the exact block is initialized.
+                let mut root = storage::try_uninit_boxed_slice::<ReturnBlock>(1)?;
+                let mut header = ReturnHeader::new(prepared.oper, None);
+                header.publish_excel(
+                    producer,
+                    #[cfg(test)]
+                    (prepared.storage.is_some(), prepared.array.is_some()),
+                );
+                root[0].write(ReturnBlock {
+                    header,
+                    storage: prepared.storage,
+                    array: prepared.array,
+                });
+                // The one-element allocation has the same layout as ReturnBlock.
+                // xlAutoFree12 consumes it as a Box<ReturnBlock>.
+                Ok(Box::into_raw(root).cast())
+            }
         }
-        prepared.oper.xltype |= XLBIT_DLL_FREE;
-
-        let block = ReturnBlock {
-            oper: prepared.oper,
-            storage: prepared.storage,
-            array: prepared.array,
-            obligation: Some(obligation),
-            magic: RETURN_MAGIC,
-        };
-
-        #[cfg(test)]
-        LIVE_BLOCKS.fetch_add(1, Ordering::Relaxed);
-
-        block
-    }
-
-    fn commit(self) -> XllResult<*mut XLOPER12> {
-        // Allocate before transferring the producer obligation. Excel
-        // receives a pointer only after the exact block is initialized.
-        let mut root = storage::try_uninit_boxed_slice::<ReturnBlock>(1)?;
-        root[0].write(self.into_block());
-        // The one-element allocation has the same layout as ReturnBlock.
-        // xlAutoFree12 consumes it as a Box<ReturnBlock>.
-        Ok(Box::into_raw(root).cast())
     }
 }
 
@@ -216,15 +245,47 @@ fn base_allocation_payload_bytes(array_cells: usize) -> XllResult<usize> {
         .ok_or(XllError::domain(crate::error::DomainErrorCode::Overflow))
 }
 
-impl Drop for ReturnBlock {
-    fn drop(&mut self) {
-        debug_assert_eq!(self.magic, RETURN_MAGIC);
+impl ReturnHeader {
+    fn new(oper: XLOPER12, scalar_units: Option<NonZeroU16>) -> Self {
+        Self {
+            oper,
+            obligation: None,
+            magic: RETURN_MAGIC,
+            scalar_units,
+            #[cfg(test)]
+            published_storage: None,
+        }
+    }
+
+    fn publish_excel(
+        &mut self,
+        producer: ReturnProducerGuard<'static>,
+        #[cfg(test)] published_storage: (bool, bool),
+    ) {
+        let obligation = producer.transfer_to_block();
+        #[cfg(test)]
+        if PANIC_ON_RETURN_PUBLICATION.swap(false, Ordering::AcqRel) {
+            panic!("injected return publication panic after obligation transfer");
+        }
+        self.obligation = Some(obligation);
+        self.oper.xltype |= XLBIT_DLL_FREE;
         #[cfg(test)]
         {
-            if self.storage.is_some() {
+            self.published_storage = Some(published_storage);
+            LIVE_BLOCKS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+#[cfg(test)]
+impl Drop for ReturnHeader {
+    fn drop(&mut self) {
+        debug_assert_eq!(self.magic, RETURN_MAGIC);
+        if let Some((has_storage, has_array)) = self.published_storage {
+            if has_storage {
                 RETURN_BLOCKS_WITH_STORAGE.fetch_add(1, Ordering::Relaxed);
             }
-            if self.array.is_some() {
+            if has_array {
                 RETURN_BLOCKS_WITH_ARRAY.fetch_add(1, Ordering::Relaxed);
             }
             let _ = xlfn_common::invariant::checked_atomic_dec(&LIVE_BLOCKS);
@@ -284,9 +345,8 @@ pub(crate) fn closing_error_pointer() -> *mut XLOPER12 {
 
 /// Owns a value only for the synchronous `xlAsyncReturn` callback.
 ///
-/// Excel does not retain this root or ask `xlAutoFree12` to release it. Keep
-/// the root inline and borrow its ABI representation only at delivery; owned
-/// array and string buffers remain stable when this owner moves.
+/// Excel borrows the ABI representation only at delivery. Array buffers and
+/// scalar string allocations remain stable when this owner moves.
 #[cfg(feature = "async")]
 pub(crate) struct AsyncReturnValue {
     prepared: PreparedReturn,
@@ -305,7 +365,7 @@ impl AsyncReturnValue {
     }
 
     pub(crate) fn as_raw(&mut self) -> &mut XLOPER12 {
-        &mut self.prepared.oper
+        self.prepared.as_raw_mut()
     }
 }
 
@@ -537,6 +597,81 @@ where
         &'call crate::runtime::CallGuard<'call, A>,
     ) -> XllResult<B::Payload>,
 {
+    sync_boundary_with::<A, B, _, _>(
+        runtime,
+        udf_id,
+        excel_name,
+        operation,
+        || {
+            runtime
+                .enter_return_producer()
+                .map(ReturnPublicationTxn::new)
+        },
+        B::publish,
+    )
+}
+
+#[cfg(feature = "bench-internals")]
+pub(crate) fn bench_scalar_return_producer<A: crate::Addin>(
+    runtime: &'static Runtime<A>,
+    track: bool,
+) -> *mut XLOPER12 {
+    // Both lanes share one boundary instantiation and can only publish a
+    // detached scalar. A replacement admission check would add its own cost.
+    sync_boundary_with::<A, ValueReturnAbi<XlScalarOutput>, _, _>(
+        runtime,
+        "bench_udf",
+        "BENCH.UDF",
+        |_, _| XlScalarOutput::encode(42.0),
+        || bench_return_admission(runtime, track),
+        |prepared, _producer| ValuePublication::Scalar(prepared.unowned_primitive().unwrap()),
+    )
+}
+
+#[cfg(feature = "bench-internals")]
+pub(crate) fn bench_fp12_return_producer<A: crate::Addin>(
+    runtime: &'static Runtime<A>,
+    track: bool,
+    operation: impl FnOnce() -> XllResult<numeric::NumericArrayOutput>,
+) -> *mut xlfn_sys::FP12 {
+    sync_boundary_with::<A, NumericReturnAbi, _, _>(
+        runtime,
+        "bench_fp12",
+        "BENCH.FP12",
+        |_, _| operation(),
+        || bench_return_admission(runtime, track),
+        |prepared, _producer| prepared,
+    )
+}
+
+#[cfg(feature = "bench-internals")]
+fn bench_return_admission<A: crate::Addin>(
+    runtime: &'static Runtime<A>,
+    track: bool,
+) -> Option<Option<ReturnProducerGuard<'static>>> {
+    if track {
+        runtime.enter_return_producer().map(Some)
+    } else {
+        Some(None)
+    }
+}
+
+fn sync_boundary_with<A, B, F, P>(
+    runtime: &'static Runtime<A, impl crate::runtime::UnloadPolicy<A>>,
+    udf_id: &'static str,
+    excel_name: &'static str,
+    operation: F,
+    admit_return: impl FnOnce() -> Option<P>,
+    publish: impl FnOnce(B::Prepared, P) -> B::Publication,
+) -> B::Pointer
+where
+    A: crate::Addin,
+    B: SyncReturnAbi,
+    F: for<'call> FnOnce(
+        &'call A::SharedState,
+        &'call crate::runtime::CallGuard<'call, A>,
+    ) -> XllResult<B::Payload>,
+{
     // Retain nesting authority through admission, publication, and every guard's
     // teardown: teardown can itself reenter a UDF before Excel reads this result.
     let numeric = numeric::Fp12CallGuard::enter();
@@ -559,11 +694,10 @@ where
             return B::rejected();
         }
     };
-    let Some(producer) = runtime.enter_return_producer() else {
+    let Some(producer) = admit_return() else {
         report_sync_failure::<A, B>(runtime, udf_id, None, calculation_id, &XllError::CLOSING);
         return B::rejected();
     };
-    let producer = ReturnPublicationTxn::new(producer);
     // Allocate correlation even without a sink, layer, or tracing subscriber.
     let call_id = CallId::new(runtime.next_call_id());
     let result = match crate::panic_boundary::catch_udf_no_unwind(AssertUnwindSafe(|| {
@@ -586,7 +720,7 @@ where
     };
     // No recovery path retains this producer after publication starts. A
     // publication panic is terminal, rather than a second fallback emission.
-    let result = ownership::commit_publication(|| B::publish(result, producer));
+    let result = ownership::commit_publication(|| publish(result, producer));
     drop(call);
     drop(_external);
     // Only the ingress counter and numeric nesting guards remain; their
@@ -712,14 +846,14 @@ unsafe fn enter_return_free_operation(pointer: *mut XLOPER12) -> Option<ReturnFr
     if unsafe { (*pointer).xltype & XLBIT_DLL_FREE == 0 } {
         return None;
     }
-    let block = pointer.cast::<ReturnBlock>();
+    let header = pointer.cast::<ReturnHeader>();
     // SAFETY: the caller supplies the exact live DLL-owned root, with no
     // concurrent readers. The free bit alone cannot establish that contract.
-    let block = unsafe { &mut *block };
-    if block.magic != RETURN_MAGIC {
+    let header = unsafe { &mut *header };
+    if header.magic != RETURN_MAGIC {
         xlfn_common::invariant::fail_stop();
     }
-    let Some(obligation) = block.obligation.take() else {
+    let Some(obligation) = header.obligation.take() else {
         xlfn_common::invariant::fail_stop();
     };
     obligation.observe_begin_free();
@@ -729,9 +863,18 @@ unsafe fn enter_return_free_operation(pointer: *mut XLOPER12) -> Option<ReturnFr
 unsafe fn free_return_block(pointer: *mut XLOPER12, operation: Option<&ReturnFreeGuard>) {
     if let Some(operation) = operation {
         operation.obligation.observe_release_block();
-        // SAFETY: the free guard was acquired for the exact live root.
-        // Publication transferred the Box and this callback consumes it.
-        unsafe { drop(Box::from_raw(pointer.cast::<ReturnBlock>())) };
+        // SAFETY: the free guard was acquired for the exact live root. Both
+        // allocation forms have an initialized ReturnHeader at offset zero.
+        let header = unsafe { NonNull::new_unchecked(pointer.cast::<ReturnHeader>()) };
+        // SAFETY: the header remains live until the owner is reconstructed.
+        if let Some(units) = unsafe { (*header.as_ptr()).scalar_units } {
+            // SAFETY: the private scalar count identifies the exact layout of
+            // the allocation transferred by ScalarStringStorage::publish_excel.
+            unsafe { drop(ScalarStringStorage::from_raw(header, units)) };
+        } else {
+            // SAFETY: the fixed publication transferred a Box<ReturnBlock>.
+            unsafe { drop(Box::from_raw(pointer.cast::<ReturnBlock>())) };
+        }
     }
 }
 
@@ -1420,7 +1563,7 @@ mod tests {
                     payload
                 } else {
                     // Scalar conversion consumes and drops the UTF-8 String
-                    // before returning its separate UTF-16 payload owner.
+                    // before returning the counted UTF-16 allocation.
                     ReturnPayload::scalar(source).unwrap()
                 };
                 let producer = ReturnPublicationTxn::new(tracker.try_enter_producer().unwrap());
@@ -1635,19 +1778,87 @@ mod tests {
         let fixture = open_static_test_runtime();
         let runtime = fixture.runtime();
         let dropped = Arc::new(AtomicUsize::new(0));
-        let observed = Arc::clone(&dropped);
-        let worker = std::thread::spawn(move || {
-            let pointer = ffi_boundary(runtime, || Ok(42.0));
-            *PANICKING_RETURN_DROP_PAYLOAD.lock().unwrap() = Some(PanickingPayload(observed));
-            // SAFETY: pointer is the live return produced above.
-            let free_guard = unsafe { free_return_boundary(pointer) };
-            let next = ffi_boundary(runtime, || Ok(43.0));
-            // SAFETY: next is a distinct live return and the hook was consumed.
-            unsafe { free_return(next) };
-            drop(free_guard);
-        });
-        worker.join().unwrap();
+        for text in [false, true] {
+            let observed = Arc::clone(&dropped);
+            std::thread::spawn(move || {
+                let pointer = if text {
+                    ffi_boundary(runtime, || Ok("owned text"))
+                } else {
+                    ffi_boundary(runtime, || Ok(42.0))
+                };
+                *PANICKING_RETURN_DROP_PAYLOAD.lock().unwrap() = Some(PanickingPayload(observed));
+                // SAFETY: pointer is the live return produced above.
+                let free_guard = unsafe { free_return_boundary(pointer) };
+                let next = ffi_boundary(runtime, || Ok(43.0));
+                // SAFETY: next is a distinct live return and the hook was consumed.
+                unsafe { free_return(next) };
+                drop(free_guard);
+            })
+            .join()
+            .unwrap();
+            assert!(runtime.returns_are_quiescent());
+        }
         assert_eq!(dropped.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn miri_scalar_string_cross_thread_free_uses_private_allocation_size() {
+        struct SendReturn(*mut XLOPER12);
+        // SAFETY: the wrapper exclusively owns the live published root.
+        unsafe impl Send for SendReturn {}
+        impl SendReturn {
+            fn free(self, tracker: &ReturnTracker) {
+                // The host-visible length is data, not allocator metadata.
+                // SAFETY: this worker has exclusive access to the live root.
+                let root = unsafe { &*self.0 };
+                assert_eq!(root.base_type(), XLTYPE_STR);
+                // SAFETY: the checked tag selects the initialized string pointer.
+                let string = unsafe { root.value.string };
+                // SAFETY: the root owns an initialized counted UTF-16 tail.
+                unsafe { string.write(u16::MAX) };
+                // SAFETY: this is the exact published root and single free.
+                let free = unsafe { free_return_boundary(self.0) };
+                assert_eq!(tracker.outstanding_obligations(), 1);
+                drop(free);
+            }
+        }
+
+        let _test = test_lock();
+        static TRACKER: ReturnTracker = ReturnTracker::new_closed();
+        TRACKER.reopen_admission().unwrap();
+        let pointer = allocate_excel_owned(
+            ReturnPayload::scalar("💡").unwrap(),
+            ReturnPublicationTxn::new(TRACKER.try_enter_producer().unwrap()),
+        )
+        .unwrap();
+        let owned = SendReturn(pointer);
+        TRACKER.close_admission();
+        std::thread::spawn(move || owned.free(&TRACKER))
+            .join()
+            .unwrap();
+        assert!(TRACKER.is_quiescent());
+    }
+
+    #[test]
+    fn miri_scalar_string_allocation_failure_discharges_producer() {
+        static RUNTIME: Runtime<()> = Runtime::new();
+        let _test = test_lock();
+        let fixture = open_test_runtime(crate::runtime::StaticTestRuntime::from_static(&RUNTIME));
+        let runtime = fixture.runtime();
+        let before = LIVE_BLOCKS.load(Ordering::Relaxed);
+        storage::FAIL_SCALAR_ALLOCATION.set(true);
+        let pointer = udf_boundary_named(runtime, "text", "TEXT", |_, _| {
+            ReturnPayload::scalar("cannot allocate")
+        });
+        // SAFETY: the call returns a live detached scalar error.
+        let root = unsafe { &*pointer };
+        assert_eq!(root.xltype, XLTYPE_ERR);
+        // SAFETY: the checked type selects the error code.
+        let code = unsafe { root.value.error };
+        assert_eq!(code, XllError::OVERLOADED.to_excel_error().code());
+        assert!(runtime.returns_are_quiescent());
+        assert_eq!(LIVE_BLOCKS.load(Ordering::Relaxed), before);
+        assert_eq!(crate::boundary::host::host_auto_remove(runtime), 1);
     }
 
     #[test]
@@ -1933,7 +2144,7 @@ mod tests {
 
     #[cfg(feature = "async")]
     #[test]
-    fn miri_async_return_buffers_remain_live_after_moving_the_inline_root() {
+    fn miri_async_return_buffers_remain_live_after_moving_the_owner() {
         let mut builder = ExcelArrayBuilder::new(1, 2).unwrap();
         builder.push("日本語 💡").unwrap();
         builder.push(42.0).unwrap();
@@ -1945,8 +2156,10 @@ mod tests {
         // are encoded. Only borrow a root after it reaches its delivery site.
         let mut values = vec![array, string];
         let mut string = values.pop().unwrap();
-        // SAFETY: the inline root and its owned UTF-16 storage remain live.
-        let borrowed = unsafe { crate::value::XlValueRef::from_raw(string.as_raw()) }.unwrap();
+        let root = string.as_raw();
+        assert_eq!(root.xltype, XLTYPE_STR);
+        // SAFETY: the root and its owned UTF-16 storage remain live.
+        let borrowed = unsafe { crate::value::XlValueRef::from_raw(root) }.unwrap();
         assert_eq!(
             borrowed.as_str().unwrap().try_to_string().unwrap(),
             "価格 💡"
@@ -2210,6 +2423,9 @@ mod tests {
         let _: ExcelArrayOutput = value;
 
         let prepared = PreparedReturn::encode(value).unwrap();
+        let PreparedValue::Fixed(prepared) = &prepared.0 else {
+            unreachable!()
+        };
         let cells = prepared.array.as_ref().unwrap();
         // SAFETY: cells[0] selects string member.
         let str0 = unsafe { cells[0].value.string };

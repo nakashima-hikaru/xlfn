@@ -187,42 +187,19 @@ impl Rollback for ReservedRegistryActivity<'_> {
     }
 }
 
-// The production and Loom release protocol share the active count update and
-// notification. Their notification-tail permits are released afterwards.
-macro_rules! release_task_activity {
-    ($decrement:expr, $notify:expr) => {{
-        let previous = $decrement;
-        if previous == 1 {
-            $notify;
-        }
-    }};
-}
-
-/// One reserved task slot and its matching notification-tail permit.
+/// One reserved task slot and the permit that retains the registry through release.
 struct RegistryActivity {
     registry: RegistryPtr,
-    // Drop glue releases this after the count update and notification.
+    // Drop glue releases this after the count update.
     _tail: DetachedStripedDrainPermit<DEFAULT_STRIPE_COUNT>,
 }
 
 impl Drop for RegistryActivity {
     fn drop(&mut self) {
-        release_task_activity!(
-            {
-                // SAFETY: the tail permit retains the exact registry through
-                // the count update and subsequent notification.
-                let registry = unsafe { self.registry.get() };
-                xlfn_common::invariant::checked_atomic_dec_release(&registry.active_tasks)
-            },
-            {
-                // SAFETY: the tail permit is released after this block unlocks.
-                let registry = unsafe { self.registry.get() };
-                let _lock = registry.idle_lock.lock();
-                registry.idle.notify_all();
-            }
-        );
-        // The permit's destructor is the final registry access. All registry
-        // references and notification guards have gone out of scope by then.
+        // SAFETY: the tail permit retains this exact registry until after the
+        // count update. Releasing the permit is the last registry access.
+        let registry = unsafe { self.registry.get() };
+        let _ = xlfn_common::invariant::checked_atomic_dec_release(&registry.active_tasks);
     }
 }
 
@@ -290,7 +267,6 @@ mod loom_tests {
     struct Registry {
         active_tasks: AtomicUsize,
         release_tail: AtomicUsize,
-        idle: (Mutex<()>, Condvar),
         tail_idle: (Mutex<()>, Condvar),
         cleanup: AtomicUsize,
         reclaimed: AtomicBool,
@@ -303,7 +279,6 @@ mod loom_tests {
             let registry = Arc::new(Registry {
                 active_tasks: AtomicUsize::new(1),
                 release_tail: AtomicUsize::new(1),
-                idle: (Mutex::new(()), Condvar::new()),
                 tail_idle: (Mutex::new(()), Condvar::new()),
                 cleanup: AtomicUsize::new(0),
                 reclaimed: AtomicBool::new(false),
@@ -311,11 +286,7 @@ mod loom_tests {
             let finishing = Arc::clone(&registry);
             let task = thread::spawn(move || {
                 finishing.cleanup.store(7, Ordering::Relaxed);
-                release_task_activity!(finishing.active_tasks.fetch_sub(1, Ordering::Release), {
-                    let _guard = finishing.idle.0.lock().unwrap();
-                    assert!(!finishing.reclaimed.load(Ordering::Acquire));
-                    finishing.idle.1.notify_all();
-                });
+                assert_eq!(finishing.active_tasks.fetch_sub(1, Ordering::Release), 1);
                 // Model the kernel DrainGate release-tail grace period:
                 // it retains its final count through notification.
                 let _guard = finishing.tail_idle.0.lock().unwrap();
@@ -323,16 +294,12 @@ mod loom_tests {
                 finishing.release_tail.store(0, Ordering::Release);
                 finishing.tail_idle.1.notify_all();
             });
-            let mut idle = registry.idle.0.lock().unwrap();
-            while registry.active_tasks.load(Ordering::Acquire) != 0 {
-                idle = registry.idle.1.wait(idle).unwrap();
-            }
-            drop(idle);
-            assert_eq!(registry.cleanup.load(Ordering::Relaxed), 7);
             let mut tail = registry.tail_idle.0.lock().unwrap();
             while registry.release_tail.load(Ordering::Acquire) != 0 {
                 tail = registry.tail_idle.1.wait(tail).unwrap();
             }
+            assert_eq!(registry.active_tasks.load(Ordering::Acquire), 0);
+            assert_eq!(registry.cleanup.load(Ordering::Relaxed), 7);
             registry.reclaimed.store(true, Ordering::Release);
             drop(tail);
             task.join().unwrap();

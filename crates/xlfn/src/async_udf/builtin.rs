@@ -317,7 +317,8 @@ impl PoolShared {
                 hook();
             }
         } else {
-            self.queue.schedule(runnable);
+            self.queue
+                .schedule_with(runnable, |runnable| worker::push_local(self, runnable));
         }
     }
 }

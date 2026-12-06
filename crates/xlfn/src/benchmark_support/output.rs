@@ -31,6 +31,16 @@ impl ScalarOutputBenchmark {
         self.run(self.text.clone(), xlfn_sys::XLTYPE_STR);
     }
 
+    /// Encodes a string owned for the duration of the async return callback.
+    #[cfg(feature = "async")]
+    pub fn run_async_borrowed(&self) {
+        let converted = crate::return_abi::XlScalarOutput::encode(self.text.as_str()).unwrap();
+        let mut value = crate::return_abi::AsyncReturnValue::from_value(converted).unwrap();
+        let root = value.as_raw();
+        assert_eq!(root.xltype, xlfn_sys::XLTYPE_STR);
+        std::hint::black_box(root);
+    }
+
     /// Strict input decoding followed by scalar encoding, publication and cleanup.
     pub fn run_copy(&self) {
         let value = crate::utf16::decode_owned(std::hint::black_box(&self.utf16), "text").unwrap();

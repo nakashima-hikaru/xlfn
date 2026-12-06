@@ -5,22 +5,28 @@ use crate::error::InputError;
 use crate::value::output::ExcelCellSink;
 use crate::value::{ExcelCellOutput, IntoExcel};
 use crate::{XllError, XllResult};
-use xlfn_sys::{XLOPER12, XLOPER12Value, XLTYPE_STR};
+use xlfn_sys::XLOPER12;
 
 /// An encoded scalar with ownership of any referenced UTF-16 storage.
 ///
 /// No pointer into the Rust return value or call scratch is retained. The
 /// owner may move out of the call scope before its root is published to Excel.
 #[doc(hidden)]
-pub struct XlScalarOutput {
-    pub(super) oper: XLOPER12,
-    pub(super) storage: Option<ScalarStringStorage>,
+pub struct XlScalarOutput(pub(super) ScalarOutput);
+
+#[derive(Debug)]
+pub(super) enum ScalarOutput {
+    Primitive(XLOPER12),
+    String(ScalarStringStorage),
 }
 
 impl XlScalarOutput {
     #[cfg(test)]
     pub(crate) fn as_raw(&self) -> &XLOPER12 {
-        &self.oper
+        match &self.0 {
+            ScalarOutput::Primitive(oper) => oper,
+            ScalarOutput::String(storage) => storage.as_raw(),
+        }
     }
 
     #[inline]
@@ -35,44 +41,12 @@ impl XlScalarOutput {
         })
     }
 
-    fn from_oper(oper: XLOPER12) -> Self {
-        Self {
-            oper,
-            storage: None,
-        }
-    }
-
     #[inline]
     fn from_str(text: &str) -> XllResult<Self> {
         let utf16_length =
             crate::utf16::checked_utf16_len(text, "<return>", crate::utf16::EXCEL_STRING_LIMIT)?;
-        let Some(string_bytes) = utf16_length
-            .checked_add(1)
-            .and_then(|units| units.checked_mul(std::mem::size_of::<u16>()))
-        else {
-            return Err(XllError::domain(crate::error::DomainErrorCode::Overflow));
-        };
-        // A scalar has no separately allocated array cells. Avoid planning
-        // an empty array and constructing errors on the ordinary text path.
-        let Some(allocation_bytes) =
-            std::mem::size_of::<super::ReturnBlock>().checked_add(string_bytes)
-        else {
-            return Err(XllError::domain(crate::error::DomainErrorCode::Overflow));
-        };
-        super::enforce_return_limit(allocation_bytes)?;
-        let (storage, pointer) = ScalarStringStorage::new(
-            text,
-            "<return>",
-            crate::utf16::EXCEL_STRING_LIMIT,
-            utf16_length,
-        )?;
-        Ok(Self {
-            oper: XLOPER12 {
-                value: XLOPER12Value { string: pointer },
-                xltype: XLTYPE_STR,
-            },
-            storage: Some(storage),
-        })
+        let storage = ScalarStringStorage::new(text, utf16_length)?;
+        Ok(Self(ScalarOutput::String(storage)))
     }
 }
 
@@ -96,7 +70,7 @@ impl ScalarSink {
     #[inline]
     fn push_oper(&mut self, oper: XLOPER12) -> XllResult<()> {
         self.ensure_empty()?;
-        self.output = Some(XlScalarOutput::from_oper(oper));
+        self.output = Some(XlScalarOutput(ScalarOutput::Primitive(oper)));
         Ok(())
     }
 }
@@ -149,6 +123,7 @@ mod tests {
     use crate::call_return::{ExcelReturn, ReturnContext};
     use crate::value::XlValueRef;
     use std::cell::Cell;
+    use xlfn_sys::XLTYPE_STR;
 
     fn text(output: &XlScalarOutput) -> String {
         XlValueRef::from_array_cell(output.as_raw())
@@ -247,14 +222,7 @@ mod tests {
         ));
         let mut sink = ScalarSink { output: None };
         sink.push_str("first").unwrap();
-        let before = sink
-            .output
-            .as_ref()
-            .unwrap()
-            .storage
-            .as_ref()
-            .unwrap()
-            .allocated_bytes();
+        let before = std::ptr::from_ref(sink.output.as_ref().unwrap().as_raw());
         assert!(matches!(
             (sink.push_str(&"x".repeat(crate::utf16::EXCEL_STRING_LIMIT)))
                 .as_ref()
@@ -265,13 +233,7 @@ mod tests {
             })
         ));
         assert_eq!(
-            sink.output
-                .as_ref()
-                .unwrap()
-                .storage
-                .as_ref()
-                .unwrap()
-                .allocated_bytes(),
+            std::ptr::from_ref(sink.output.as_ref().unwrap().as_raw()),
             before
         );
         assert_eq!(text(sink.output.as_ref().unwrap()), "first");
@@ -281,7 +243,7 @@ mod tests {
     fn scalar_encoding_preserves_number_bits_and_string_validation() {
         for value in [-0.0_f64, 0.0, 42.0] {
             let output = XlScalarOutput::encode(value).unwrap();
-            assert!(output.storage.is_none());
+            assert!(matches!(output.0, ScalarOutput::Primitive(_)));
             assert_eq!(
                 XlValueRef::from_array_cell(output.as_raw())
                     .unwrap()

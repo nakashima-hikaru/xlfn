@@ -233,6 +233,80 @@ fn shutdown_waits_for_scheduler_task_destruction_and_final_callback_release() {
 }
 
 #[test]
+fn miri_external_submission_progresses_during_self_wakes() {
+    let executor = executor(1);
+    executor.start().unwrap();
+    let (started_tx, started_rx) = mpsc::sync_channel(0);
+    let (resume_tx, resume_rx) = mpsc::sync_channel(0);
+    let (external_tx, external_rx) = mpsc::channel();
+    let polls = Arc::new(AtomicUsize::new(0));
+    let self_polls = Arc::clone(&polls);
+    let mut started = false;
+    executor.submit(
+        executor.reserve().unwrap(),
+        task(std::future::poll_fn(move |cx| {
+            if !started {
+                started = true;
+                started_tx.send(()).unwrap();
+                resume_rx.recv().unwrap();
+            }
+            if self_polls.fetch_add(1, Ordering::Relaxed) < 64 {
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            } else {
+                Poll::Ready(())
+            }
+        })),
+    );
+    started_rx.recv().unwrap();
+    let external_polls = Arc::clone(&polls);
+    executor.submit(
+        executor.reserve().unwrap(),
+        task(async move {
+            external_tx
+                .send(external_polls.load(Ordering::Relaxed))
+                .unwrap();
+        }),
+    );
+    resume_tx.send(()).unwrap();
+    let seen = external_rx.recv_timeout(TIMEOUT).unwrap();
+    assert!(
+        seen <= usize::from(worker::MAX_LOCAL_POLLS) + 1,
+        "observed {seen} polls"
+    );
+    wait_until(|| polls.load(Ordering::Relaxed) > 64);
+    executor.shutdown().unwrap();
+}
+
+#[test]
+fn submission_from_another_pool_runs_on_the_target_pool() {
+    let origin = executor(1);
+    let target = Arc::new(executor(1));
+    origin.start().unwrap();
+    target.start().unwrap();
+    let (completed_tx, completed_rx) = mpsc::channel();
+    let remote = Arc::clone(&target);
+    origin.submit(
+        origin.reserve().unwrap(),
+        task(async move {
+            let origin_thread = thread::current().id();
+            remote.submit(
+                remote.reserve().unwrap(),
+                task(async move {
+                    completed_tx
+                        .send((origin_thread, thread::current().id()))
+                        .unwrap();
+                }),
+            );
+        }),
+    );
+    let (origin_thread, target_thread) = completed_rx.recv_timeout(TIMEOUT).unwrap();
+    assert_ne!(origin_thread, target_thread);
+    origin.shutdown().unwrap();
+    target.shutdown().unwrap();
+}
+
+#[test]
 fn miri_executor_drop_seals_and_joins_pollers() {
     // Check executor ownership without invoking crossbeam-epoch's global
     // collector. Native pool tests separately exercise peer stealing.

@@ -1,5 +1,6 @@
 use crate::error::InputError;
 use crate::{XllError, XllResult};
+use std::cell::Cell;
 
 const INLINE_ARGUMENT_BYTES: usize = 128;
 const HASH_BUFFER_BYTES: usize = 4_096;
@@ -40,13 +41,66 @@ enum ArgumentSink {
         bytes: [u8; INLINE_ARGUMENT_BYTES],
         len: usize,
     },
-    Hashed(Box<HashedArgument>),
+    Hashed(HashedScratch),
 }
 
 struct HashedArgument {
     hasher: blake3::Hasher,
     buffer: [u8; HASH_BUFFER_BYTES],
     buffered: usize,
+}
+
+thread_local! {
+    static HASHED_SCRATCH: Cell<Option<Box<HashedArgument>>> = const { Cell::new(None) };
+}
+
+/// One workspace owned by the active encoder or retained for its next argument.
+#[derive(Default)]
+struct HashedScratch {
+    state: Option<Box<HashedArgument>>,
+    reuse_thread_scratch: bool,
+}
+
+impl HashedScratch {
+    fn activate(mut self) -> Self {
+        let state = self.state.take().or_else(|| {
+            if self.reuse_thread_scratch {
+                HASHED_SCRATCH.try_with(Cell::take).ok().flatten()
+            } else {
+                None
+            }
+        });
+        self.state = Some(match state {
+            Some(mut state) => {
+                state.hasher.reset();
+                state
+            }
+            None => Box::new(HashedArgument {
+                hasher: blake3::Hasher::new(),
+                buffer: [0; HASH_BUFFER_BYTES],
+                buffered: 0,
+            }),
+        });
+        self
+    }
+
+    #[inline]
+    fn state_mut(&mut self) -> &mut HashedArgument {
+        self.state.as_deref_mut().expect("active hash scratch")
+    }
+}
+
+impl Drop for HashedScratch {
+    fn drop(&mut self) {
+        if self.reuse_thread_scratch
+            && let Some(state) = self.state.take()
+        {
+            // Reentrant encoders can each own a loan. The last returned box
+            // replaces the one idle box, which is dropped outside the slot.
+            // During thread-local teardown the unused closure drops the box.
+            let _ = HASHED_SCRATCH.try_with(|slot| slot.replace(Some(state)));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -58,7 +112,7 @@ enum ArgumentIdentity {
 /// Incremental encoder used by generated input-identity implementations.
 pub struct InputIdentityEncoder {
     sink: ArgumentSink,
-    spare: Option<Box<HashedArgument>>,
+    spare: HashedScratch,
     error: Option<XllError>,
     argument: &'static str,
 }
@@ -70,7 +124,7 @@ impl InputIdentityEncoder {
                 bytes: [0; INLINE_ARGUMENT_BYTES],
                 len: 0,
             },
-            spare: None,
+            spare: HashedScratch::default(),
             error: None,
             argument,
         }
@@ -220,6 +274,7 @@ impl InputIdentityEncoder {
             let ArgumentSink::Hashed(state) = &mut self.sink else {
                 unreachable!("numeric sequence promotes before streaming");
             };
+            let state = state.state_mut();
             Self::write_hashed(
                 &mut state.hasher,
                 &mut state.buffer,
@@ -292,12 +347,15 @@ impl InputIdentityEncoder {
                 buffer[*len..*len + bytes.len()].copy_from_slice(bytes);
                 *len += bytes.len();
             }
-            ArgumentSink::Hashed(state) => Self::write_hashed(
-                &mut state.hasher,
-                &mut state.buffer,
-                &mut state.buffered,
-                bytes,
-            ),
+            ArgumentSink::Hashed(state) => {
+                let state = state.state_mut();
+                Self::write_hashed(
+                    &mut state.hasher,
+                    &mut state.buffer,
+                    &mut state.buffered,
+                    bytes,
+                );
+            }
         }
     }
 
@@ -309,16 +367,7 @@ impl InputIdentityEncoder {
     fn promote_to_hashed(&mut self) {
         let previous = std::mem::replace(
             &mut self.sink,
-            ArgumentSink::Hashed(if let Some(mut state) = self.spare.take() {
-                state.hasher.reset();
-                state
-            } else {
-                Box::new(HashedArgument {
-                    hasher: blake3::Hasher::new(),
-                    buffer: [0; HASH_BUFFER_BYTES],
-                    buffered: 0,
-                })
-            }),
+            ArgumentSink::Hashed(std::mem::take(&mut self.spare).activate()),
         );
         let ArgumentSink::Inline { bytes, len } = previous else {
             unreachable!("identity encoder promotes only from inline mode");
@@ -326,6 +375,7 @@ impl InputIdentityEncoder {
         let ArgumentSink::Hashed(state) = &mut self.sink else {
             unreachable!("identity encoder promotion must create a hashed sink");
         };
+        let state = state.state_mut();
         state.buffer[..len].copy_from_slice(&bytes[..len]);
         state.buffered = len;
     }
@@ -372,6 +422,7 @@ impl InputIdentityEncoder {
                     Ok(())
                 }
                 ArgumentSink::Hashed(state) => {
+                    let state = state.state_mut();
                     Self::flush_hashed(&mut state.hasher, &state.buffer, &mut state.buffered);
                     root.update(&[ArgumentEncoding::Hashed as u8]);
                     root.update(state.hasher.finalize().as_bytes());
@@ -388,6 +439,7 @@ impl InputIdentityEncoder {
             None => match self.sink {
                 ArgumentSink::Inline { len, .. } => Ok(ArgumentIdentity::Inline { len }),
                 ArgumentSink::Hashed(mut state) => {
+                    let state = state.state_mut();
                     Self::flush_hashed(&mut state.hasher, &state.buffer, &mut state.buffered);
                     let _ = state.hasher.finalize();
                     Ok(ArgumentIdentity::Hashed)
@@ -418,13 +470,20 @@ pub struct InputFingerprintBuilder {
     root: blake3::Hasher,
     expected_arguments: usize,
     next_argument: usize,
-    // One owned workspace reused between arguments, released with the call.
-    scratch: Option<Box<HashedArgument>>,
+    scratch: HashedScratch,
 }
 
 impl InputFingerprintBuilder {
     #[inline]
     pub(crate) fn new(expected_arguments: usize) -> Self {
+        Self::with_scratch_reuse(expected_arguments, false)
+    }
+
+    #[inline]
+    pub(crate) fn with_scratch_reuse(
+        expected_arguments: usize,
+        reuse_thread_scratch: bool,
+    ) -> Self {
         let mut root = blake3::Hasher::new();
         root.update(INPUT_FINGERPRINT_DOMAIN);
         root.update(&(expected_arguments as u64).to_le_bytes());
@@ -432,7 +491,10 @@ impl InputFingerprintBuilder {
             root,
             expected_arguments,
             next_argument: 0,
-            scratch: None,
+            scratch: HashedScratch {
+                state: None,
+                reuse_thread_scratch,
+            },
         }
     }
 
@@ -452,13 +514,13 @@ impl InputFingerprintBuilder {
         self.root.update(&(argument.len() as u64).to_le_bytes());
         self.root.update(argument.as_bytes());
         let mut encoder = InputIdentityEncoder::new(argument);
-        encoder.spare = self.scratch.take();
+        std::mem::swap(&mut encoder.spare, &mut self.scratch);
         let result = encode(&mut encoder).and_then(|value| {
             encoder.finish_into(&mut self.root)?;
             Ok(value)
         });
         self.scratch = match encoder.sink {
-            ArgumentSink::Hashed(state) => Some(state),
+            ArgumentSink::Hashed(state) => state,
             ArgumentSink::Inline { .. } => encoder.spare,
         };
         let value = result?;
@@ -670,6 +732,108 @@ mod tests {
             builder.finish().unwrap().as_bytes(),
             reference.finalize().as_bytes()
         );
+    }
+
+    fn scratch_address(scratch: &HashedScratch) -> *const HashedArgument {
+        std::ptr::from_ref(scratch.state.as_deref().unwrap())
+    }
+
+    #[test]
+    fn miri_thread_scratch_reuses_a_single_slot_without_lending_inline_arguments() {
+        drop(HASHED_SCRATCH.with(Cell::take));
+        let mut short = InputFingerprintBuilder::with_scratch_reuse(1, true);
+        short
+            .with_argument(0, "arg", |encoder| {
+                encoder.string("short");
+                assert!(encoder.spare.state.is_none());
+                Ok(())
+            })
+            .unwrap();
+        short.finish().unwrap();
+        assert!(HASHED_SCRATCH.with(Cell::take).is_none());
+
+        let bytes = [0x12; 256];
+        let mut cold = InputFingerprintBuilder::with_scratch_reuse(1, true);
+        cold.with_argument(0, "arg", |encoder| {
+            encoder.write(&bytes);
+            Ok(())
+        })
+        .unwrap();
+        let first = scratch_address(&cold.scratch);
+        let digest = cold.finish().unwrap();
+        assert_eq!(digest, reference_fingerprint(&[&bytes]));
+
+        let mut warm = InputFingerprintBuilder::with_scratch_reuse(1, true);
+        warm.with_argument(0, "arg", |encoder| {
+            encoder.write(&bytes);
+            let ArgumentSink::Hashed(scratch) = &encoder.sink else {
+                panic!("large argument must acquire scratch");
+            };
+            assert_eq!(scratch_address(scratch), first);
+
+            let mut nested = InputFingerprintBuilder::with_scratch_reuse(1, true);
+            nested.with_argument(0, "arg", |encoder| {
+                encoder.write(&[0xfe; 1024]);
+                Ok(())
+            })?;
+            assert_ne!(scratch_address(&nested.scratch), first);
+            nested.finish()?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(warm.finish().unwrap(), digest);
+
+        let mut call_owned = InputFingerprintBuilder::new(1);
+        call_owned
+            .with_argument(0, "arg", |encoder| {
+                encoder.write(&bytes);
+                Ok(())
+            })
+            .unwrap();
+        assert_ne!(scratch_address(&call_owned.scratch), first);
+        assert_eq!(call_owned.finish().unwrap(), digest);
+        let retained = HASHED_SCRATCH.with(Cell::take).unwrap();
+        assert_eq!(std::ptr::from_ref(retained.as_ref()), first);
+    }
+
+    #[test]
+    fn miri_thread_scratch_returns_on_error_and_unwind_and_resets_partial_input() {
+        drop(HASHED_SCRATCH.with(Cell::take));
+        let mut failing = InputFingerprintBuilder::with_scratch_reuse(1, true);
+        let failure = failing.with_argument(0, "arg", |encoder| {
+            encoder.write(&[0xf1; 5000]);
+            Err::<(), _>(XllError::input("arg", InputError::InvalidUtf16))
+        });
+        assert!(failure.is_err());
+        let first = scratch_address(&failing.scratch);
+        drop(failing);
+
+        let panic = std::panic::catch_unwind(|| {
+            let mut panicking = InputFingerprintBuilder::with_scratch_reuse(1, true);
+            panicking
+                .with_argument::<()>(0, "arg", |encoder| {
+                    encoder.write(&[0xf2; 777]);
+                    let ArgumentSink::Hashed(scratch) = &encoder.sink else {
+                        panic!("large argument must acquire scratch");
+                    };
+                    assert_eq!(scratch_address(scratch), first);
+                    std::panic::panic_any(42_u8);
+                })
+                .unwrap();
+        });
+        assert_eq!(panic.unwrap_err().downcast_ref::<u8>(), Some(&42));
+
+        let bytes = [0x91; 555];
+        let mut retry = InputFingerprintBuilder::with_scratch_reuse(1, true);
+        retry
+            .with_argument(0, "arg", |encoder| {
+                encoder.write(&bytes);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(scratch_address(&retry.scratch), first);
+        assert_eq!(retry.finish().unwrap(), reference_fingerprint(&[&bytes]));
+        drop(HASHED_SCRATCH.with(Cell::take));
     }
 
     #[derive(Clone, Copy)]

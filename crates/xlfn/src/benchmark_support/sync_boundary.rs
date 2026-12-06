@@ -8,6 +8,10 @@ pub enum SyncBenchKind {
     DomainErrorNoSubscriber,
     ScalarArguments(usize),
     ReturnTrackerOnly,
+    ScalarWithReturnProducer,
+    ScalarWithoutReturnProducer,
+    Fp12WithReturnProducer,
+    Fp12WithoutReturnProducer,
 }
 
 #[derive(Clone, Copy)]
@@ -37,6 +41,32 @@ impl tracing::Subscriber for BenchmarkSubscriber {
 fn install_benchmark_subscriber() -> tracing::dispatcher::DefaultGuard {
     let dispatch = tracing::Dispatch::new(BenchmarkSubscriber);
     tracing::dispatcher::set_default(&dispatch)
+}
+
+fn bench_scalar<const TRACK: bool>(
+    runtime: &'static crate::runtime::Runtime<super::BenchmarkAddin>,
+    iterations: usize,
+) {
+    let track = std::hint::black_box(TRACK);
+    for _ in 0..iterations {
+        let pointer = crate::return_abi::bench_scalar_return_producer(runtime, track);
+        // SAFETY: The fixture returns a live detached scalar, read before the
+        // next call can reuse the thread's result slot.
+        let kind = unsafe { (*pointer).xltype };
+        assert_eq!(std::hint::black_box(kind), xlfn_sys::XLTYPE_NUM);
+    }
+}
+
+fn bench_fp12<const TRACK: bool>(
+    runtime: &'static crate::runtime::Runtime<super::BenchmarkAddin>,
+    iterations: usize,
+) {
+    let track = std::hint::black_box(TRACK);
+    for _ in 0..iterations {
+        let build = || crate::output::NumericArrayBuilder::from_f64(1, 1, &[42.0])?.finish();
+        let pointer = crate::return_abi::bench_fp12_return_producer(runtime, track, build);
+        assert!(!std::hint::black_box(pointer).is_null());
+    }
 }
 
 pub struct SyncBoundaryWorkerPool {
@@ -148,6 +178,18 @@ impl SyncBoundaryWorkerPool {
                                 std::hint::black_box(&producer);
                                 drop(producer);
                             }
+                        }
+                        SyncBenchKind::ScalarWithReturnProducer => {
+                            bench_scalar::<true>(r, iterations_per_thread);
+                        }
+                        SyncBenchKind::ScalarWithoutReturnProducer => {
+                            bench_scalar::<false>(r, iterations_per_thread);
+                        }
+                        SyncBenchKind::Fp12WithReturnProducer => {
+                            bench_fp12::<true>(r, iterations_per_thread);
+                        }
+                        SyncBenchKind::Fp12WithoutReturnProducer => {
+                            bench_fp12::<false>(r, iterations_per_thread);
                         }
                         SyncBenchKind::ScalarArguments(argument_count) => {
                             assert!((1..=arguments.len()).contains(&argument_count));

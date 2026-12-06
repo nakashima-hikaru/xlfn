@@ -12,6 +12,16 @@ use super::{XlValueRef, XlValueType};
 
 pub(crate) mod sealed {
     pub trait InputModeSealed: Sized {
+        fn fingerprint_for_call(
+            argument_count: usize,
+            _: bool,
+        ) -> <Self as super::InputMode>::Fingerprint
+        where
+            Self: super::InputMode,
+        {
+            Self::new_fingerprint(argument_count)
+        }
+
         // Only the consuming ArgumentContext boundary borrows a recorder to
         // compute its result. These observations never return recording access.
         fn finish_typed_ref(
@@ -140,6 +150,14 @@ impl sealed::InputModeSealed for PlainInputMode {
 }
 #[cfg(any(feature = "handles", test))]
 impl sealed::InputModeSealed for FormulaInputMode {
+    #[inline]
+    fn fingerprint_for_call(
+        argument_count: usize,
+        reuse_thread_scratch: bool,
+    ) -> InputFingerprintBuilder {
+        InputFingerprintBuilder::with_scratch_reuse(argument_count, reuse_thread_scratch)
+    }
+
     #[inline]
     fn finish_typed_ref(fingerprint: &InputFingerprintBuilder) -> XllResult<[u8; 32]> {
         fingerprint.finish_ref().map(|value| *value.as_bytes())
@@ -1275,10 +1293,6 @@ impl<'call, M: InputMode> FinishedArguments<'call, M> {
 
 impl<'brand, 'call, M: InputMode> ArgumentContext<'brand, 'call, M> {
     pub fn new<A: crate::Addin>(
-        #[cfg_attr(
-            not(feature = "handles"),
-            allow(unused_variables, reason = "Only handle builds read call guard access")
-        )]
         call: &'call crate::runtime::CallGuard<'_, A>,
         storage: &'call crate::call::CallStorage<'brand, 'call>,
         token: ghost_cell::GhostToken<'brand>,
@@ -1289,7 +1303,7 @@ impl<'brand, 'call, M: InputMode> ArgumentContext<'brand, 'call, M> {
             call: DecodeCallContext::with_call(call, storage, token),
             #[cfg(not(feature = "handles"))]
             call: DecodeCallContext::with_call(storage, token),
-            inputs: M::new_fingerprint(argument_count),
+            inputs: M::fingerprint_for_call(argument_count, call.reuses_input_scratch()),
         }
     }
 

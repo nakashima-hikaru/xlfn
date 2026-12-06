@@ -11,7 +11,7 @@ use super::task::{ActiveReservation, AsyncTask, TaskControl, TaskControlBatch, T
 #[cfg(any(test, all(feature = "bench-internals", feature = "async-builtin")))]
 use crate::cancellation::CancellationSource;
 use crate::cancellation::{TaskCancellationAuthority, TaskCancellationOwner};
-use crate::sync::{Condvar, Mutex, MutexGuard};
+use crate::sync::{Mutex, MutexGuard};
 use crate::{XllError, XllResult};
 use crossbeam_utils::CachePadded;
 use quiescent::drain_gate::{DEFAULT_STRIPE_COUNT, StripedDrainGate, current_thread_stripe};
@@ -65,9 +65,8 @@ impl PublicationLock {
 
 /// Framework task ownership, independent of any executor implementation.
 ///
-/// Calculation pins retain their allocation, while active task accounting
-/// retains this registry. `activity` additionally drains the final release
-/// tail before its unique owner can reclaim the registry.
+/// Calculation pins retain their allocation. `active_tasks` enforces the
+/// exact quota and `activity` retains the registry through final task cleanup.
 pub(crate) struct TaskRegistry {
     pub(super) active_tasks: CachePadded<AtomicUsize>,
     next_id: CachePadded<AtomicU64>,
@@ -82,8 +81,6 @@ pub(crate) struct TaskRegistry {
     transition: Mutex<()>,
     pub(super) control: Mutex<RegistryControl>,
     pub(super) activity: StripedDrainGate<DEFAULT_STRIPE_COUNT>,
-    pub(super) idle_lock: Mutex<()>,
-    pub(super) idle: Condvar,
     pub(crate) observer: crate::shutdown_trace::ObservationSink,
     #[cfg(test)]
     pub(crate) after_publish_hook: Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>>,
@@ -275,7 +272,12 @@ impl<'a> RegistryClose<'a, CancellationPending> {
 
 impl<'a> RegistryClose<'a, TasksCancelled> {
     pub(crate) fn wait(self) -> RegistryClose<'a, TasksDrained> {
-        self.claim.registry().wait_idle();
+        let registry = self.claim.registry();
+        let Ok(drained) = registry.activity.control().wait_if_sealed() else {
+            xlfn_common::invariant::fail_stop();
+        };
+        debug_assert_eq!(registry.active_tasks.load(Ordering::Acquire), 0);
+        drop(drained);
         RegistryClose {
             state: TasksDrained,
             claim: self.claim,
@@ -287,11 +289,14 @@ impl<'a> RegistryClose<'a, TasksCancelled> {
         self,
         timeout: std::time::Duration,
     ) -> XllResult<RegistryClose<'a, TasksDrained>> {
-        if !self.claim.registry().wait_idle_timeout(timeout) {
+        let registry = self.claim.registry();
+        let (_control, idle) = registry.activity.control().wait_idle_timeout(timeout);
+        if !idle {
             return Err(crate::error::construct::internal(
                 crate::diagnostics::catalog::ASYNC_TIME,
             ));
         }
+        debug_assert_eq!(registry.active_tasks.load(Ordering::Acquire), 0);
         Ok(RegistryClose {
             state: TasksDrained,
             claim: self.claim,
@@ -321,8 +326,6 @@ impl TaskRegistry {
             transition: Mutex::new(()),
             control: Mutex::new(RegistryControl::new(initial)),
             activity: StripedDrainGate::new_sealed(),
-            idle_lock: Mutex::new(()),
-            idle: Condvar::new(),
             observer: crate::shutdown_trace::ObservationSink::new(),
             #[cfg(test)]
             after_publish_hook: Mutex::new(None),
@@ -503,29 +506,16 @@ impl TaskRegistry {
         })
     }
 
+    // These fixtures stop their submitters before waiting and can submit again
+    // afterwards. An open-gate observation grants no shutdown authority.
+    #[cfg(all(feature = "async-builtin", any(test, feature = "bench-internals")))]
     pub(crate) fn wait_idle(&self) {
-        let mut lock = self.idle_lock.lock();
-        while self.active_tasks.load(Ordering::Acquire) != 0 {
-            self.idle.wait(&mut lock);
-        }
-        drop(lock);
-        drop(self.activity.control().wait_idle());
-    }
-
-    #[cfg(all(test, feature = "async-builtin"))]
-    pub(crate) fn wait_idle_timeout(&self, timeout: std::time::Duration) -> bool {
-        let deadline = std::time::Instant::now() + timeout;
-        let mut lock = self.idle_lock.lock();
-        while self.active_tasks.load(Ordering::Acquire) != 0 {
-            let now = std::time::Instant::now();
-            if now >= deadline {
-                return false;
+        loop {
+            drop(self.activity.control().wait_idle());
+            if self.active_tasks.load(Ordering::Acquire) == 0 {
+                return;
             }
-            self.idle.wait_for(&mut lock, deadline - now);
         }
-        drop(lock);
-        drop(self.activity.control().wait_idle());
-        true
     }
 
     #[cfg(all(test, feature = "async-builtin"))]

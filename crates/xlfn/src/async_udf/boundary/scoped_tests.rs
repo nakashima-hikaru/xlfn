@@ -358,13 +358,7 @@ fn run(mode: Mode, instrumented: bool, cancel_before_poll: bool, reenter: bool) 
         assert_eq!(payload_drops.load(Ordering::Relaxed), 0);
         lifecycle.cancel_calculation(CalculationEpoch::INITIAL);
     }
-    {
-        let shared = lifecycle.registry();
-        let mut wait = shared.idle_lock.lock();
-        while shared.active_tasks.load(Ordering::Acquire) != 0 {
-            shared.idle.wait(&mut wait);
-        }
-    }
+    assert!(lifecycle.wait_idle());
     assert!(lifecycle.close().unwrap().issues.is_empty());
     assert_eq!(payload_drops.load(Ordering::Relaxed), 1);
     assert_eq!(

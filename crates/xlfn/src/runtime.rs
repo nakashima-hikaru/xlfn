@@ -611,6 +611,7 @@ impl<A: crate::Addin, P: UnloadPolicy<A>> Runtime<A, P> {
         Ok(CallGuard {
             diagnostics: &self.diagnostics,
             admission,
+            reuse_input_scratch: !P::PHYSICAL,
             _observation: observation,
         })
     }
@@ -629,6 +630,7 @@ impl<A: crate::Addin, P: UnloadPolicy<A>> Runtime<A, P> {
             call: CallGuard {
                 diagnostics: &self.diagnostics,
                 admission,
+                reuse_input_scratch: !P::PHYSICAL,
                 _observation: self.observer().observe_call(),
             },
         })
@@ -952,12 +954,18 @@ impl<'call, A: crate::Addin> std::ops::Deref for AsyncCallGuard<'call, A> {
 pub struct CallGuard<'runtime, A: crate::Addin> {
     diagnostics: &'runtime crate::diagnostics::DiagnosticHistory,
     admission: GenerationAdmission<'runtime, A>,
+    // A physically unloadable DLL cannot leave owned TLS on Excel threads.
+    reuse_input_scratch: bool,
     _observation: observer::CallObservation<'runtime>,
 }
 
 impl<A: crate::Addin> CallGuard<'_, A> {
     pub(crate) fn diagnostics(&self) -> &crate::diagnostics::DiagnosticHistory {
         self.diagnostics
+    }
+
+    pub(crate) fn reuses_input_scratch(&self) -> bool {
+        self.reuse_input_scratch
     }
 
     #[must_use]

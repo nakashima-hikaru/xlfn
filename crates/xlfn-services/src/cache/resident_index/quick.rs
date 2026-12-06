@@ -16,9 +16,12 @@ use foldhash::quality::RandomState;
 use quick_cache::sync::{Cache, DefaultLifecycle};
 #[cfg(target_os = "linux")]
 use quick_cache::unsync::{Cache, DefaultLifecycle};
-use quick_cache::{OptionsBuilder, Weighter};
+use quick_cache::{Options, OptionsBuilder, Weighter};
 use std::borrow::Borrow;
 use std::hash::{BuildHasher, Hash, Hasher};
+
+#[cfg(any(test, feature = "bench-internals"))]
+mod sharded;
 
 #[derive(Clone)]
 struct EntryWeight;
@@ -71,6 +74,11 @@ type PolicyHashBuilder = IdentityHashBuilder;
 type PolicyCache<K, V> =
     Cache<HashedKey<ResidentKey<K>>, ResidentEntry<V>, EntryWeight, PolicyHashBuilder>;
 
+#[cfg(not(target_os = "linux"))]
+type SingleCache<K, V> = PolicyCache<K, V>;
+#[cfg(target_os = "linux")]
+type SingleCache<K, V> = crate::sync::RwLock<PolicyCache<K, V>>;
+
 /// Only invoke user Hash before taking policy locks. Both backends rehash
 /// stored keys under a lock during operations such as growth and eviction;
 /// those paths must hash only this precomputed scalar.
@@ -110,14 +118,28 @@ impl<K: Eq> quick_cache::Equivalent<HashedKey<ResidentKey<K>>> for HashedKey<&Ve
 }
 
 pub(super) struct QuickResidentIndex<K, V> {
-    #[cfg(not(target_os = "linux"))]
-    cache: PolicyCache<K, V>,
+    policy: Policy<K, V>,
+    hash_builder: RandomState,
+}
+
+enum Policy<K, V> {
     // Linux/Miri cannot use Quick Cache's older parking_lot backend. Its std
     // fallback poisons after key equality panics, including during final clear.
-    // Own synchronization with the same non-poisoning lock as the rest of xlfn.
-    #[cfg(target_os = "linux")]
-    cache: crate::sync::RwLock<PolicyCache<K, V>>,
-    hash_builder: RandomState,
+    // SingleCache uses xlfn's non-poisoning lock on that platform.
+    Single(SingleCache<K, V>),
+    #[cfg(any(test, feature = "bench-internals"))]
+    Sharded(sharded::ShardedPolicy<K, V>),
+}
+
+fn options(capacity: u64, estimated: usize) -> Options {
+    OptionsBuilder::new()
+        .shards(1)
+        .estimated_items_capacity(estimated)
+        .weight_capacity(capacity)
+        // The default 97% hot quota rejects a single full-budget entry.
+        .hot_allocation(1.0)
+        .build()
+        .expect("valid resident cache options")
 }
 
 impl<K, V> QuickResidentIndex<K, V>
@@ -131,50 +153,63 @@ where
         let estimated = usize::try_from(capacity)
             .unwrap_or(usize::MAX)
             .clamp(1, 1024);
-        let options = OptionsBuilder::new()
-            .shards(1)
-            .estimated_items_capacity(estimated)
-            .weight_capacity(capacity)
-            // The default 97% hot quota rejects a single full-budget entry,
-            // even with one shard. Preserve eligibility up to shard capacity.
-            .hot_allocation(1.0)
-            .build()
-            .expect("valid resident cache options");
         // Only the keyed 64-bit output from hash_builder reaches the policy
         // table. User-provided Hash still runs before taking locks.
         let cache = Cache::with_options(
-            options,
+            options(capacity, estimated),
             EntryWeight,
             PolicyHashBuilder::default(),
             DefaultLifecycle::default(),
         );
+        #[cfg(target_os = "linux")]
+        let cache = crate::sync::RwLock::new(cache);
         Self {
-            #[cfg(not(target_os = "linux"))]
-            cache,
-            #[cfg(target_os = "linux")]
-            cache: crate::sync::RwLock::new(cache),
+            policy: Policy::Single(cache),
             hash_builder: RandomState::default(),
         }
     }
 
+    #[cfg(any(test, feature = "bench-internals"))]
+    pub(super) fn sharded(capacity: u64, representative_weight: std::num::NonZeroU64) -> Self {
+        match sharded::ShardedPolicy::new(capacity, representative_weight) {
+            Some(policy) => Self {
+                policy: Policy::Sharded(policy),
+                hash_builder: RandomState::default(),
+            },
+            None => Self::new(capacity),
+        }
+    }
+
     #[cfg(not(target_os = "linux"))]
-    fn with_cache_read<T>(&self, operation: impl FnOnce(&PolicyCache<K, V>) -> T) -> T {
-        operation(&self.cache)
+    fn with_cache_read<T>(
+        cache: &SingleCache<K, V>,
+        operation: impl FnOnce(&PolicyCache<K, V>) -> T,
+    ) -> T {
+        operation(cache)
     }
 
     #[cfg(target_os = "linux")]
-    fn with_cache_read<T>(&self, operation: impl FnOnce(&PolicyCache<K, V>) -> T) -> T {
-        operation(&self.cache.read())
+    fn with_cache_read<T>(
+        cache: &SingleCache<K, V>,
+        operation: impl FnOnce(&PolicyCache<K, V>) -> T,
+    ) -> T {
+        operation(&cache.read())
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn with_cache_write<T>(&self, operation: impl FnOnce(&PolicyCache<K, V>) -> T) -> T {
-        operation(&self.cache)
+    fn with_cache_write<T>(
+        cache: &SingleCache<K, V>,
+        operation: impl FnOnce(&PolicyCache<K, V>) -> T,
+    ) -> T {
+        operation(cache)
     }
 
     #[cfg(target_os = "linux")]
-    fn with_cache_write<T>(&self, operation: impl FnOnce(&mut PolicyCache<K, V>) -> T) -> T {
-        operation(&mut self.cache.write())
+    fn with_cache_write<T>(
+        cache: &SingleCache<K, V>,
+        operation: impl FnOnce(&mut PolicyCache<K, V>) -> T,
+    ) -> T {
+        operation(&mut cache.write())
     }
 
     pub(super) fn hash<Q: Hash + ?Sized>(&self, key: &VersionedKeyRef<'_, Q>) -> u64 {
@@ -187,39 +222,78 @@ where
         Q: Eq + ?Sized,
     {
         let key = &HashedKey { hash, key };
-        self.with_cache_read(|cache| cache.get(key).map(|entry| entry.snapshot()))
+        match &self.policy {
+            Policy::Single(cache) => {
+                Self::with_cache_read(cache, |cache| cache.get(key).map(|entry| entry.snapshot()))
+            }
+            #[cfg(any(test, feature = "bench-internals"))]
+            Policy::Sharded(cache) => cache.get(key),
+        }
     }
 
     pub(super) fn insert_resident(&self, key: ResidentKey<K>, hash: u64, entry: ResidentEntry<V>) {
         let key = HashedKey { hash, key };
-        self.with_cache_write(|cache| cache.insert(key, entry));
+        match &self.policy {
+            Policy::Single(cache) => {
+                Self::with_cache_write(cache, |cache| cache.insert(key, entry))
+            }
+            #[cfg(any(test, feature = "bench-internals"))]
+            Policy::Sharded(cache) => cache.insert(key, entry),
+        }
     }
 
     pub(super) fn invalidate(&self, key: &VersionedKey<K>, hash: u64) {
         let key = &HashedKey { hash, key };
-        self.with_cache_write(|cache| drop(cache.remove(key)));
+        match &self.policy {
+            Policy::Single(cache) => Self::with_cache_write(cache, |cache| drop(cache.remove(key))),
+            #[cfg(any(test, feature = "bench-internals"))]
+            Policy::Sharded(cache) => cache.invalidate(key),
+        }
     }
 
     pub(super) fn invalidate_before(&self, epoch: u64) {
-        self.with_cache_write(|cache| {
-            cache.retain(|key, _| key.key.get().epoch >= epoch);
-        });
+        match &self.policy {
+            Policy::Single(cache) => Self::with_cache_write(cache, |cache| {
+                cache.retain(|key, _| key.key.get().epoch >= epoch)
+            }),
+            #[cfg(any(test, feature = "bench-internals"))]
+            Policy::Sharded(cache) => cache.invalidate_before(epoch),
+        }
     }
 
     pub(super) fn clear(&self) {
-        self.with_cache_write(|cache| cache.clear());
+        match &self.policy {
+            Policy::Single(cache) => Self::with_cache_write(cache, |cache| cache.clear()),
+            #[cfg(any(test, feature = "bench-internals"))]
+            Policy::Sharded(cache) => cache.clear(),
+        }
     }
 
     pub(super) fn resident_count(&self) -> u64 {
-        self.with_cache_read(|cache| cache.len() as u64)
+        match &self.policy {
+            Policy::Single(cache) => Self::with_cache_read(cache, |cache| cache.len() as u64),
+            #[cfg(any(test, feature = "bench-internals"))]
+            Policy::Sharded(cache) => cache.sum(|cache| cache.len() as u64),
+        }
     }
 
     pub(super) fn resident_weight(&self) -> u64 {
-        self.with_cache_read(|cache| cache.weight())
+        match &self.policy {
+            Policy::Single(cache) => Self::with_cache_read(cache, |cache| cache.weight()),
+            #[cfg(any(test, feature = "bench-internals"))]
+            Policy::Sharded(cache) => cache.sum(|cache| cache.weight()),
+        }
     }
 
     #[cfg(feature = "bench-internals")]
     pub(super) fn estimated_index_bytes(&self) -> usize {
-        self.with_cache_read(|cache| cache.memory_used().total())
+        match &self.policy {
+            Policy::Single(cache) => {
+                Self::with_cache_read(cache, |cache| cache.memory_used().total())
+            }
+            Policy::Sharded(cache) => {
+                cache.sum(|cache| cache.memory_used().total() as u64) as usize
+            }
+        }
     }
 }

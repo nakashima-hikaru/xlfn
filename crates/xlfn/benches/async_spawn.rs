@@ -121,6 +121,34 @@ fn concurrent_spawns(c: &mut Criterion) {
     }
     group_reschedule.finish();
 
+    let mut group_mixed = c.benchmark_group("async_spawn/mixed_reschedule_and_drain");
+    group_mixed.measurement_time(benchmark_measurement_time());
+    for workers in [1, 4, 16] {
+        for producers in [1, 4, 16] {
+            let attempts = producers * MATRIX_ITERATIONS_PER_THREAD;
+            group_mixed.throughput(Throughput::Elements(attempts as u64));
+            group_mixed.bench_with_input(
+                BenchmarkId::new(format!("workers_{workers}"), producers),
+                &(workers, producers),
+                |b, &(workers, producers)| {
+                    let benchmark = AsyncSpawnBenchmark::new_with_kind(
+                        workers,
+                        producers,
+                        AsyncSpawnKind::MixedReschedule(RESCHEDULE_YIELDS),
+                    );
+                    b.iter(|| {
+                        let result = benchmark.run_and_drain(MATRIX_ITERATIONS_PER_THREAD);
+                        assert_eq!(result.other_errors, 0);
+                        assert_eq!(result.overloaded, 0);
+                        assert_eq!(result.accepted, attempts);
+                        std::hint::black_box(result);
+                    });
+                },
+            );
+        }
+    }
+    group_mixed.finish();
+
     let mut group_drain = c.benchmark_group("async_spawn/spawn_and_drain");
     group_drain.measurement_time(benchmark_measurement_time());
 

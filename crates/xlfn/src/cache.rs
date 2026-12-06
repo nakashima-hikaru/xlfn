@@ -230,6 +230,24 @@ where
         }
     }
 
+    #[cfg(feature = "bench-internals")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_sharded_resident_index_for_benchmark(
+        weight_budget: CacheBudget,
+        weigher: fn(&V) -> usize,
+        representative_weight: std::num::NonZeroU64,
+    ) -> Self {
+        Self {
+            inner: services::CalculationCache::with_sharded_resident_index_for_benchmark(
+                weight_budget,
+                weigher,
+                representative_weight,
+                report_drop_panic,
+            ),
+        }
+    }
+
     #[inline]
     #[cfg(feature = "bench-internals")]
     #[must_use]

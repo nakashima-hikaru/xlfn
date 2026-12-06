@@ -9,17 +9,17 @@ use std::marker::PhantomData;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::task::{Context, Poll};
 
 #[cfg(feature = "bench-internals")]
 pub(crate) mod benchmark;
 
-const STATE_RUNNING: u8 = 0;
-const STATE_CANCELED: u8 = 1;
-const STATE_DELIVERING: u8 = 2;
-#[cfg(feature = "async")]
-const STATE_DONE: u8 = 3;
+mod state;
+use state::SlotState;
+
+const GENERATION_BITS: u32 = 60;
+type PackedSlotState = SlotState<GENERATION_BITS, AtomicU64>;
 
 /// Scope whose termination can request cooperative cancellation of a task.
 ///
@@ -38,16 +38,13 @@ pub enum CancellationGuarantee {
 }
 
 struct CancellationSlot {
-    generation: AtomicU64,
-    cancelled: AtomicBool,
-    delivery_state: AtomicU8,
-    // Slot reuse and every generation-dependent mutation share this lock. A
-    // token's optimistic atomic check never authorizes a mutation by itself.
+    state: PackedSlotState,
+    // Reset and detachment serialize with registration. Delivery changes only
+    // the packed word and needs no waiter lock.
     waiters: Mutex<SlotWaiters>,
 }
 
 struct SlotWaiters {
-    generation: u64,
     next_id: std::num::NonZeroU64,
     entries: FxHashMap<std::num::NonZeroU64, std::task::Waker>,
     // One framework task per source. Public cancellation waiters remain an
@@ -80,19 +77,20 @@ impl CancellationSlot {
     /// Both explicit cancellation and loss of the unique source terminate the
     /// same scope. The caller holds this slot's waiter lock through transition
     /// and detachment; arbitrary wakers run only after releasing all locks.
-    fn cancel_locked(&self, waiters: &mut SlotWaiters) -> DetachedWaiters {
-        let _ = self.delivery_state.compare_exchange(
-            STATE_RUNNING,
-            STATE_CANCELED,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        );
-        self.cancelled.store(true, Ordering::Release);
-        DetachedWaiters {
+    fn cancel_locked(
+        &self,
+        waiters: &mut SlotWaiters,
+        generation: u64,
+        release: bool,
+    ) -> Option<DetachedWaiters> {
+        if !self.state.cancel(generation, release) {
+            return None;
+        }
+        Some(DetachedWaiters {
             entries: std::mem::take(&mut waiters.entries),
             #[cfg(feature = "async")]
             task_waker: waiters.task_waker.take(),
-        }
+        })
     }
 }
 
@@ -138,31 +136,21 @@ impl CancellationRegistry {
             // SAFETY: slots remain allocated for the lifetime of the process.
             let slot = unsafe { slot_ptr.as_ref() };
             let mut waiters = slot.waiters.lock();
-            let generation = waiters
-                .generation
-                .checked_add(1)
-                .expect("free slot generation");
             debug_assert!(waiters.entries.is_empty());
             #[cfg(feature = "async")]
             {
                 debug_assert!(waiters.task_waker.is_none());
             }
-            waiters.generation = generation;
             waiters.next_id = std::num::NonZeroU64::MIN;
-            slot.generation.store(generation, Ordering::Release);
-            slot.cancelled.store(false, Ordering::Release);
-            slot.delivery_state.store(STATE_RUNNING, Ordering::Release);
+            let generation = slot.state.recycle().expect("free slot generation");
             (slot_ptr, generation, Self::slot_id(shard, index))
         } else {
             let index =
                 u32::try_from(state.slots.len()).expect("cancellation slot index exhausted");
             let slot_id = Self::slot_id(shard, index);
             let slot = PublishedOwner::new(CancellationSlot {
-                generation: AtomicU64::new(1),
-                cancelled: AtomicBool::new(false),
-                delivery_state: AtomicU8::new(STATE_RUNNING),
+                state: PackedSlotState::new(1),
                 waiters: Mutex::new(SlotWaiters {
-                    generation: 1,
                     next_id: std::num::NonZeroU64::MIN,
                     entries: FxHashMap::default(),
                     #[cfg(feature = "async")]
@@ -204,18 +192,16 @@ impl CancellationRegistry {
         let index = slot_index >> CANCELLATION_SHARD_BITS;
         // SAFETY: slots remain allocated for the lifetime of the process.
         let slot = unsafe { slot_ptr.as_ref() };
-        let waiters = {
+        let detached = {
             let mut waiters = slot.waiters.lock();
-            if waiters.generation != expected_gen {
-                return;
-            }
-            slot.cancel_locked(&mut waiters)
+            slot.cancel_locked(&mut waiters, expected_gen, true)
         };
+        let Some(waiters) = detached else { return };
         // A wrapped generation could make a process-live old token valid
         // again. Exhausted slots remain allocated, but are never reused.
         // Returning the index after cancel_locked publishes cancellation avoids
         // nesting slot.waiters under shards[shard].
-        if expected_gen != u64::MAX {
+        if expected_gen != PackedSlotState::MAX_GENERATION {
             let mut state = self.shards[shard].lock();
             state.free.push(index);
         }
@@ -286,12 +272,11 @@ impl CancellationSource {
         let slot = unsafe { self.slot.as_ref() };
         let detached = {
             let mut waiters = slot.waiters.lock();
-            if waiters.generation != self.generation {
-                return;
-            }
-            slot.cancel_locked(&mut waiters)
+            slot.cancel_locked(&mut waiters, self.generation, false)
         };
-        detached.wake();
+        if let Some(detached) = detached {
+            detached.wake();
+        }
     }
 }
 
@@ -381,9 +366,7 @@ impl TaskCancellationRegistration {
     pub(crate) fn is_cancelled(&self) -> bool {
         // SAFETY: slots are process-stable independently of source ownership.
         let slot = unsafe { self.slot.as_ref() };
-        slot.generation.load(Ordering::Acquire) != self.generation
-            || slot.cancelled.load(Ordering::Acquire)
-            || slot.generation.load(Ordering::Acquire) != self.generation
+        slot.state.load().is_cancelled(self.generation)
     }
 
     /// Registers after a pending poll and closes the check/register race.
@@ -416,7 +399,7 @@ impl TaskCancellationRegistration {
         let slot = unsafe { self.slot.as_ref() };
         if self.registered_waker.is_some() {
             let waiters = slot.waiters.lock();
-            if waiters.generation != self.generation || self.is_cancelled() {
+            if slot.state.load().is_cancelled(self.generation) {
                 self.registered_waker = None;
                 return Poll::Ready(());
             }
@@ -435,7 +418,7 @@ impl TaskCancellationRegistration {
         let mut replacement = Some(context.waker().clone());
         let detached = {
             let mut waiters = slot.waiters.lock();
-            if waiters.generation != self.generation || self.is_cancelled() {
+            if slot.state.load().is_cancelled(self.generation) {
                 self.registered_waker = None;
                 None
             } else {
@@ -469,7 +452,7 @@ impl Drop for TaskCancellationRegistration {
         let slot = unsafe { self.slot.as_ref() };
         let detached = {
             let mut waiters = slot.waiters.lock();
-            if waiters.generation == self.generation {
+            if slot.state.load().generation() == self.generation {
                 waiters.task_waker.take()
             } else {
                 None
@@ -493,52 +476,26 @@ impl CancellationToken {
     pub fn is_cancelled(&self) -> bool {
         // SAFETY: slot memory is stable for the lifetime of the process.
         let slot = unsafe { self.slot.as_ref() };
-        if slot.generation.load(Ordering::Acquire) != self.generation {
-            return true;
-        }
-        slot.cancelled.load(Ordering::Acquire)
-            || slot.delivery_state.load(Ordering::Acquire) == STATE_CANCELED
-            // If the reads observed reset fields, the generation published
-            // before those release stores must also be observed here.
-            || slot.generation.load(Ordering::Acquire) != self.generation
+        slot.state.load().is_cancelled(self.generation)
     }
 
     /// Linearizes delivery vs cancellation using CAS on the delivery state machine.
     ///
-    /// Transitions from RUNNING -> DELIVERING if cancellation has not claimed CANCELED.
+    /// Claims delivery if the exact generation is running and uncancelled.
     /// Returns true if this delivery caller won the right to deliver the result.
     #[cfg(feature = "async")]
     #[must_use]
     pub(crate) fn try_start_delivery(&self) -> bool {
         // SAFETY: slot memory is stable for the lifetime of the process.
         let slot = unsafe { self.slot.as_ref() };
-        let waiters = slot.waiters.lock();
-        if waiters.generation != self.generation {
-            return false;
-        }
-        slot.delivery_state
-            .compare_exchange(
-                STATE_RUNNING,
-                STATE_DELIVERING,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            )
-            .is_ok()
+        slot.state.start_delivery(self.generation)
     }
 
     #[cfg(feature = "async")]
     pub(crate) fn finish_delivery(&self) {
         // SAFETY: slot memory is stable for the lifetime of the process.
         let slot = unsafe { self.slot.as_ref() };
-        let waiters = slot.waiters.lock();
-        if waiters.generation == self.generation {
-            let _ = slot.delivery_state.compare_exchange(
-                STATE_DELIVERING,
-                STATE_DONE,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            );
-        }
+        slot.state.finish_delivery(self.generation);
     }
 
     #[must_use]
@@ -608,14 +565,15 @@ impl Cancelled<'_> {
         let mut replacement = Some(context.waker().clone());
         before_lock();
         let mut waiters = slot.waiters.lock();
-        if waiters.generation != self.token.generation {
+        let snapshot = slot.state.load();
+        if snapshot.generation() != self.token.generation {
             self.waiter_id = None;
             self.registered_waker = None;
             return Poll::Ready(());
         }
         let detached;
         let result;
-        if self.token.is_cancelled() {
+        if snapshot.is_cancelled(self.token.generation) {
             self.registered_waker = None;
             detached = self
                 .waiter_id
@@ -655,7 +613,7 @@ impl Cancelled<'_> {
             let slot = unsafe { self.token.slot.as_ref() };
             let detached = {
                 let mut waiters = slot.waiters.lock();
-                if waiters.generation == self.token.generation {
+                if slot.state.load().generation() == self.token.generation {
                     waiters.entries.remove(&waiter_id)
                 } else {
                     None
@@ -677,7 +635,7 @@ mod tests {
     use super::*;
     use futures_util::task::{ArcWake, noop_waker, waker};
     use std::sync::Arc as StdArc;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     // Isolate slot-reuse tests from allocations in concurrently running tests.
     // Every token/future is dropped before this fixture's registry.
@@ -1277,12 +1235,9 @@ mod tests {
         assert!(token.is_cancelled());
         // SAFETY: cancellation slots remain allocated for the process lifetime.
         let slot = unsafe { token.slot.as_ref() };
-        assert_eq!(
-            slot.delivery_state.load(Ordering::Acquire),
-            STATE_DELIVERING
-        );
+        assert_eq!(slot.state.load().phase(), state::DELIVERING);
         token.finish_delivery();
-        assert_eq!(slot.delivery_state.load(Ordering::Acquire), STATE_DONE);
+        assert_eq!(slot.state.load().phase(), state::DONE);
         assert!(!token.try_start_delivery());
     }
 
@@ -1407,7 +1362,8 @@ mod tests {
         assert_ne!(first, second);
         registry.release(second_id, second_generation);
         // SAFETY: the local registry retains both slot allocations.
-        assert!(!unsafe { first.as_ref() }.cancelled.load(Ordering::Acquire));
+        let first_slot = unsafe { first.as_ref() };
+        assert!(!first_slot.state.load().is_cancelled(first_generation));
         let (reused, generation, id) = registry.allocate_in_shard(CANCELLATION_SHARDS - 1);
         assert_eq!(reused, second);
         assert_eq!(id, second_id);
@@ -1542,7 +1498,7 @@ mod tests {
         assert!(
             future
                 .poll_before_lock(&mut Context::from_waker(&noop), || {
-                    slot.cancelled.store(true, Ordering::Release);
+                    assert!(slot.state.cancel(token.generation, false));
                 })
                 .is_ready()
         );
@@ -1694,12 +1650,9 @@ mod tests {
         old_token.finish_delivery();
         // SAFETY: the registry outlives its tokens.
         let slot = unsafe { token.slot.as_ref() };
-        assert_eq!(
-            slot.delivery_state.load(Ordering::Acquire),
-            STATE_DELIVERING
-        );
+        assert_eq!(slot.state.load().phase(), state::DELIVERING);
         token.finish_delivery();
-        assert_eq!(slot.delivery_state.load(Ordering::Acquire), STATE_DONE);
+        assert_eq!(slot.state.load().phase(), state::DONE);
     }
 
     #[test]
@@ -1708,9 +1661,8 @@ mod tests {
         let (slot_ptr, _, index) = registry.allocate();
         // SAFETY: the registry owns this slot for the duration of the test.
         let slot = unsafe { slot_ptr.as_ref() };
-        slot.generation.store(u64::MAX, Ordering::Release);
-        slot.waiters.lock().generation = u64::MAX;
-        registry.release(index, u64::MAX);
+        slot.state.force_last_generation();
+        registry.release(index, PackedSlotState::MAX_GENERATION);
         let (next, generation, _) = registry.allocate();
         assert_ne!(next, slot_ptr);
         assert_eq!(generation, 1);

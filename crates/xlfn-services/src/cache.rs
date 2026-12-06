@@ -1504,8 +1504,31 @@ where
         weigher: fn(&V) -> usize,
         report: CachePanicReporter,
     ) -> Self {
+        let index = ResidentIndex::with_reporter(weight_budget.get() as u64, report);
+        Self::with_index(weight_budget, weigher, report, index)
+    }
+
+    #[cfg(any(test, feature = "bench-internals"))]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_sharded_resident_index_for_benchmark(
+        weight_budget: CacheBudget,
+        weigher: fn(&V) -> usize,
+        representative_weight: std::num::NonZeroU64,
+        report: CachePanicReporter,
+    ) -> Self {
+        let index =
+            ResidentIndex::sharded(weight_budget.get() as u64, representative_weight, report);
+        Self::with_index(weight_budget, weigher, report, index)
+    }
+
+    fn with_index(
+        weight_budget: CacheBudget,
+        weigher: fn(&V) -> usize,
+        report: CachePanicReporter,
+        index: ResidentIndex<K, V>,
+    ) -> Self {
         let weight_budget = weight_budget.get();
-        let capacity = u64::try_from(weight_budget).unwrap_or(u64::MAX);
         Self {
             weight_budget,
             weigher,
@@ -1515,7 +1538,7 @@ where
                 CacheLookupDomain::with_reporter(report),
             ),
             clear_lock: Mutex::new(()),
-            index: ResidentIndex::with_reporter(capacity, report),
+            index,
             report,
             #[cfg(test)]
             follower_hook: None,
@@ -1585,13 +1608,9 @@ where
         }
     }
 
-    fn maintain(&self, mutation: bool) {
+    fn maintain_values(&self, mutation: bool) {
         // A read inside an initializer must not run another value's Drop
         // while the index is still coordinating that initializer.
-        // Keys can be retired while a value remains pinned by a lease. Their
-        // queue is independent of the value-domain debt and also needs reads
-        // to make progress after a deferred or unwinding mutation.
-        self.maintain_keys();
         let nodes = self.domain.pending_nodes.load(Ordering::Relaxed);
         if nodes == 0 {
             return;
@@ -1673,7 +1692,7 @@ where
         K: std::borrow::Borrow<Q>,
         Q: Hash + Eq + ?Sized,
     {
-        let _operation = CacheOperationGuard::enter();
+        let operation = CacheOperationGuard::enter();
         let epoch = self.generation.snapshot();
         let resident = self.index.prepare(&VersionedKeyRef { epoch, key });
         let lease = self
@@ -1681,7 +1700,11 @@ where
             .enter()
             .ok()
             .and_then(|permit| self.get_prepared(key, epoch, &resident, permit));
-        self.maintain(false);
+        self.maintain_values(false);
+        drop(operation);
+        // A key can retire while its value remains pinned by a lease. Service
+        // the key queue even on read hits and when there is no value debt.
+        self.maintain_keys();
         lease
     }
 
@@ -1842,7 +1865,7 @@ where
         // an outer lookup still holds admission. Never wait for readers
         // during unwinding: a key callback may have invoked this operation
         // while holding a permit.
-        let _reclaim_on_unwind = std::mem::DropGuard::new(self, |cache| {
+        let reclaim_on_unwind = std::mem::DropGuard::new(self, |cache| {
             if std::thread::panicking() {
                 let _ = catch_no_unwind(AssertUnwindSafe(|| {
                     cache.maintain_keys();
@@ -1851,21 +1874,36 @@ where
             }
         });
 
-        let _operation = CacheOperationGuard::enter();
-        let mut key = key;
+        let result = {
+            let _operation = CacheOperationGuard::enter();
+            self.get_or_try_insert_in_operation(key, weight, compute, epoch)
+        };
+        // Release the operation's locks, readers, initializer and user inputs
+        // before detaching resident keys. A nested operation still defers the
+        // owned batch to the outer operation, even across different caches.
+        self.maintain_keys();
+        std::mem::DropGuard::dismiss(reclaim_on_unwind);
+        result
+    }
+
+    fn get_or_try_insert_in_operation<'a, Q, F, W>(
+        &'a self,
+        mut key: RequestKey<'_, K, Q>,
+        weight: W,
+        compute: F,
+        epoch: u64,
+    ) -> XllResult<CacheLease<'a, V>>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+        F: FnOnce() -> XllResult<V>,
+        W: FnOnce(&V) -> usize,
+    {
         let mut compute_opt = Some(compute);
         let mut weight_opt = Some(weight);
         let (resident_request, hit) = self.first_lookup(key.get(), epoch);
         if let Some(lease) = hit {
-            self.maintain(false);
-            // Drop all user-owned inputs and the operation guard before
-            // dismissing unwind reclamation so any panicking destructor still
-            // triggers cleanup.
-            drop(weight_opt);
-            drop(compute_opt);
-            drop(key);
-            drop(_operation);
-            std::mem::DropGuard::dismiss(_reclaim_on_unwind);
+            self.maintain_values(false);
             return Ok(lease);
         }
 
@@ -1886,7 +1924,7 @@ where
                         self.get_prepared(lookup, epoch, &resident_request, permit)
                     }) {
                         drop(flights);
-                        self.maintain(false);
+                        self.maintain_values(false);
                         return Ok(lease);
                     }
                     let query = VersionedKeyRef { epoch, key: lookup };
@@ -1918,7 +1956,7 @@ where
                         FlightState::Finished(Err(err)) => {
                             let error = (**err).clone();
                             drop(state);
-                            self.maintain(false);
+                            self.maintain_values(false);
                             return Err(error);
                         }
                         FlightState::Retry => {
@@ -1939,7 +1977,7 @@ where
                 let node = unsafe { node_ptr.0.as_ref() };
                 match node.try_acquire_pin() {
                     Ok(true) => {
-                        self.maintain(false);
+                        self.maintain_values(false);
                         return Ok(CacheLease {
                             node: node_ptr.0,
                             _marker: PhantomData,
@@ -2008,7 +2046,7 @@ where
                     guard.complete(Ok((anchor, w)));
 
                     drop(_active);
-                    self.maintain(true);
+                    self.maintain_values(true);
 
                     // 5. Creator pin transfers seamlessly to returned CacheLease.
                     return Ok(creator_guard.into_lease());
@@ -2018,7 +2056,7 @@ where
                     guard.complete(Err(error));
 
                     drop(_active);
-                    self.maintain(true);
+                    self.maintain_values(true);
 
                     return Err(err);
                 }

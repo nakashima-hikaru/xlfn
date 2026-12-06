@@ -13,7 +13,8 @@ fn numeric_fingerprint_breakdown(c: &mut Criterion) {
         let mut raw = RawArgumentIngressBenchmark::number_matrix(rows, columns);
         let shape = format!("{rows}x{columns}");
         let digest = fp12.run_identity();
-        assert_eq!(digest, fp12.run_fingerprint_only(), "FP12 {shape}");
+        assert_eq!(digest, fp12.run_fingerprint_only(false), "FP12 {shape}");
+        assert_eq!(digest, fp12.run_fingerprint_only(true), "FP12 {shape}");
         assert_eq!(
             digest,
             raw.run_borrowed_numeric_matrix_prepared(false),
@@ -27,7 +28,10 @@ fn numeric_fingerprint_breakdown(c: &mut Criterion) {
             b.iter(|| fp12.run_plain());
         });
         group.bench_function(format!("{shape}/fp12_fingerprint_only"), |b| {
-            b.iter(|| std::hint::black_box(fp12.run_fingerprint_only()));
+            b.iter(|| std::hint::black_box(fp12.run_fingerprint_only(false)));
+        });
+        group.bench_function(format!("{shape}/fp12_fingerprint_reused_scratch"), |b| {
+            b.iter(|| std::hint::black_box(fp12.run_fingerprint_only(true)));
         });
         group.bench_function(format!("{shape}/fp12_validate_fingerprint"), |b| {
             b.iter(|| std::hint::black_box(fp12.run_identity()));

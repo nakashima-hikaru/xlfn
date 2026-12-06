@@ -12,6 +12,7 @@ use std::task::{Context, Poll};
 pub enum AsyncSpawnKind {
     Noop,
     Reschedule(usize),
+    MixedReschedule(usize),
 }
 
 #[cfg(feature = "async-builtin")]
@@ -103,13 +104,17 @@ impl AsyncSpawnBenchmark {
                 while let Ok(iterations_per_thread) = producer_rx.recv() {
                     let mut result = SpawnBatchResult::default();
 
-                    for _ in 0..iterations_per_thread {
+                    for index in 0..iterations_per_thread {
                         let (source, _token) =
                             CancellationSource::new(CancellationGuarantee::BestEffort);
 
                         let res = match kind {
                             AsyncSpawnKind::Noop => runtime.submit(calculation, async {}, source),
                             AsyncSpawnKind::Reschedule(yields) => {
+                                runtime.submit(calculation, RescheduleFuture::new(yields), source)
+                            }
+                            AsyncSpawnKind::MixedReschedule(yields) => {
+                                let yields = if index % 2 == 0 { yields } else { 0 };
                                 runtime.submit(calculation, RescheduleFuture::new(yields), source)
                             }
                         };
