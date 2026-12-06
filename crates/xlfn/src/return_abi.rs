@@ -1933,9 +1933,10 @@ mod tests {
     }
 
     #[test]
-    fn detached_numeric_admission_rejects_after_sealing_and_finishes_an_admitted_call() {
+    fn miri_detached_numeric_admission_rejects_after_sealing_and_finishes_an_admitted_call() {
+        static RUNTIME: Runtime<()> = Runtime::new();
         let _test = test_lock();
-        let fixture = open_static_test_runtime();
+        let fixture = open_test_runtime(crate::runtime::StaticTestRuntime::from_static(&RUNTIME));
         let runtime = fixture.runtime();
         let (entered_tx, entered_rx) = mpsc::sync_channel(1);
         let (resume_tx, resume_rx) = mpsc::sync_channel(1);
@@ -1968,12 +1969,14 @@ mod tests {
         resume_tx.send(()).unwrap();
         assert_eq!(admitted.join().unwrap(), xlfn_sys::XLTYPE_NUM);
         assert!(runtime.returns_are_quiescent());
+        assert_eq!(crate::boundary::host::host_auto_remove(runtime), 1);
     }
 
     #[test]
-    fn detached_numeric_admission_keeps_string_returns_tracked() {
+    fn miri_detached_numeric_admission_keeps_string_returns_tracked() {
+        static RUNTIME: Runtime<()> = Runtime::new();
         let _test = test_lock();
-        let fixture = open_static_test_runtime();
+        let fixture = open_test_runtime(crate::runtime::StaticTestRuntime::from_static(&RUNTIME));
         let runtime = fixture.runtime();
         let pointer = udf_boundary_for_return::<_, String, _>(runtime, "owned", "OWNED", |_, _| {
             assert!(!runtime.returns_are_quiescent());
@@ -1983,6 +1986,7 @@ mod tests {
         // SAFETY: The boundary returned a live string block to this test.
         drop(unsafe { free_return_boundary(pointer) });
         assert!(runtime.returns_are_quiescent());
+        assert_eq!(crate::boundary::host::host_auto_remove(runtime), 1);
     }
 
     #[test]
