@@ -105,17 +105,20 @@ and select the `.xll` in `package/win-x64/`. Then enter:
 For 32-bit Excel, use `i686-pc-windows-msvc` in both commands and load the XLL
 from `package/win-x86/`.
 
-## Startup performance
+## Performance without Excel
 
-GitHub-hosted runners have no Excel, so CI compares only how much each framework
-adds to opening an add-in. An [emulated Excel host](benchmarks/excel-comparison/README.md#startup-without-excel-emulated-host)
+GitHub-hosted runners have no Excel, so CI compares only what each framework
+adds to opening an add-in and to calling its functions. An [emulated Excel host](benchmarks/excel-comparison/README.md#measurements-without-excel-emulated-host)
 loads the [benchmark fixture](benchmarks/excel-comparison) built with xlfn and
 with Excel-DNA compiled by NativeAOT, calls `xlAutoOpen`, and answers the Excel
-C API callbacks made while each add-in registers its functions. The first
-table shows the time from `LoadLibraryW` until `xlAutoOpen` returns; the extra
-functions are trivial `BENCH.EXTRA.*` worksheet functions that measure
-registration scaling. Ratios vary with the runner's hardware, so compare the
-per-job range as well as the pooled ratio.
+C API callbacks each add-in makes. Ratios vary with the runner's hardware, so
+compare the per-job range as well as the pooled ratio.
+
+### Startup
+
+The first table shows the time from `LoadLibraryW` until `xlAutoOpen` returns;
+the extra functions are trivial `BENCH.EXTRA.*` worksheet functions that
+measure registration scaling.
 
 <!-- emulated-startup:start -->
 | Extra registered functions | xlfn | Excel-DNA (NativeAOT) | Excel-DNA ÷ xlfn (95% CI) | Per-job ratios |
@@ -140,11 +143,31 @@ Medians with 10th–90th percentiles of 3 job(s) × 20 rounds; each sample is a 
 With 5,000 extra functions, xlfn made 10,091 (5,044 `xlfEvaluate`, 5,044 `xlfRegister`, 2 `xlEventRegister`, 1 `xlGetName`) calls and Excel-DNA made 5,032 (5,028 `xlfRegister`, 2 `xlcMessage`, 1 `xlGetHwnd`, 1 `xlfGetWorkspace`). The host answered a call in about 0.392 µs; Excel answers more slowly, so these times understate the cost of every call, most for the add-in that makes more of them.
 <!-- emulated-startup:end -->
 
+### Worksheet calls
+
+The host then calls each paired `BENCH.*` function through its registered
+export, passing arguments in the form its type text names, and checks every
+result. A call includes reading the result as Excel copies it into a cell and
+the add-in's `xlAutoFree12` when the result asks for it.
+
+<!-- emulated-calls:start -->
+<!-- emulated-calls:end -->
+
+### Calls from several threads
+
+Excel calls thread-safe functions from several calculation threads at once.
+Here every thread makes the same number of calls; scaling is throughput
+relative to one thread of the same add-in.
+
+<!-- emulated-threads:start -->
+<!-- emulated-threads:end -->
+
 These numbers exclude Excel's own startup, its processing of registrations,
-recalculation, worksheet calls, COM, async, and RTD, so they are not end-to-end
-Excel performance. The xlfn fixture configures 32 async poller threads (the
-default is 4). The suite's [Excel runner](benchmarks/excel-comparison) measures
-end-to-end behaviour on a machine with Excel.
+its work for each cell during recalculation, COM, async, and RTD, so they are
+not end-to-end Excel performance: in Excel the same per-cell cost is added to
+every call of either add-in. The xlfn fixture configures 32 async poller
+threads (the default is 4). The suite's [Excel runner](benchmarks/excel-comparison)
+measures end-to-end behaviour on a machine with Excel.
 
 ## Learn more
 

@@ -4,13 +4,13 @@ This suite runs matching worksheet workloads in separate Excel processes with
 xlfn or Excel-DNA loaded. It writes one JSON record per case and a paired CSV.
 Running it requires **64-bit Excel for Windows with dynamic arrays**, Python
 3.15, `pywin32`, and `psutil` (provided by the uv commands below). CI builds and checks the fixtures; it does not
-run Excel. CI measures only add-in startup, using an
-[emulated Excel host](#startup-without-excel-emulated-host). The `smoke` profile
+run Excel. CI measures add-in startup and direct worksheet-function calls, using an
+[emulated Excel host](#measurements-without-excel-emulated-host). The `smoke` profile
 checks the harness, while `full` supplies the comparison workloads.
 
 Results depend on the Excel build and machine. Keep generated measurements
-outside version control; the root README holds one reviewed emulated-host
-snapshot from CI. Compare both implementations on the
+outside version control; the root README holds one reviewed snapshot of the
+emulated-host reports from CI. Compare both implementations on the
 same computer, Excel build, power mode, calculation settings, and trust settings.
 Repeat independent sessions and reverse implementation order when evaluating a
 performance change.
@@ -120,10 +120,10 @@ also bypass the Rust allocator counters.
 M05 enables allocation tracking after warmup and disables it in `finally`.
 Other ordinary workloads run with Rust allocation tracking disabled.
 
-## Startup without Excel (emulated host)
+## Measurements without Excel (emulated host)
 
-GitHub-hosted runners have no Excel, so CI measures the part of add-in startup
-that belongs to the add-in. [`emulated-host`](emulated-host) is a small
+GitHub-hosted runners have no Excel, so CI measures the parts of startup and
+of worksheet calls that belong to the add-in. [`emulated-host`](emulated-host) is a small
 executable that exports `MdCallBack12`, `MdCallBack`, and `LPenHelper` as
 `EXCEL.EXE` does. xlfn and Excel-DNA both find Excel's callback with
 `GetProcAddress(GetModuleHandle(NULL), "MdCallBack12")`, so both XLLs load
@@ -143,6 +143,8 @@ callbacks with `xlretFailed` and records each one. A sample fails unless
 `xlAutoOpen` returns nonzero, all 26 shared `BENCH.*` functions register, and
 the `BENCH.EXTRA.*` count matches the variant.
 
+### Startup (H01)
+
 H01 runs the baseline XLLs and the 10/100/1,000/5,000 registration variants,
 alternating which implementation goes first. It excludes Excel's own startup,
 Excel's processing of each registration, recalculation, worksheet calls, COM,
@@ -155,18 +157,55 @@ thread count. xlfn also checks each name with `xlfEvaluate` before registering
 it, so it makes about twice as many C API calls as Excel-DNA. The host answers
 a call far faster than Excel does, so H01 understates that cost.
 
-The [XLL workflow](../../.github/workflows/excel-comparison-xll.yml) runs H01 on
-`windows-2025`. A push to `main` or a manual dispatch runs 3 jobs × 20 rounds;
-a pull request runs 1 job × 3 rounds as a smoke check. The
-`emulated-startup-report` artifact and the job summary contain the report. To
-refresh the root README from a completed run:
+### Worksheet calls (H02) and thread scaling (H03)
+
+The `calls` and `threads` host commands open the baseline XLL in the same way
+and then call the paired `BENCH.*` functions as a formula would: the host
+finds the procedure named at `xlfRegister`, parses the registered type text,
+and passes each argument in the physical form the text names. For example,
+`B` is a double in a register, `E` a pointer to a double, `J` a 32-bit
+integer, `A` and `L` a short Boolean by value and by pointer, `D%` a counted
+UTF-16 string, `K%` an FP12 array, and `Q` an XLOPER12 value or array. A
+small trampoline calls the export under the Windows x64 calling convention.
+The host reads every result the way Excel copies it into a cell, checks it
+against the expected value, and calls the add-in's `xlAutoFree12` when the
+result carries `xlbitDLLFree`. It builds the arguments once per thread and
+reuses them. A sample fails if any result is wrong or the add-in makes a
+callback the host refuses.
+
+- H02 (`calls`) runs each workload on one thread. After calibration and 3
+  warm-up batches, each process times 21 batches of at least 2 ms and reports
+  the median time per call.
+- H03 (`threads`) calls the thread-safe (`$`) workloads from 1, 2, 4, and 8
+  threads at once. Each thread warms up, then all threads start together and
+  make the same number of calls. Throughput is all calls divided by the time
+  until the last thread finishes; each count is run 7 times.
+
+Each add-in is measured with the argument and result forms its framework
+registers by default, so the comparison includes that choice: the report
+lists both type texts. The times exclude Excel's own work for each cell —
+dependency tracking, reading argument cells, storing results, and scheduling
+recalculation — which in Excel adds a similar cost to every call of either
+add-in. Ratios in real recalculation are therefore smaller than these, most
+for the cheapest calls. Async and RTD functions are not called.
+
+### CI and local use
+
+The [XLL workflow](../../.github/workflows/excel-comparison-xll.yml) runs H01,
+H02, and H03 on `windows-2025`. A push to `main` or a manual dispatch runs 3
+jobs, each with 20 startup rounds and 10 processes per add-in for H02 and H03;
+a pull request runs 1 job with 3 startup rounds and 2 quick-timed call
+processes as a smoke check. The `emulated-startup-report` artifact and the job
+summary contain the reports. To refresh the root README from a completed run:
 
 ```sh
 gh run download RUN_ID -n emulated-startup-report -D ./emulated-report
-uv run --locked excel-comparison emulated-report ./emulated-report/emulated-results/*.jsonl --update-readme ../../README.md
+uv run --locked excel-comparison emulated-report ./emulated-report/emulated-results/emulated-startup-*.jsonl --update-readme ../../README.md
+uv run --locked excel-comparison emulated-calls-report ./emulated-report/emulated-results/emulated-calls-*.jsonl --measure calls --update-readme ../../README.md
+uv run --locked excel-comparison emulated-calls-report ./emulated-report/emulated-results/emulated-threads-*.jsonl --measure threads --update-readme ../../README.md
 ```
 
-The report refuses records from different CI runs, host builds, or runner
+The reports refuse records from different CI runs, host builds, or runner
 sources. To measure locally on Windows, without Excel:
 
 ```powershell
@@ -174,6 +213,8 @@ cargo build --manifest-path emulated-host/Cargo.toml --release --locked
 ./fetch-ci.ps1 -RunId 123456789
 uv run --locked excel-comparison emulated-run --host emulated-host/target/release/emulated-excel-host.exe --out ./results-emulated.jsonl
 uv run --locked excel-comparison emulated-report ./results-emulated.jsonl
+uv run --locked excel-comparison emulated-calls-run --measure calls --host emulated-host/target/release/emulated-excel-host.exe --out ./results-calls.jsonl
+uv run --locked excel-comparison emulated-calls-report ./results-calls.jsonl --measure calls
 ```
 
 ## Local checks
