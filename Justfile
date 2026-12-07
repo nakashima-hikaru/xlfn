@@ -6,6 +6,10 @@
 # leaves `quick_cache/parking_lot` disabled so Linux Miri avoids
 # `parking_lot_core` 0.9.12's variadic `futex` syscall check (upstream #542 / fix #539).
 miri-toolchain := "nightly-2026-09-28"
+# These return-ABI cases record a diagnostic with a wall-clock timestamp.
+# The core lane runs them explicitly without isolation; keep isolation for
+# the remaining tests in the async and RTD sweeps.
+miri-isolated-return-skips := "--skip return_abi::tests::miri_detached_numeric_admission_rejects_after_sealing_and_finishes_an_admitted_call --skip return_abi::tests::miri_scalar_string_allocation_failure_discharges_producer"
 
 default:
     @just --list
@@ -96,14 +100,14 @@ miri-core-lane:
     just miri-cache-residency
 
 miri-async-lane:
-    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" cargo +{{miri-toolchain}} miri test -p xlfn --no-default-features --features handles --lib --locked -- miri_
+    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" cargo +{{miri-toolchain}} miri test -p xlfn --no-default-features --features handles --lib --locked -- miri_ {{miri-isolated-return-skips}}
     CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-disable-isolation" cargo +{{miri-toolchain}} miri test -p xlfn --no-default-features --features async-builtin --lib --locked -- miri_ --test-threads=1
     just miri-async
     just miri-async-handles
 
 miri-rtd-lane:
-    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" cargo +{{miri-toolchain}} miri test -p xlfn --no-default-features --features rtd --lib --locked -- miri_
-    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-tree-borrows" cargo +{{miri-toolchain}} miri test -p xlfn --no-default-features --features rtd --lib --locked -- miri_
+    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" cargo +{{miri-toolchain}} miri test -p xlfn --no-default-features --features rtd --lib --locked -- miri_ {{miri-isolated-return-skips}}
+    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-tree-borrows" cargo +{{miri-toolchain}} miri test -p xlfn --no-default-features --features rtd --lib --locked -- miri_ {{miri-isolated-return-skips}}
 
 # Executor-independent registry accounting under both aliasing models.
 # Strict provenance is limited to calculation pins: parking_lot's blocking
