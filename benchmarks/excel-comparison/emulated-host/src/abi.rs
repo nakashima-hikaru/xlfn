@@ -7,6 +7,7 @@ pub const XLTYPE_NUM: u32 = 0x0001;
 pub const XLTYPE_STR: u32 = 0x0002;
 pub const XLTYPE_BOOL: u32 = 0x0004;
 pub const XLTYPE_ERR: u32 = 0x0010;
+pub const XLTYPE_MULTI: u32 = 0x0040;
 pub const XLTYPE_MISSING: u32 = 0x0080;
 pub const XLTYPE_NIL: u32 = 0x0100;
 pub const XLTYPE_INT: u32 = 0x0800;
@@ -16,6 +17,7 @@ pub const XLTYPE_MASK: u32 = !(XLBIT_XL_FREE | XLBIT_DLL_FREE);
 
 pub const XLERR_VALUE: i32 = 15;
 pub const XLERR_NAME: i32 = 29;
+pub const XLERR_NUM: i32 = 36;
 
 pub const XLRET_SUCCESS: i32 = 0;
 pub const XLRET_FAILED: i32 = 32;

@@ -7,10 +7,11 @@ use std::time::Instant;
 
 use crate::emulator::{self, Emulator, Registration};
 use crate::json::Json;
+use crate::udf::{AutoFree, Udf};
 use crate::win32::{
     CloseHandle, CreateToolhelp32Snapshot, FileTime, GetCurrentProcess, GetCurrentProcessId,
     GetLastError, GetProcAddress, GetProcessTimes, INVALID_HANDLE_VALUE, K32GetProcessMemoryInfo,
-    LoadLibraryW, OleInitialize, ProcessMemoryCountersEx, TH32CS_SNAPTHREAD, Thread32First,
+    LoadLibraryW, Module, OleInitialize, ProcessMemoryCountersEx, TH32CS_SNAPTHREAD, Thread32First,
     Thread32Next, ThreadEntry32,
 };
 
@@ -151,8 +152,14 @@ fn registration_summary(registrations: &[Registration]) -> Vec<(&'static str, Js
     ]
 }
 
-/// Loads `xll`, calls `xlAutoOpen`, and returns the measurement fields.
-pub fn measure(xll: &Path) -> Result<Vec<(&'static str, Json)>, String> {
+/// An XLL loaded into the host and opened with `xlAutoOpen`.
+pub struct Opened {
+    pub module: Module,
+    pub fields: Vec<(&'static str, Json)>,
+}
+
+/// Loads `xll` and calls `xlAutoOpen` as Excel does when it opens an add-in.
+pub fn open(xll: &Path) -> Result<Opened, String> {
     let path = std::path::absolute(xll)
         .map_err(|error| format!("cannot resolve {}: {error}", xll.display()))?;
     emulator::install(Emulator::new(path.to_string_lossy().into_owned()));
@@ -231,5 +238,35 @@ pub fn measure(xll: &Path) -> Result<Vec<(&'static str, Json)>, String> {
         fields
     })
     .ok_or("the emulator was not installed")?;
-    Ok(fields)
+    Ok(Opened { module, fields })
+}
+
+/// Finds a registered worksheet function's export, as Excel does when a
+/// formula calls it.
+pub fn resolve(module: Module, function: &str) -> Result<Udf, String> {
+    let (procedure, type_text) = emulator::with(|emulator| {
+        emulator
+            .registrations()
+            .iter()
+            .find(|r| r.is_worksheet_function() && r.function_text.eq_ignore_ascii_case(function))
+            .map(|r| (r.procedure.clone(), r.type_text.clone()))
+    })
+    .flatten()
+    .ok_or_else(|| format!("{function} is not registered"))?;
+    let entry = export(module, &procedure)
+        .ok_or_else(|| format!("{function}: the XLL does not export {procedure}"))?;
+    let auto_free = export(module, "xlAutoFree12").map(|pointer| {
+        // SAFETY: xlAutoFree12 is declared `void WINAPI xlAutoFree12(LPXLOPER12)`.
+        unsafe { std::mem::transmute::<*mut c_void, AutoFree>(pointer) }
+    });
+    // SAFETY: Excel calls the procedure named at registration with the
+    // registered type text, and xlAutoFree12 is the add-in's own export.
+    unsafe { Udf::new(type_text, entry, auto_free) }
+}
+
+fn export(module: Module, name: &str) -> Option<*mut c_void> {
+    let name = std::ffi::CString::new(name).ok()?;
+    // SAFETY: the name is NUL-terminated and the module stays loaded.
+    let pointer = unsafe { GetProcAddress(module, name.as_ptr().cast()) };
+    (!pointer.is_null()).then_some(pointer)
 }

@@ -220,6 +220,30 @@ jobs:
             --run-id $env:GITHUB_RUN_ID
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # TEMPORARY: report what the host's call commands see in both add-ins.
+      - name: Probe UDF calls
+        shell: pwsh
+        run: |
+          foreach ($impl in 'xlfn', 'excel_dna') {
+            foreach ($cmd in 'calls', 'threads') {
+              $hostArgs = @($cmd, '--xll', "benchmarks/excel-comparison/artifacts/$impl/benchmark.xll", '--quick')
+              if ($cmd -eq 'threads') { $hostArgs += @('--threads', '1,2') }
+              $out = & emulated-host-bin/emulated-excel-host.exe @hostArgs 2>&1 | Out-String
+              $text = "exit $LASTEXITCODE`n$out"
+              try {
+                $r = $out | ConvertFrom-Json
+                $lines = $r.workloads | ForEach-Object {
+                  $runs = ($_.runs | ForEach-Object { "$($_.threads):$([math]::Round($_.calls_per_s))" }) -join ' '
+                  "$($_.name) [$($_.type_text)] $($_.status) $($_.median_s) $($_.callbacks_per_call) $($_.error) $runs"
+                }
+                $text = "exit $LASTEXITCODE status $($r.status) $($r.error)`n" + ($lines -join "`n") + "`ncallbacks " + ($r.callbacks | ConvertTo-Json -Compress) + "`nrefused " + ($r.refused_callbacks | ConvertTo-Json -Compress)
+              } catch {}
+              $msg = $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+              Write-Output "::notice title=Probe $impl $cmd::$msg"
+            }
+          }
+          exit 0
+
       - name: Measure XLL startup
         shell: pwsh
         run: |

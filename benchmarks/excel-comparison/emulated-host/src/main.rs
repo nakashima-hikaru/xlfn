@@ -4,20 +4,36 @@
 //! `GetProcAddress(GetModuleHandle(NULL), "MdCallBack12")`. This executable
 //! exports the same names, emulates the C API calls that add-ins make while
 //! opening, and prints one JSON record. It does not emulate calculation, COM
-//! automation, the Excel object model, RTD, or worksheet calls.
+//! automation, the Excel object model, RTD, or recalculation.
 //!
-//! Usage: `emulated-excel-host startup --xll PATH`
+//! Usage:
+//! - `emulated-excel-host startup --xll PATH` times loading and `xlAutoOpen`.
+//! - `emulated-excel-host calls --xll PATH [--quick]` then times single-thread
+//!   calls of the registered benchmark functions.
+//! - `emulated-excel-host threads --xll PATH [--threads 1,2,4] [--quick]` then
+//!   times the thread-safe ones called from several threads at once.
 
 // Only the Windows build measures; other targets build the emulator for tests.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod abi;
+#[cfg(target_arch = "x86_64")]
+mod bench;
+#[cfg(target_arch = "x86_64")]
+mod call;
 mod emulator;
 mod json;
+#[cfg(target_arch = "x86_64")]
+mod marshal;
+mod signature;
 #[cfg(windows)]
 mod startup;
+#[cfg(target_arch = "x86_64")]
+mod udf;
 #[cfg(windows)]
 mod win32;
+#[cfg(target_arch = "x86_64")]
+mod workloads;
 
 use std::ffi::{OsString, c_void};
 use std::path::PathBuf;
@@ -25,7 +41,12 @@ use std::time::Instant;
 
 use abi::{XLRET_FAILED, Xloper12};
 
-const USAGE: &str = "usage: emulated-excel-host startup --xll PATH";
+const USAGE: &str = "usage: emulated-excel-host startup --xll PATH
+       emulated-excel-host calls --xll PATH [--quick]
+       emulated-excel-host threads --xll PATH [--threads N,N,...] [--quick]";
+
+/// Thread counts for `threads` unless `--threads` is given.
+const DEFAULT_THREADS: [usize; 4] = [1, 2, 4, 8];
 
 /// Excel 12 callback (`Excel12v`).
 ///
@@ -83,24 +104,124 @@ pub unsafe extern "system" fn LPenHelper(code: i32, _info: *mut c_void) -> i32 {
     XLRET_FAILED
 }
 
-fn parse(args: &[OsString]) -> Option<PathBuf> {
-    match args {
-        [command, flag, path] if command == "startup" && flag == "--xll" => Some(path.into()),
-        _ => None,
+#[derive(Debug, PartialEq)]
+enum Command {
+    Startup,
+    Calls { quick: bool },
+    Threads { counts: Vec<usize>, quick: bool },
+}
+
+#[derive(Debug, PartialEq)]
+struct Invocation {
+    command: Command,
+    xll: PathBuf,
+}
+
+fn parse(args: &[OsString]) -> Option<Invocation> {
+    let (command, rest) = args.split_first()?;
+    let mut xll = None;
+    let mut quick = false;
+    let mut counts = None;
+    let mut rest = rest.iter();
+    while let Some(flag) = rest.next() {
+        match flag.to_str()? {
+            "--xll" => xll = Some(PathBuf::from(rest.next()?)),
+            "--quick" => quick = true,
+            "--threads" => {
+                let list: Option<Vec<usize>> = rest
+                    .next()?
+                    .to_str()?
+                    .split(',')
+                    .map(|n| n.trim().parse().ok().filter(|&n| n > 0))
+                    .collect();
+                counts = Some(list.filter(|list| !list.is_empty())?);
+            }
+            _ => return None,
+        }
     }
+    let command = match command.to_str()? {
+        "startup" if !quick && counts.is_none() => Command::Startup,
+        "calls" if counts.is_none() => Command::Calls { quick },
+        "threads" => Command::Threads {
+            counts: counts.unwrap_or_else(|| DEFAULT_THREADS.to_vec()),
+            quick,
+        },
+        _ => return None,
+    };
+    Some(Invocation { command, xll: xll? })
 }
 
 fn main() {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let Some(xll) = parse(&args) else {
+    let Some(invocation) = parse(&args) else {
         eprintln!("{USAGE}");
         std::process::exit(2);
     };
-    run(&xll);
+    run(invocation);
+}
+
+/// Opens the XLL and adds the fields of the requested measurement.
+#[cfg(windows)]
+fn measure(invocation: &Invocation) -> Result<Vec<(&'static str, json::Json)>, String> {
+    use json::Json;
+
+    let opened = startup::open(&invocation.xll)?;
+    if matches!(invocation.command, Command::Startup) {
+        return Ok(opened.fields);
+    }
+    // Calls measure the functions, not the open; keep the open's essentials.
+    let mut fields: Vec<_> = opened
+        .fields
+        .into_iter()
+        .filter(|(key, _)| matches!(*key, "auto_open_result" | "startup_s" | "registrations"))
+        .collect();
+    let module = opened.module;
+    let resolve = |function: &str| startup::resolve(module, function);
+    match &invocation.command {
+        Command::Startup => {}
+        Command::Calls { quick } => {
+            let timing = if *quick {
+                bench::Timing::QUICK
+            } else {
+                bench::Timing::STANDARD
+            };
+            fields.push(("workloads", Json::Array(bench::calls(&resolve, &timing))));
+        }
+        Command::Threads { counts, quick } => {
+            let threading = if *quick {
+                bench::Threading::quick(counts.clone())
+            } else {
+                bench::Threading::standard(counts.clone())
+            };
+            let processors = std::thread::available_parallelism().map_or(0, |n| n.get());
+            fields.push(("available_parallelism", Json::Integer(processors as i64)));
+            fields.push((
+                "workloads",
+                Json::Array(bench::threads(&resolve, &threading)),
+            ));
+        }
+    }
+    let callbacks = emulator::with(|emulator| {
+        (
+            Json::Object(
+                emulator
+                    .calls()
+                    .iter()
+                    .map(|(&f, &n)| (abi::function_name(f), Json::Integer(n as i64)))
+                    .collect(),
+            ),
+            Json::counts(emulator.refused()),
+        )
+    });
+    if let Some((calls, refused)) = callbacks {
+        fields.push(("callbacks", calls));
+        fields.push(("refused_callbacks", refused));
+    }
+    Ok(fields)
 }
 
 #[cfg(windows)]
-fn run(xll: &std::path::Path) -> ! {
+fn run(invocation: Invocation) -> ! {
     use std::io::Write;
 
     use json::Json;
@@ -119,10 +240,11 @@ fn run(xll: &std::path::Path) -> ! {
             "tool_version",
             Json::String(env!("CARGO_PKG_VERSION").to_owned()),
         ),
-        ("xll", Json::String(xll.display().to_string())),
+        ("command", Json::String(format!("{:?}", invocation.command))),
+        ("xll", Json::String(invocation.xll.display().to_string())),
     ];
     let mut record = Vec::from(header);
-    let code = match startup::measure(xll) {
+    let code = match measure(&invocation) {
         Ok(fields) => {
             record.push(("status", Json::String("ok".into())));
             record.extend(fields);
@@ -146,7 +268,7 @@ fn run(xll: &std::path::Path) -> ! {
 }
 
 #[cfg(not(windows))]
-fn run(_xll: &std::path::Path) -> ! {
+fn run(_invocation: Invocation) -> ! {
     eprintln!("the emulated Excel host requires Windows");
     std::process::exit(2);
 }
@@ -156,14 +278,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_only_the_startup_command() {
+    fn parses_commands_and_options() {
         let args = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
+        let parsed = |list: &[&str]| parse(&args(list)).map(|i| (i.command, i.xll));
         assert_eq!(
-            parse(&args(&["startup", "--xll", "a b.xll"])),
-            Some(PathBuf::from("a b.xll"))
+            parsed(&["startup", "--xll", "a b.xll"]),
+            Some((Command::Startup, PathBuf::from("a b.xll")))
         );
-        assert_eq!(parse(&args(&["startup"])), None);
-        assert_eq!(parse(&args(&["run", "--xll", "a.xll"])), None);
+        assert_eq!(
+            parsed(&["calls", "--quick", "--xll", "a.xll"]),
+            Some((Command::Calls { quick: true }, PathBuf::from("a.xll")))
+        );
+        assert_eq!(
+            parsed(&["threads", "--xll", "a.xll", "--threads", "1,3"]),
+            Some((
+                Command::Threads {
+                    counts: vec![1, 3],
+                    quick: false
+                },
+                PathBuf::from("a.xll")
+            ))
+        );
+        assert_eq!(
+            parsed(&["threads", "--xll", "a.xll"]).map(|(c, _)| c),
+            Some(Command::Threads {
+                counts: DEFAULT_THREADS.to_vec(),
+                quick: false
+            })
+        );
+        assert_eq!(parsed(&["startup"]), None);
+        assert_eq!(parsed(&["startup", "--quick", "--xll", "a.xll"]), None);
+        assert_eq!(parsed(&["calls", "--threads", "2", "--xll", "a.xll"]), None);
+        assert_eq!(
+            parsed(&["threads", "--threads", "0", "--xll", "a.xll"]),
+            None
+        );
+        assert_eq!(parsed(&["run", "--xll", "a.xll"]), None);
     }
 
     #[test]
