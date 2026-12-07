@@ -152,6 +152,14 @@
     "reason": "Observes a fixed string test-hook panic and checks the revocation claim is requeued."
   },
   {
+    "path": "crates/xlfn/src/input_identity/backend.rs",
+    "context": "# [ cfg ( test ) ] mod tests / # [ test ] fn miri_thread_scratch_returns_on_error_and_unwind_and_resets_partial_input",
+    "code": "let panic = std::panic::catch_unwind(|| {",
+    "count": 1,
+    "category": "test",
+    "reason": "Checks the fixed u8 test panic payload and verifies that unwinding returns the thread-local hash scratch for clean reuse."
+  },
+  {
     "path": "crates/xlfn/src/subscription/tests.rs",
     "context": "module root",
     "code": "use std::panic::{AssertUnwindSafe, catch_unwind};",
