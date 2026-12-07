@@ -249,7 +249,10 @@ pub fn threads(resolve: &dyn Fn(&str) -> Result<Udf, String>, threading: &Thread
 }
 
 /// Runs `threads` threads that each make `calls` calls after a warm-up, and
-/// returns the time from the common start until the last thread finished.
+/// returns the time from the first thread's start until the last thread's end.
+///
+/// Each thread reads the clock itself: a coordinating thread that waits for
+/// a core while the callers occupy all of them would start its clock late.
 fn concurrent(
     udf: &Udf,
     workload: &Workload,
@@ -258,8 +261,10 @@ fn concurrent(
     calls: u64,
     warmup_calls: u64,
 ) -> Result<Duration, String> {
-    let start = Barrier::new(threads + 1);
-    let finish = Barrier::new(threads + 1);
+    let start = Barrier::new(threads);
+    // Threads stay alive until all have finished, so that thread exit does
+    // not compete with callers still being timed.
+    let finish = Barrier::new(threads);
     std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
@@ -271,26 +276,32 @@ fn concurrent(
                         .map_err(Clone::clone)
                         .and_then(|prepared| batch(udf, prepared, warmup_calls, expected));
                     start.wait();
+                    let began = Instant::now();
                     let timed = match (&prepared, warmed) {
                         (Ok(prepared), Ok(_)) => batch(udf, prepared, calls, expected).map(drop),
                         (_, Err(error)) => Err(error),
                         (Err(error), _) => Err(error.clone()),
                     };
+                    let ended = Instant::now();
                     finish.wait();
-                    timed
+                    timed.map(|()| (began, ended))
                 })
             })
             .collect();
-        start.wait();
-        let started = Instant::now();
-        finish.wait();
-        let elapsed = started.elapsed();
+        let mut spans = Vec::with_capacity(threads);
         for worker in workers {
-            worker
-                .join()
-                .map_err(|_| "a calling thread panicked".to_owned())??;
+            spans.push(
+                worker
+                    .join()
+                    .map_err(|_| "a calling thread panicked".to_owned())??,
+            );
         }
-        Ok(elapsed)
+        let began = spans.iter().map(|&(began, _)| began).min();
+        let ended = spans.iter().map(|&(_, ended)| ended).max();
+        match (began, ended) {
+            (Some(began), Some(ended)) => Ok(ended - began),
+            _ => Err("no calling threads".to_owned()),
+        }
     })
 }
 
