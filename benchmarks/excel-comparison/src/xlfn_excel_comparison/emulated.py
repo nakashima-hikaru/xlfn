@@ -78,7 +78,7 @@ def sha256(path: Path) -> str:
 
 def runner_sources() -> str:
     digest = hashlib.sha256()
-    for name in ("artifact_manifest.py", "emulated.py"):
+    for name in ("artifact_manifest.py", "emulated.py", "emulated_calls.py"):
         digest.update((runner.PACKAGE_DIR / name).read_bytes())
     return digest.hexdigest()
 
@@ -117,10 +117,16 @@ def order(round_index: int, position: int) -> tuple[str, ...]:
     return tuple(reversed(IMPLEMENTATIONS))
 
 
-def run_host(command: Sequence[str], xll: Path, timeout_s: float) -> dict[str, Any]:
+def run_host(
+    command: Sequence[str],
+    xll: Path,
+    timeout_s: float,
+    subcommand: str = "startup",
+    options: Sequence[str] = (),
+) -> dict[str, Any]:
     try:
         child = subprocess.run(
-            [*command, "startup", "--xll", str(xll)],
+            [*command, subcommand, "--xll", str(xll), *options],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -195,6 +201,36 @@ def validation_error(record: dict[str, Any], extras: int) -> str | None:
     return None
 
 
+def load_manifest(artifacts: Path, allow_local_artifacts: bool) -> dict[str, Any]:
+    """Verify the CI artifact manifest, or allow unverified local XLLs."""
+    if (artifacts / "manifest.json").is_file():
+        return artifact_manifest.verify(artifacts)
+    if not allow_local_artifacts:
+        raise ValueError(f"CI artifact manifest is missing: {artifacts / 'manifest.json'}")
+    return {"commit": None, "run_id": None, "files": {}}
+
+
+def check_output(out: Path, append: bool) -> None:
+    if out.exists() and out.stat().st_size > 0 and not append:
+        raise ValueError(f"{out} already contains results; choose a new --out or pass --append")
+
+
+def common_fields(
+    manifest: dict[str, Any], host_command: Sequence[str], shard: str
+) -> dict[str, Any]:
+    """Fields shared by every record of one run: provenance and machine."""
+    host_executable = Path(host_command[-1])
+    return {
+        "ci_commit": manifest["commit"],
+        "ci_run_id": manifest["run_id"],
+        "artifact_source": "github-actions" if manifest["commit"] else "local-unverified",
+        "runner_commit": runner.checkout_commit(),
+        "runner_sources": runner_sources(),
+        "host_sha256": sha256(host_executable) if host_executable.is_file() else None,
+        **environment(shard),
+    }
+
+
 def run(
     *,
     host_command: Sequence[str],
@@ -213,28 +249,12 @@ def run(
     """Run every variant in fresh host processes and append JSONL records."""
     if annotate is None:
         annotate = os.environ.get("GITHUB_ACTIONS") == "true"
-    manifest: dict[str, Any] = {"commit": None, "run_id": None, "files": {}}
-    if (artifacts / "manifest.json").is_file():
-        manifest = artifact_manifest.verify(artifacts)
-    elif not allow_local_artifacts:
-        raise ValueError(f"CI artifact manifest is missing: {artifacts / 'manifest.json'}")
+    manifest = load_manifest(artifacts, allow_local_artifacts)
     unknown = sorted(set(variants) - set(VARIANTS))
     if unknown:
         raise ValueError(f"unknown registration variants: {unknown}")
-    if out.exists() and out.stat().st_size > 0 and not append:
-        raise ValueError(f"{out} already contains results; choose a new --out or pass --append")
-    host_executable = Path(host_command[-1])
-    common = {
-        "schema": SCHEMA,
-        "id": ID,
-        "ci_commit": manifest["commit"],
-        "ci_run_id": manifest["run_id"],
-        "artifact_source": "github-actions" if manifest["commit"] else "local-unverified",
-        "runner_commit": runner.checkout_commit(),
-        "runner_sources": runner_sources(),
-        "host_sha256": sha256(host_executable) if host_executable.is_file() else None,
-        **environment(shard),
-    }
+    check_output(out, append)
+    common = {"schema": SCHEMA, "id": ID, **common_fields(manifest, host_command, shard)}
     out.parent.mkdir(parents=True, exist_ok=True)
     files: dict[str, dict[str, Any]] = manifest["files"]
     digests: dict[str, str] = {}
@@ -430,7 +450,7 @@ def format_seconds(value: float) -> str:
     for scale, unit in ((1.0, "s"), (1e-3, "ms"), (1e-6, "µs")):
         if abs(value) >= scale:
             return f"{value / scale:.3g} {unit}"
-    return f"{value / 1e-6:.3g} µs"
+    return f"{value / 1e-9:.3g} ns"
 
 
 def format_bytes(value: float) -> str:
@@ -536,10 +556,12 @@ def format_calls(callbacks: dict[str, int]) -> str:
     return f"{sum(callbacks.values()):,} ({detail})" if detail else "0"
 
 
-def update_readme(path: Path, content: str) -> None:
+def update_readme(
+    path: Path, content: str, start: str = README_START, end: str = README_END
+) -> None:
     text = path.read_text(encoding="utf-8")
-    pattern = re.compile(re.escape(README_START) + r".*?" + re.escape(README_END), re.DOTALL)
+    pattern = re.compile(re.escape(start) + r".*?" + re.escape(end), re.DOTALL)
     if len(pattern.findall(text)) != 1:
-        raise ValueError(f"{path} must contain one {README_START} … {README_END} block")
-    replacement = f"{README_START}\n{content.rstrip()}\n{README_END}"
+        raise ValueError(f"{path} must contain one {start} … {end} block")
+    replacement = f"{start}\n{content.rstrip()}\n{end}"
     path.write_text(pattern.sub(lambda _: replacement, text), encoding="utf-8")

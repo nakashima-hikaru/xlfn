@@ -13,6 +13,7 @@ import typer
 from xlfn_excel_comparison import (
     artifact_manifest,
     emulated,
+    emulated_calls,
     generate_registration,
     runner,
     summarize,
@@ -29,6 +30,11 @@ app = typer.Typer(
 class Profile(StrEnum):
     FULL = "full"
     SMOKE = "smoke"
+
+
+class Measure(StrEnum):
+    CALLS = "calls"
+    THREADS = "threads"
 
 
 class Implementation(StrEnum):
@@ -293,3 +299,98 @@ def manifest_verify_cmd(
 
 if __name__ == "__main__":
     app()
+
+
+@app.command("emulated-calls-run")
+def emulated_calls_run_cmd(
+    measure: Annotated[
+        Measure, typer.Option(help="calls: one thread; threads: several threads at once.")
+    ],
+    host: Annotated[
+        Path, typer.Option(help="Path to emulated-excel-host.exe built from emulated-host/.")
+    ],
+    artifacts: Annotated[
+        Path, typer.Option(help="Directory containing xlfn and excel_dna XLL artifacts.")
+    ] = runner.ROOT / "artifacts",
+    out: Annotated[Path, typer.Option(help="Output JSONL file path.")] = runner.ROOT
+    / "results-emulated-calls.jsonl",
+    rounds: Annotated[int, typer.Option(min=1, help="Measured processes per add-in.")] = 10,
+    warmup: Annotated[int, typer.Option(min=0, help="Discarded processes per add-in.")] = 1,
+    threads: Annotated[
+        list[int] | None,
+        typer.Option(min=1, help="Thread count for --measure threads; may be repeated."),
+    ] = None,
+    quick: Annotated[
+        bool, typer.Option("--quick", help="Short batches, for checking the harness only.")
+    ] = False,
+    timeout_s: Annotated[
+        float, typer.Option("--timeout-s", min=1, help="Timeout for one host process.")
+    ] = 600.0,
+    shard: Annotated[str, typer.Option(help="Label for this machine or CI job.")] = "local",
+    allow_local_artifacts: Annotated[
+        bool,
+        typer.Option(
+            "--allow-local-artifacts",
+            help="Development only: measure locally built XLLs without a CI manifest.",
+        ),
+    ] = False,
+    append: Annotated[
+        bool, typer.Option("--append", help="Append to an existing JSONL result file.")
+    ] = False,
+) -> None:
+    """Time worksheet-function calls in the emulated Excel host (no Excel needed)."""
+    try:
+        code = emulated_calls.run(
+            measure=measure.value,
+            host_command=[str(host.resolve())],
+            artifacts=artifacts,
+            out=out,
+            rounds=rounds,
+            warmup=warmup,
+            threads=threads or emulated_calls.DEFAULT_THREADS,
+            quick=quick,
+            timeout_s=timeout_s,
+            shard=shard,
+            allow_local_artifacts=allow_local_artifacts,
+            append=append,
+        )
+    except (FileNotFoundError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    if code != 0:
+        raise typer.Exit(code)
+
+
+@app.command("emulated-calls-report")
+def emulated_calls_report_cmd(
+    inputs: Annotated[
+        list[Path], typer.Argument(metavar="INPUT...", help="emulated-calls-run JSONL files.")
+    ],
+    measure: Annotated[Measure, typer.Option(help="Which measurement to summarize.")],
+    markdown_out: Annotated[
+        Path | None, typer.Option("--markdown", help="Write the Markdown report here.")
+    ] = None,
+    json_out: Annotated[
+        Path | None, typer.Option("--json", help="Write the summary as JSON here.")
+    ] = None,
+    update_readme: Annotated[
+        Path | None,
+        typer.Option(
+            "--update-readme",
+            help="Replace the emulated-calls or emulated-threads marker block in this file.",
+        ),
+    ] = None,
+) -> None:
+    """Summarize emulated-host call measurements from one CI run."""
+    try:
+        summary = emulated_calls.summarize(emulated.load(inputs), measure.value)
+        report = emulated_calls.markdown(summary)
+        if update_readme is not None:
+            start, end = emulated_calls.MARKERS[measure.value]
+            emulated.update_readme(update_readme, report, start, end)
+    except (KeyError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    if markdown_out is not None:
+        markdown_out.write_text(report, encoding="utf-8")
+    if json_out is not None:
+        json_out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    typer.echo(report, nl=False)
