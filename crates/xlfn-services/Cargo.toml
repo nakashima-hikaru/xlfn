@@ -23,17 +23,10 @@ crossbeam-utils = { workspace = true, optional = true }
 foldhash = { workspace = true, optional = true }
 hashbrown = { workspace = true, optional = true }
 papaya = { workspace = true, optional = true }
+quick_cache = { workspace = true, features = ["parking_lot"], optional = true }
 rustc-hash = { workspace = true, optional = true }
 smallvec = { workspace = true, optional = true }
 triomphe = { workspace = true, optional = true }
-
-# Linux/Miri uses Quick Cache's unsynchronized policy with the parking_lot
-# mutex. Other hosts use its concurrent parking_lot backend.
-[target.'cfg(target_os = "linux")'.dependencies]
-quick_cache = { workspace = true, optional = true }
-
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-quick_cache = { workspace = true, features = ["parking_lot"], optional = true }
 
 [dev-dependencies]
 static_assertions.workspace = true

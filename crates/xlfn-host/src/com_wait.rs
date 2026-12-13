@@ -64,14 +64,21 @@ pub fn wait_with_com_pumping(handle: BorrowedHandle<'_>, timeout_ms: u32) -> Res
     // Preserve an existing STA, and keep a new MTA initialized for the whole
     // CoWait call rather than assuming every caller arrived through COM.
     let _apartment = ComApartmentGuard::enter()?;
-    let raw = handle.as_raw_handle();
+    let mut raw = handle.as_raw_handle();
     let mut index = u32::MAX;
     // SAFETY: the borrow keeps the handle live; one readable HANDLE is
     // supplied and index is writable. A classic STA dispatches incoming COM
     // calls during CoWait; COWAIT_DISPATCH_CALLS also enables them for an ASTA.
     // Omit COWAIT_DISPATCH_WINDOW_MESSAGES to avoid broad window dispatch.
-    let status =
-        unsafe { CoWaitForMultipleHandles(COWAIT_DISPATCH_CALLS, timeout_ms, 1, &raw, &mut index) };
+    let status = unsafe {
+        CoWaitForMultipleHandles(
+            COWAIT_DISPATCH_CALLS.cast_unsigned(),
+            timeout_ms,
+            1,
+            &mut raw,
+            &mut index,
+        )
+    };
 
     if status < 0 {
         Err(status)
@@ -99,7 +106,8 @@ impl ManualResetEvent {
     pub fn new(initial_state: bool) -> Result<Self, Win32EventError> {
         // SAFETY: null security attributes select the default descriptor, both
         // BOOL values are valid, and a null name requests an unnamed event.
-        let handle = unsafe { CreateEventW(ptr::null(), 1, i32::from(initial_state), ptr::null()) };
+        let handle =
+            unsafe { CreateEventW(ptr::null_mut(), 1, i32::from(initial_state), ptr::null()) };
         if handle.is_null() {
             // SAFETY: CreateEventW just reported failure on this thread.
             let code = unsafe { GetLastError() };

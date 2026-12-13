@@ -16,7 +16,7 @@ xlfn-sys = { version = "=0.2.1", path = "../../crates/xlfn-sys", features = ["ab
 
 [build-dependencies]
 bindgen = { version = "0.73.2", optional = true }
-cc = { version = "1.8.0", optional = true }
+cc = { version = "1.13.0", optional = true }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

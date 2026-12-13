@@ -1,5 +1,4 @@
 --out crates/xlfn-host/src/win32.rs
---flat
 --sys
 --filter
     Windows.Win32.CLASS_E_CLASSNOTAVAILABLE

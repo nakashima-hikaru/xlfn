@@ -169,11 +169,11 @@ impl CrossProcessRegistrationGuard {
         security: &security::MutexSecurity,
     ) -> XllResult<Self> {
         let name = wide_nul(name);
-        let attributes = security.attributes();
+        let mut attributes = security.attributes();
 
         // SAFETY: security retains the explicit descriptor through creation,
         // initial ownership is false, and name is NUL-terminated UTF-16.
-        let handle = unsafe { CreateMutexW(&attributes, 0, name.as_ptr()) };
+        let handle = unsafe { CreateMutexW(&mut attributes, 0, name.as_ptr()) };
         if handle.is_null() {
             // SAFETY: GetLastError has no preconditions and is read immediately
             // after the failed CreateMutexW call.
@@ -196,11 +196,18 @@ impl CrossProcessRegistrationGuard {
         // SAFETY: clear the thread's last error as required by CoWait's
         // documented workaround for nondeterministic mutex return status.
         unsafe { SetLastError(ERROR_SUCCESS as u32) };
+        let mut raw_handle = handle.0;
         // SAFETY: one live mutex handle and a writable index are retained for
         // the whole call. Classic STAs dispatch COM by default; this flag
         // permits it on ASTAs too, without broad window-message dispatch.
         let status = unsafe {
-            CoWaitForMultipleHandles(COWAIT_DISPATCH_CALLS, timeout_ms, 1, &handle.0, &mut index)
+            CoWaitForMultipleHandles(
+                COWAIT_DISPATCH_CALLS.cast_unsigned(),
+                timeout_ms,
+                1,
+                &mut raw_handle,
+                &mut index,
+            )
         };
         if status != S_OK {
             return Err(crate::error::construct::windows_api(
@@ -413,7 +420,7 @@ fn rtd_prog_ids() -> XllResult<Vec<String>> {
                 index,
                 name.as_mut_ptr(),
                 &mut length,
-                ptr::null(),
+                ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -480,7 +487,7 @@ pub(super) fn read_registry_string(path: &str, name: &str) -> XllResult<Option<S
         RegQueryValueExW(
             key,
             name.as_ptr(),
-            ptr::null(),
+            ptr::null_mut(),
             &mut value_type,
             ptr::null_mut(),
             &mut bytes,
@@ -512,7 +519,7 @@ pub(super) fn read_registry_string(path: &str, name: &str) -> XllResult<Option<S
         RegQueryValueExW(
             key,
             name.as_ptr(),
-            ptr::null(),
+            ptr::null_mut(),
             &mut value_type,
             value.as_mut_ptr().cast(),
             &mut bytes,
@@ -585,7 +592,7 @@ impl RegistryKey {
                 ptr::null(),
                 options,
                 KEY_WRITE as u32,
-                ptr::null(),
+                ptr::null_mut(),
                 &mut key,
                 ptr::null_mut(),
             )

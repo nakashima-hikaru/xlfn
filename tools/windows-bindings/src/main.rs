@@ -44,25 +44,32 @@ const ZERO_VALID_DEFAULTS: &[&str] = &[
     "DECIMAL",
     "DECIMAL_0",
     "DECIMAL_1",
+    "DISPPARAMS",
     "ELEMDESC",
     "ELEMDESC_0",
+    "EXCEPINFO",
     "FILE_ID_128",
     "FILE_RENAME_INFO",
     "FILE_RENAME_INFO_0",
     "FUNCDESC",
+    "MEMORY_BASIC_INFORMATION",
+    "PARAMDESC",
     "PARAMDESCEX",
     "SAFEARRAY",
+    "SECURITY_ATTRIBUTES",
     "SID",
+    "SID_AND_ATTRIBUTES",
     "SID_IDENTIFIER_AUTHORITY",
     "TYPEATTR",
     "TYPEDESC",
     "TYPEDESC_0",
     "VARDESC",
     "VARDESC_0",
-    "VARIANT",
-    "VARIANT_0",
-    "VARIANT_0_0",
-    "VARIANT_0_0_0",
+    "tagVARIANT",
+    "tagVARIANT_0",
+    "tagVARIANT_0_0",
+    "tagVARIANT_0_0_0",
+    "tagVARIANT_0_0_0_0",
 ];
 
 fn workspace_root() -> PathBuf {
@@ -116,7 +123,7 @@ fn annotate_zero_valid_defaults(path: &Path) {
                 "        // SAFETY: this SDK record admits an all-zero Rust representation.";
             let documented =
                 format!("{signature}{reason}{eol}        unsafe {{ core::mem::zeroed() }}");
-            source = source.replacen(&needle, &documented, 1);
+            source = source.replace(&needle, &documented);
         }
     }
     fs::write(path, source)

@@ -419,9 +419,9 @@ checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
 name = "windows-link"
-version = "0.100.0"
+version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b39de7c7fe78858b0144c50c3fc000bab3be17d5e9b85b1053871693c7f7415"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
 
 [[package]]
 name = "winnow"
@@ -456,7 +456,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "triomphe",
- "windows-link 0.100.0",
+ "windows-link 0.101.0",
  "xlfn-common",
  "xlfn-engine",
  "xlfn-host",
@@ -494,7 +494,7 @@ dependencies = [
  "parking_lot",
  "quiescent",
  "smallvec",
- "windows-link 0.100.0",
+ "windows-link 0.101.0",
  "xlfn-common",
  "xlfn-engine",
  "xlfn-sys",
@@ -528,7 +528,7 @@ version = "0.2.1"
 dependencies = [
  "smallvec",
  "static_assertions",
- "windows-link 0.100.0",
+ "windows-link 0.101.0",
 ]
 
 [[package]]

@@ -2,9 +2,7 @@
 # aligned with these recipes.
 
 # Supports the Rust 1.100.0 stabilized APIs (`DropGuard`, `Allocator`,
-# `UnsafeCell::as_mut_unchecked`). On `target_os = "linux"` (CI only), `xlfn`
-# leaves `quick_cache/parking_lot` disabled so Linux Miri avoids
-# `parking_lot_core` 0.9.12's variadic `futex` syscall check (upstream #542 / fix #539).
+# `UnsafeCell::as_mut_unchecked`).
 miri-toolchain := "nightly-2026-09-28"
 # These return-ABI cases record a diagnostic with a wall-clock timestamp.
 # The core lane runs them explicitly without isolation; keep isolation for

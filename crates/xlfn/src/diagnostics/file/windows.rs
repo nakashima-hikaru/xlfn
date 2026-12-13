@@ -238,8 +238,12 @@ impl FileChange<'_> {
                 ),
             };
         // SAFETY: the buffer matches `class` and remains live during the call.
-        // The file and its directory remain open for this synchronous operation.
-        if unsafe { SetFileInformationByHandle(file.as_raw_handle(), class, buffer, bytes) } == 0 {
+        // The file and its directory remain open for this synchronous operation,
+        // and SetFileInformationByHandle only reads the input buffer.
+        if unsafe {
+            SetFileInformationByHandle(file.as_raw_handle(), class, buffer.cast_mut(), bytes)
+        } == 0
+        {
             let error = io::Error::last_os_error();
             if !deleting
                 || !matches!(
@@ -252,14 +256,14 @@ impl FileChange<'_> {
             // Older filesystems may not support POSIX disposition. Retain
             // the existing conservative behavior there; never weaken sharing
             // or replace an occupied destination to force rotation through.
-            let legacy = FILE_DISPOSITION_INFO { DeleteFile: true };
+            let mut legacy = FILE_DISPOSITION_INFO { DeleteFile: 1 };
             // SAFETY: the live legacy buffer matches FileDispositionInfo and
             // the file remains pinned with DELETE access for this call.
             if unsafe {
                 SetFileInformationByHandle(
                     file.as_raw_handle(),
                     FileDispositionInfo,
-                    std::ptr::from_ref(&legacy).cast(),
+                    std::ptr::from_mut(&mut legacy).cast(),
                     size_of::<FILE_DISPOSITION_INFO>() as u32,
                 )
             } == 0

@@ -1,5 +1,4 @@
 --out crates/xlfn-package/src/win32.rs
---flat
 --sys
 --filter
     Windows.Win32.CloseHandle

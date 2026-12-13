@@ -40,13 +40,13 @@ xlfn-sys = { version = "=0.2.1", path = "crates/xlfn-sys" }
 # Third-party dependencies
 quiescent = "0.1.0"
 anyhow = "1"
-async-task = "4.7.1"
-blake3 = { version = "1.8.7", default-features = false }
+async-task = "4.8.0"
+blake3 = { version = "1.8.9", default-features = false }
 bumpalo = "3.20.4"
 bytemuck = { version = "1.25.2", default-features = false }
 cargo_metadata = "0.23.1"
 usage = { package = "usage-rs", version = "7" }
-constant_time_eq = { version = "0.6.1", default-features = false }
+constant_time_eq = { version = "0.6.2", default-features = false }
 crossbeam-deque = "0.8.8"
 crossbeam-utils = "0.8.23"
 criterion = { version = "0.8.2", default-features = false, features = [
@@ -59,13 +59,13 @@ futures-util = { version = "0.3.34", default-features = false, features = [
 ] }
 getrandom = "0.4.3"
 ghost-cell = "0.2.6"
-hashbrown = { version = "0.17.1", default-features = false }
+hashbrown = { version = "0.17.2", default-features = false }
 home = "0.5.12"
 inventory = "0.3.25"
 indexmap = { version = "2.14.2", default-features = false }
 jiff = { version = "1", default-features = false, features = ["std"] }
 libc = { version = "0.2.191", default-features = false }
-loom = "0.7.2"
+loom = "0.7.3"
 object = { version = "0.41.0", default-features = false, features = [
   "pe",
   "read_core",
@@ -76,16 +76,16 @@ papaya = "0.2.5"
 proc-macro-crate = "3.5.0"
 proc-macro2 = "1.0.107"
 proptest = "1.12.0"
-quick_cache = { version = "0.7.0", default-features = false }
+quick_cache = { version = "0.8.0", default-features = false }
 quote = "1.0.47"
-rustc-hash = "2.1.3"
+rustc-hash = "2.1.4"
 serde = "1.0.229"
 serde_json = "1.0.154"
 serde_path_to_error = "0.1.20"
-smallvec = "1.16"
-smol_str = { version = "0.3.6", default-features = false }
+smallvec = "1.16.6"
+smol_str = { version = "0.3.7", default-features = false }
 static_assertions = "1.1.0"
-syn = { version = "3.0.9", features = ["full"] }
+syn = { version = "3.0.10", features = ["full"] }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 toml = { version = "1.2", default-features = false, features = [
@@ -98,8 +98,8 @@ triomphe = { version = "0.1.17", default-features = false, features = ["std"] }
 trybuild = "1"
 # Pin the private generator for reproducible bindings; published libraries
 # accept compatible windows-link patches through normal Cargo resolution.
-windows-bindgen = "=0.100.0"
-windows-link = "0.100.0"
+windows-bindgen = "=0.102.0"
+windows-link = "0.101.0"
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_only)'] }

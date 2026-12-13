@@ -500,7 +500,7 @@ pub(crate) fn create_private_windows_directory(path: &Path) -> PackageResult {
         return Err(io::Error::last_os_error().into());
     }
 
-    let security_attributes = SECURITY_ATTRIBUTES {
+    let mut security_attributes = SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: descriptor,
         bInheritHandle: 0,
@@ -508,8 +508,12 @@ pub(crate) fn create_private_windows_directory(path: &Path) -> PackageResult {
     // SAFETY: both pointers refer to live, NUL-terminated buffers for the
     // duration of the call. The descriptor is freed below regardless of the
     // result, after CreateDirectoryW has consumed it synchronously.
-    let created =
-        unsafe { CreateDirectoryW(path_wide.as_ptr(), std::ptr::from_ref(&security_attributes)) };
+    let created = unsafe {
+        CreateDirectoryW(
+            path_wide.as_ptr(),
+            std::ptr::from_mut(&mut security_attributes),
+        )
+    };
     let error = if created == 0 {
         Some(io::Error::last_os_error())
     } else {

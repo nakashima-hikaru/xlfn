@@ -59,7 +59,7 @@ pub unsafe fn get_git() -> Result<GlobalInterfaceTable, i32> {
         CoCreateInstance(
             &CLSID_STD_GLOBAL_INTERFACE_TABLE,
             ptr::null_mut(),
-            CLSCTX_INPROC_SERVER,
+            CLSCTX_INPROC_SERVER.cast_unsigned(),
             &IID_IGLOBAL_INTERFACE_TABLE,
             &mut git,
         )
