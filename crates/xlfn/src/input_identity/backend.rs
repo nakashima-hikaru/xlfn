@@ -141,51 +141,17 @@ impl InputIdentityEncoder {
         self.write(bytes);
     }
 
-    /// Adds a UTF-8 string by its bytes, not by its source Excel encoding.
+    /// Adds a UTF-8 string by its bytes.
     pub fn string(&mut self, value: &str) {
         self.bytes(value.as_bytes());
     }
 
-    /// The same UTF-8 framing as `string`, without an
-    /// owned string. The unit-wise length plan avoids decoding surrogate
-    /// pairs twice; strict decoding below rejects malformed text before the
-    /// argument fingerprint can be completed.
-    pub(crate) fn semantic_utf16(&mut self, units: &[u16]) -> XllResult<()> {
-        let length = crate::utf16::Utf16Decoder::new(units).utf8_len();
-        self.u64(length as u64);
-        let mut buffer = [0_u8; 256];
-        if length == units.len() {
-            for chunk in units.chunks(buffer.len()) {
-                for (byte, &unit) in buffer.iter_mut().zip(chunk) {
-                    *byte = unit as u8;
-                }
-                self.write(&buffer[..chunk.len()]);
-            }
-            return Ok(());
-        }
-        let mut used = 0;
-        for ch in char::decode_utf16(units.iter().copied()) {
-            let ch = match ch {
-                Ok(ch) => ch,
-                Err(_) => {
-                    let error = XllError::input(self.argument, InputError::InvalidUtf16);
-                    self.fail(error.clone());
-                    return Err(error);
-                }
-            };
-            if buffer.len() - used < 4 {
-                self.write(&buffer[..used]);
-                used = 0;
-            }
-            used += ch.encode_utf8(&mut buffer[used..]).len();
-        }
-        self.write(&buffer[..used]);
-        Ok(())
+    /// Adds a WTF-16 [`XlStr`](crate::text::XlStr) by its length and little-endian UTF-16 units.
+    pub fn xl_str(&mut self, value: &crate::text::XlStr) {
+        self.utf16(value.as_utf16());
     }
 
-    /// Encodes raw Excel text without interpreting surrogate pairs. Borrowed
-    /// raw views can observe invalid UTF-16 units, so preserve every unit and
-    /// its length. UTF-8 semantic strings use the separate `string` encoding.
+    /// Encodes raw Excel WTF-16 code units without interpreting surrogate pairs.
     pub(crate) fn utf16(&mut self, units: &[u16]) {
         self.u64(units.len() as u64);
         #[cfg(target_endian = "little")]
@@ -553,12 +519,14 @@ mod tests {
 
     proptest::proptest! {
         #[test]
-        fn semantic_utf16_matches_owned_unicode(text in ".{0,512}") {
-            let units = text.encode_utf16().collect::<Vec<_>>();
+        fn xl_str_identity_matches_raw_utf16_units(
+            units in proptest::collection::vec(proptest::prelude::any::<u16>(), 0..512)
+        ) {
+            let text = crate::text::XlStr::from_utf16(&units);
             let mut actual = InputIdentityEncoder::new("text");
-            actual.semantic_utf16(&units).unwrap();
+            actual.xl_str(text);
             let mut expected = InputIdentityEncoder::new("text");
-            expected.string(&text);
+            expected.utf16(&units);
             let mut a = blake3::Hasher::new();
             let mut b = blake3::Hasher::new();
             actual.finish_into(&mut a).unwrap();
@@ -679,21 +647,6 @@ mod tests {
     }
 
     #[test]
-    fn malformed_utf16_cannot_finalize_a_partial_identity() {
-        for prefix in [0, 1, 127, 128, 255, 256, 4096] {
-            for invalid in [0xd800, 0xdc00] {
-                let mut units = vec![0x61; prefix];
-                units.push(invalid);
-                let mut encoder = InputIdentityEncoder::new("text");
-                assert!(encoder.semantic_utf16(&units).is_err());
-                // Even a caller that ignores the conversion error cannot
-                // publish the valid prefix as a successful identity.
-                assert!(encoder.finish_into(&mut blake3::Hasher::new()).is_err());
-            }
-        }
-    }
-
-    #[test]
     fn reused_hash_workspace_preserves_argument_framing_and_nested_encoders() {
         let mut builder = InputFingerprintBuilder::new(6);
         let mut reference = blake3::Hasher::new();
@@ -802,7 +755,7 @@ mod tests {
         let mut failing = InputFingerprintBuilder::with_scratch_reuse(1, true);
         let failure = failing.with_argument(0, "arg", |encoder| {
             encoder.write(&[0xf1; 5000]);
-            Err::<(), _>(XllError::input("arg", InputError::InvalidUtf16))
+            Err::<(), _>(XllError::input("arg", InputError::NonFinite))
         });
         assert!(failure.is_err());
         let first = scratch_address(&failing.scratch);
@@ -909,7 +862,7 @@ mod tests {
                 }
                 Self::String(value) => {
                     encoder.tag(3);
-                    encoder.string(value);
+                    encoder.xl_str(value);
                 }
                 Self::Error(value) => {
                     encoder.tag(4);

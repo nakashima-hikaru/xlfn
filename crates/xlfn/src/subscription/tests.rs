@@ -7,7 +7,8 @@ use super::*;
 use crate::excel_rtd::{RtdNotifier, RtdSubscriptionHost};
 use crate::rtd::test_support::{TestNotifierState, TestNotifyOutcome};
 use crate::sync::Mutex;
-use crate::{XllError, XllResult};
+use crate::text::{XlStr, XlString};
+use crate::{XllError, XllResult, xl_str};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
@@ -147,7 +148,10 @@ pub(crate) fn connected_sink<T: IntoRtdValue + Clone + Send + Sync + 'static>(
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
     let server = runtime.register_test_server(1);
     let prepared = runtime
-        .prepare(&source, RtdTopic::single(topic).unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(XlString::from(topic)).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prepared.id();
     prepared.commit();
@@ -288,10 +292,16 @@ fn server_publish_isolation() {
     let server_b = runtime.register_test_server(2);
 
     let prep_a = runtime
-        .prepare(&source_a, RtdTopic::single("a").unwrap().borrowed())
+        .prepare(
+            &source_a,
+            RtdTopic::single(xl_str!("a")).unwrap().borrowed(),
+        )
         .unwrap();
     let prep_b = runtime
-        .prepare(&source_b, RtdTopic::single("b").unwrap().borrowed())
+        .prepare(
+            &source_b,
+            RtdTopic::single(xl_str!("b")).unwrap().borrowed(),
+        )
         .unwrap();
 
     let id_a = prep_a.id();
@@ -353,10 +363,16 @@ fn notification_callback_isolation() {
         .unwrap();
 
     let prep_a = runtime
-        .prepare(&source_a, RtdTopic::single("a").unwrap().borrowed())
+        .prepare(
+            &source_a,
+            RtdTopic::single(xl_str!("a")).unwrap().borrowed(),
+        )
         .unwrap();
     let prep_b = runtime
-        .prepare(&source_b, RtdTopic::single("b").unwrap().borrowed())
+        .prepare(
+            &source_b,
+            RtdTopic::single(xl_str!("b")).unwrap().borrowed(),
+        )
         .unwrap();
     let id_a = prep_a.id();
     let id_b = prep_b.id();
@@ -399,7 +415,10 @@ fn server_locality_refresh_lock_independence() {
     let server_b = runtime.register_test_server(2);
 
     let prep_b = runtime
-        .prepare(&source_b, RtdTopic::single("b-0").unwrap().borrowed())
+        .prepare(
+            &source_b,
+            RtdTopic::single(xl_str!("b-0")).unwrap().borrowed(),
+        )
         .unwrap();
     let id_b = prep_b.id();
     prep_b.commit();
@@ -455,7 +474,10 @@ fn runtime_close_blocks_all_servers_immediately() {
     let server_b = runtime.register_test_server(2);
 
     let prep_b = runtime
-        .prepare(&source_b, RtdTopic::single("b-0").unwrap().borrowed())
+        .prepare(
+            &source_b,
+            RtdTopic::single(xl_str!("b-0")).unwrap().borrowed(),
+        )
         .unwrap();
     let id_b = prep_b.id();
     prep_b.commit();
@@ -476,7 +498,10 @@ fn runtime_close_blocks_all_servers_immediately() {
         .unwrap();
 
     let prep_a = runtime
-        .prepare(&source_a, RtdTopic::single("a-0").unwrap().borrowed())
+        .prepare(
+            &source_a,
+            RtdTopic::single(xl_str!("a-0")).unwrap().borrowed(),
+        )
         .unwrap();
     let id_a = prep_a.id();
     prep_a.commit();
@@ -521,7 +546,9 @@ fn server_termination_clears_pending_and_allows_reconnect() {
     let prep = runtime
         .prepare(
             &source,
-            RtdTopic::single("shared-topic").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("shared-topic"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prep.id();
@@ -541,7 +568,9 @@ fn server_termination_clears_pending_and_allows_reconnect() {
     let prep_b = runtime
         .prepare(
             &source,
-            RtdTopic::single("shared-topic").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("shared-topic"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id_b = prep_b.id();
@@ -580,7 +609,10 @@ fn uncommitted_update_does_not_trigger_notification() {
         .unwrap();
 
     let prep_a = runtime
-        .prepare(&source_a, RtdTopic::single("a-0").unwrap().borrowed())
+        .prepare(
+            &source_a,
+            RtdTopic::single(xl_str!("a-0")).unwrap().borrowed(),
+        )
         .unwrap();
     let id_a = prep_a.id();
     prep_a.commit();
@@ -590,7 +622,10 @@ fn uncommitted_update_does_not_trigger_notification() {
     conn_a.commit().unwrap();
 
     let prep_b = runtime
-        .prepare(&source_b, RtdTopic::single("b-0").unwrap().borrowed())
+        .prepare(
+            &source_b,
+            RtdTopic::single(xl_str!("b-0")).unwrap().borrowed(),
+        )
         .unwrap();
     let id_b = prep_b.id();
     prep_b.commit();
@@ -622,7 +657,9 @@ fn publish_between_install_and_commit_prepares_notification() {
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("known-update").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("known-update"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -647,7 +684,10 @@ fn deliverable_pending_accounting_tracks_connection_lifecycle() {
     let server = runtime.register_test_server(1);
 
     let prepared = runtime
-        .prepare(&source, RtdTopic::single("accounting").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("accounting")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prepared.id();
     prepared.commit();
@@ -731,10 +771,10 @@ fn repeated_number_publish_is_suppressed() {
 
 #[test]
 fn repeated_string_publish_is_suppressed() {
-    let (_runtime, server, sink) = connected_sink::<String>(None, "repeated-string-publish");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "repeated-string-publish");
 
-    sink.publish("same-value".to_owned()).unwrap();
-    sink.publish("same-value".to_owned()).unwrap();
+    sink.publish(XlString::from("same-value")).unwrap();
+    sink.publish(XlString::from("same-value")).unwrap();
 
     assert_eq!(server.test_server().publish.queued_update_count(), 1);
     assert_eq!(server.pending_update_count(), 1);
@@ -742,7 +782,7 @@ fn repeated_string_publish_is_suppressed() {
     assert_eq!(batch.updates().len(), 1);
     assert_eq!(
         batch.updates()[0].value,
-        StoredRtdValue::String("same-value".into()),
+        StoredRtdValue::String(xl_str!("same-value").into()),
     );
     assert_eq!(batch.updates()[0].sequence, 0);
     batch.complete(RefreshOutcome::Delivered).unwrap();
@@ -793,7 +833,9 @@ fn reconnect_does_not_inherit_previous_generation_latest() {
     let prepared_a = runtime
         .prepare(
             &source,
-            RtdTopic::single("generation-latest").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("generation-latest"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id_a = prepared_a.id();
@@ -810,7 +852,9 @@ fn reconnect_does_not_inherit_previous_generation_latest() {
     let prepared_b = runtime
         .prepare(
             &source,
-            RtdTopic::single("generation-latest").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("generation-latest"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id_b = prepared_b.id();
@@ -837,7 +881,10 @@ fn old_buffer_update_is_not_redelivered_after_newer_update() {
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
     let server = runtime.register_test_server(1);
     let prepared = runtime
-        .prepare(&source, RtdTopic::single("superseded").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("superseded")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prepared.id();
     prepared.commit();
@@ -867,13 +914,15 @@ fn old_buffer_update_is_not_redelivered_after_newer_update() {
 
 #[test]
 fn two_buffer_string_refresh_picks_newer_sequence_and_cleans_both() {
-    let (arena, source, sink, _) = publishing_source::<String>(None);
+    let (arena, source, sink, _) = publishing_source::<XlString>(None);
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
     let server = runtime.register_test_server(1);
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("string-superseded").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("string-superseded"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -885,16 +934,16 @@ fn two_buffer_string_refresh_picks_newer_sequence_and_cleans_both() {
         .unwrap();
     let sink = sink.lock().clone().unwrap();
 
-    sink.publish("first-update".to_string()).unwrap();
+    sink.publish(XlString::from("first-update")).unwrap();
     let first = server.begin_refresh().unwrap();
     first.complete(RefreshOutcome::Failed).unwrap();
 
-    sink.publish("second-update".to_string()).unwrap();
+    sink.publish(XlString::from("second-update")).unwrap();
     let latest = server.begin_refresh().unwrap();
     assert_eq!(latest.updates().len(), 1);
     assert_eq!(
         latest.updates()[0].value,
-        StoredRtdValue::String("second-update".into())
+        StoredRtdValue::String(xl_str!("second-update").into())
     );
     latest.complete(RefreshOutcome::Delivered).unwrap();
 
@@ -910,16 +959,17 @@ fn borrowed_string_validates_the_utf16_limit_before_admission() {
     use crate::error::InputError;
     use crate::utf16::EXCEL_STRING_LIMIT;
 
-    let (_runtime, server, sink) = connected_sink::<String>(None, "borrowed-string-limit");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "borrowed-string-limit");
     // More UTF-8 bytes than the limit, but exactly the allowed UTF-16 length.
-    let exact = "💡".repeat(EXCEL_STRING_LIMIT / 2) + "日";
-    let oversized = exact.clone() + "a";
-    sink.publish_str(&exact).unwrap();
-    sink.publish_str(&exact).unwrap();
+    let exact = XlString::from("💡".repeat(EXCEL_STRING_LIMIT / 2) + "日");
+    let mut oversized = exact.clone();
+    oversized.push_str("a");
+    sink.publish_xl_str(&exact).unwrap();
+    sink.publish_xl_str(&exact).unwrap();
 
     let assert_oversized = || {
         assert!(
-            matches!((sink.publish_str(&oversized)).as_ref().map_err(crate::error::construct::view),
+            matches!((sink.publish_xl_str(&oversized)).as_ref().map_err(crate::error::construct::view),
                 Err(crate::error::construct::ErrorView::Input {
                     argument: "RTD value",
                     reason: InputError::TooLarge { limit, actual },
@@ -933,27 +983,27 @@ fn borrowed_string_validates_the_utf16_limit_before_admission() {
     assert_eq!(refresh.updates()[0].sequence, 0);
     assert_eq!(
         refresh.updates()[0].value,
-        StoredRtdValue::String(exact.into_boxed_str())
+        StoredRtdValue::String(exact.into_boxed_xl_str())
     );
     refresh.complete(RefreshOutcome::Delivered).unwrap();
 
     server.test_server().publish.mark_closing_for_test();
     assert_oversized();
-    assert!(matches!(sink.publish_str("valid"), Err(__err) if __err.is_closing()));
+    assert!(matches!(sink.publish_xl_str(xl_str!("valid")), Err(__err) if __err.is_closing()));
 }
 
 #[test]
 fn borrowed_string_publish_during_refresh_keeps_the_newer_sequence() {
-    let (_runtime, server, sink) = connected_sink::<String>(None, "borrowed-concurrent");
-    sink.publish_str("same").unwrap();
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "borrowed-concurrent");
+    sink.publish_xl_str(xl_str!("same")).unwrap();
     let older = server.begin_refresh().unwrap();
     let older_sequence = older.updates()[0].sequence;
 
     let worker = sink.clone();
     std::thread::spawn(move || {
         // In-flight is not resident even when the payload happens to match.
-        worker.publish_str("same").unwrap();
-        worker.publish_str("same").unwrap();
+        worker.publish_xl_str(xl_str!("same")).unwrap();
+        worker.publish_xl_str(xl_str!("same")).unwrap();
     })
     .join()
     .unwrap();
@@ -964,7 +1014,7 @@ fn borrowed_string_publish_during_refresh_keeps_the_newer_sequence() {
     assert_eq!(newer.updates()[0].sequence, older_sequence + 1);
     assert_eq!(
         newer.updates()[0].value,
-        StoredRtdValue::String("same".into())
+        StoredRtdValue::String(xl_str!("same").into())
     );
     newer.complete(RefreshOutcome::Delivered).unwrap();
 }
@@ -977,7 +1027,9 @@ fn newer_update_survives_completion_of_older_refresh() {
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("newer-survives").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("newer-survives"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -1010,7 +1062,9 @@ fn failed_refresh_keeps_pending_update() {
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("failed-refresh").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("failed-refresh"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -1043,7 +1097,9 @@ fn concurrent_publish_after_refresh_snapshot_is_delivered_later() {
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("concurrent-publish").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("concurrent-publish"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -1075,7 +1131,10 @@ fn refresh_collection_skips_shards_without_deliverable_updates() {
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
     let server = runtime.register_test_server(1);
     let prepared = runtime
-        .prepare(&source, RtdTopic::single("ready-shard").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("ready-shard")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prepared.id();
     prepared.commit();
@@ -1112,7 +1171,9 @@ fn refresh_planning_does_not_traverse_topic_shards() {
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("planning-only").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("planning-only"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -1139,7 +1200,7 @@ fn sparse_refresh_after_dense_drain_reuses_storage_and_preserves_retries() {
     let runtime = SubscriptionRuntime::with_sources_for_internal(fixture.finish());
     let server = runtime.register_test_server(1);
     for (index, (source, _, _)) in sources.iter().enumerate() {
-        let topic = RtdTopic::single(format!("dense-{index}")).unwrap();
+        let topic = RtdTopic::single(XlString::from(format!("dense-{index}"))).unwrap();
         let prepared = runtime.prepare(source, topic.borrowed()).unwrap();
         let id = prepared.id();
         prepared.commit();
@@ -1217,7 +1278,10 @@ fn refresh_preserves_latest_update_for_each_topic() {
         (&source_two, TopicId(2), "reduction-two"),
     ] {
         let prepared = runtime
-            .prepare(source, RtdTopic::single(name).unwrap().borrowed())
+            .prepare(
+                source,
+                RtdTopic::single(XlString::from(name)).unwrap().borrowed(),
+            )
             .unwrap();
         let id = prepared.id();
         prepared.commit();
@@ -1256,7 +1320,10 @@ fn server_standalone_termination() {
     let server_b = runtime.register_test_server(2);
 
     let prep_b = runtime
-        .prepare(&source_b, RtdTopic::single("b").unwrap().borrowed())
+        .prepare(
+            &source_b,
+            RtdTopic::single(xl_str!("b")).unwrap().borrowed(),
+        )
         .unwrap();
     let id_b = prep_b.id();
     prep_b.commit();
@@ -1292,7 +1359,10 @@ fn stale_sink_returns_closing() {
     let server_b = runtime.register_test_server(2);
 
     let prep_a = runtime
-        .prepare(&source_a, RtdTopic::single("a").unwrap().borrowed())
+        .prepare(
+            &source_a,
+            RtdTopic::single(xl_str!("a")).unwrap().borrowed(),
+        )
         .unwrap();
     let id_a = prep_a.id();
     prep_a.commit();
@@ -1308,7 +1378,10 @@ fn stale_sink_returns_closing() {
     assert!(matches!(sink_a.publish(1.0), Err(__err) if __err.is_closing()));
 
     let prep_b = runtime
-        .prepare(&source_b, RtdTopic::single("b").unwrap().borrowed())
+        .prepare(
+            &source_b,
+            RtdTopic::single(xl_str!("b")).unwrap().borrowed(),
+        )
         .unwrap();
     let id_b = prep_b.id();
     prep_b.commit();
@@ -1350,7 +1423,9 @@ fn global_quota_enforcement() {
         let prep = runtime
             .prepare(
                 &source,
-                RtdTopic::single(format!("a-{}", i)).unwrap().borrowed(),
+                RtdTopic::single(XlString::from(format!("a-{}", i)))
+                    .unwrap()
+                    .borrowed(),
             )
             .unwrap();
         let id = prep.id();
@@ -1367,7 +1442,9 @@ fn global_quota_enforcement() {
         let prep = runtime
             .prepare(
                 &source,
-                RtdTopic::single(format!("b-{}", i)).unwrap().borrowed(),
+                RtdTopic::single(XlString::from(format!("b-{}", i)))
+                    .unwrap()
+                    .borrowed(),
             )
             .unwrap();
         let id = prep.id();
@@ -1402,7 +1479,10 @@ fn key_binding_concurrency_rejection() {
     let server_b = runtime.register_test_server(2);
 
     let prep = runtime
-        .prepare(&source, RtdTopic::single("shared").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("shared")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prep.id();
     prep.commit();
@@ -1441,7 +1521,10 @@ fn runtime_close_waits_for_inflight() {
         .unwrap();
 
     let prep_a = runtime
-        .prepare(&source_a, RtdTopic::single("a").unwrap().borrowed())
+        .prepare(
+            &source_a,
+            RtdTopic::single(xl_str!("a")).unwrap().borrowed(),
+        )
         .unwrap();
     let id_a = prep_a.id();
     prep_a.commit();
@@ -1567,7 +1650,10 @@ fn inflight_prepare_waits_for_close() {
 
     let runtime_clone = Arc::clone(&runtime);
     let handle_prep = std::thread::spawn(move || {
-        let prep = runtime_clone.prepare(&source, RtdTopic::single("topic").unwrap().borrowed())?;
+        let prep = runtime_clone.prepare(
+            &source,
+            RtdTopic::single(xl_str!("topic")).unwrap().borrowed(),
+        )?;
         drop(prep);
         Ok::<(), XllError>(())
     });
@@ -1646,7 +1732,10 @@ fn reentrant_drop_safety() {
     let server = runtime.register_test_server(1);
 
     let prep = runtime
-        .prepare(&source, RtdTopic::single("reentrant").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("reentrant")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prep.id();
     prep.commit();
@@ -1666,7 +1755,10 @@ fn server_lifecycle_rejects_mutations_when_closing() {
     let server = runtime.register_test_server(1);
 
     let prep = runtime
-        .prepare(&source, RtdTopic::single("test").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("test")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prep.id();
 
@@ -1721,7 +1813,10 @@ fn server_terminate_returns_cleanup_error_to_caller_and_waiter() {
     let server = runtime.register_test_server(1);
 
     let prep = runtime
-        .prepare(&source, RtdTopic::single("test_err").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("test_err")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prep.id();
     prep.commit();
@@ -1812,7 +1907,10 @@ fn disconnect_propagates_subscription_cleanup_error() {
     let server = runtime.register_test_server(1);
 
     let prep = runtime
-        .prepare(&source, RtdTopic::single("disc_err").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("disc_err")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prep.id();
     prep.commit();
@@ -1843,7 +1941,10 @@ fn rollback_records_subscription_cleanup_error() {
     let server = runtime.register_test_server(1);
 
     let prep = runtime
-        .prepare(&source, RtdTopic::single("roll_err").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("roll_err")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prep.id();
     prep.commit();
@@ -1908,7 +2009,9 @@ fn miri_connection_unwind_allows_reentrant_cleanup_before_releasing_admission() 
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("connection-unwind").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("connection-unwind"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -1994,7 +2097,7 @@ fn request_cancel_panic_propagates_to_termination() {
         let prepared = runtime
             .prepare(
                 &source,
-                RtdTopic::single(format!("cancel_panic_{index}"))
+                RtdTopic::single(XlString::from(format!("cancel_panic_{index}")))
                     .unwrap()
                     .borrowed(),
             )
@@ -2071,7 +2174,9 @@ fn install_failure_during_closing_propagates_cleanup_error() {
     let prep = runtime
         .prepare(
             &source,
-            RtdTopic::single("delayed_fail").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("delayed_fail"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prep.id();
@@ -2115,7 +2220,7 @@ fn install_failure_during_closing_propagates_cleanup_error() {
 fn same_handle_and_same_topic_reuse_pending_identity() {
     let (arena, source, _, _) = publishing_source::<f64>(None);
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
-    let topic = RtdTopic::single("shared").unwrap();
+    let topic = RtdTopic::single(xl_str!("shared")).unwrap();
 
     let first = runtime.prepare(&source, topic.borrowed()).unwrap();
     let second = runtime.prepare(&source, topic.borrowed()).unwrap();
@@ -2136,7 +2241,7 @@ fn preparation_during_connecting_survives_the_first_call_rolling_back() {
         let (arena, source, _, _) = publishing_source(Some(1.0_f64));
         let runtime = SubscriptionRuntime::with_sources_for_internal(arena);
         let server = runtime.register_test_server(1);
-        let topic = RtdTopic::single("connecting-rollback").unwrap();
+        let topic = RtdTopic::single(xl_str!("connecting-rollback")).unwrap();
         let first = runtime.prepare(&source, topic.borrowed()).unwrap();
         let id = first.id();
         let connection = runtime
@@ -2183,7 +2288,7 @@ fn revoked_preparation_cannot_commit_after_server_detaches() {
         let (arena, source, _, _) = publishing_source(Some(1.0_f64));
         let runtime = SubscriptionRuntime::with_sources_for_internal(arena);
         let server = runtime.register_test_server(1);
-        let topic = RtdTopic::single("revoked-preparation").unwrap();
+        let topic = RtdTopic::single(xl_str!("revoked-preparation")).unwrap();
         let prepared = runtime.prepare(&source, topic.borrowed()).unwrap();
         let id = prepared.id();
         runtime
@@ -2213,7 +2318,7 @@ fn fresh_preparation_gets_a_new_incarnation_while_old_quota_is_retained() {
         let (arena, source, _, _) = publishing_source(Some(1.0_f64));
         let runtime = SubscriptionRuntime::with_sources_for_internal(arena);
         let server = runtime.register_test_server(1);
-        let topic = RtdTopic::single("fresh-preparation").unwrap();
+        let topic = RtdTopic::single(xl_str!("fresh-preparation")).unwrap();
         let old = runtime.prepare(&source, topic.borrowed()).unwrap();
         let stale = old.id();
         runtime.claim_server(server.generation(), stale).unwrap();
@@ -2275,7 +2380,7 @@ fn distinct_handles_do_not_share_source_identity() {
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(
         fixture.finish(),
     ));
-    let topic = RtdTopic::single("shared").unwrap();
+    let topic = RtdTopic::single(xl_str!("shared")).unwrap();
 
     let first = runtime.prepare(&source_a, topic.borrowed()).unwrap();
     let second = runtime.prepare(&source_b, topic.borrowed()).unwrap();
@@ -2292,7 +2397,7 @@ fn same_handle_reuses_active_subscription_identity() {
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
     let server = runtime.register_test_server(1);
 
-    let topic = RtdTopic::single("shared-active").unwrap();
+    let topic = RtdTopic::single(xl_str!("shared-active")).unwrap();
 
     let first = runtime.prepare(&source, topic.borrowed()).unwrap();
     let id = first.id();
@@ -2339,7 +2444,10 @@ fn released_source_identity_returns_to_the_live_quota() {
     ));
 
     runtime
-        .prepare(&first_source, RtdTopic::single("first").unwrap().borrowed())
+        .prepare(
+            &first_source,
+            RtdTopic::single(xl_str!("first")).unwrap().borrowed(),
+        )
         .unwrap()
         .rollback();
     let _ = first_source;
@@ -2347,7 +2455,7 @@ fn released_source_identity_returns_to_the_live_quota() {
     runtime
         .prepare(
             &second_source,
-            RtdTopic::single("second").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("second")).unwrap().borrowed(),
         )
         .expect("a released source identity returns to the live quota")
         .rollback();
@@ -2357,7 +2465,7 @@ fn released_source_identity_returns_to_the_live_quota() {
 fn live_source_reuses_identity_after_pending_subscription_is_removed() {
     let (arena, source, _, _) = publishing_source::<f64>(None);
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
-    let topic = RtdTopic::single("stable").unwrap();
+    let topic = RtdTopic::single(xl_str!("stable")).unwrap();
 
     let first = runtime.prepare(&source, topic.borrowed()).unwrap();
 
@@ -2384,7 +2492,7 @@ fn failed_pending_admission_rolls_back_new_source_identity() {
     ));
 
     assert!(matches!(
-        runtime.prepare(&source, RtdTopic::single("blocked").unwrap().borrowed()),
+        runtime.prepare(&source, RtdTopic::single(xl_str!("blocked")).unwrap().borrowed()),
         Err(__err) if __err.is_overloaded()
     ));
 
@@ -2405,12 +2513,17 @@ fn source_limit_counts_distinct_live_sources_not_topics() {
     ));
 
     let first = runtime
-        .prepare(&source, RtdTopic::single("first-topic").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("first-topic")).unwrap().borrowed(),
+        )
         .unwrap();
     let second = runtime
         .prepare(
             &source,
-            RtdTopic::single("second-topic").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("second-topic"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
 
@@ -2448,13 +2561,15 @@ fn source_limit_rejects_a_second_live_source() {
     let first = runtime
         .prepare(
             &source_a,
-            RtdTopic::single("first-source").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("first-source"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     assert!(matches!(
         runtime.prepare(
             &source_b,
-            RtdTopic::single("second-source").unwrap().borrowed()
+            RtdTopic::single(xl_str!("second-source")).unwrap().borrowed()
         ),
         Err(__err) if __err.is_overloaded()
     ));
@@ -2480,7 +2595,11 @@ fn colliding_topics_remain_distinct_and_survive_either_removal_order() {
     for remove_first in [true, false] {
         let (arena, source, _, _) = publishing_source::<f64>(None);
         let runtime = SubscriptionRuntime::with_sources_for_internal(arena);
-        let topic = |name| RtdTopic::single(name).unwrap().with_test_identity_hash(42);
+        let topic = |name: &str| {
+            RtdTopic::single(XlString::from(name))
+                .unwrap()
+                .with_test_identity_hash(42)
+        };
         let first = runtime
             .prepare(&source, topic("USDJPY").borrowed())
             .unwrap();
@@ -2551,7 +2670,7 @@ fn colliding_topics_remain_distinct_and_survive_either_removal_order() {
 fn identity_lookup_reports_orphaned_candidate() {
     let (arena, source, _, _) = publishing_source::<f64>(None);
     let runtime = SubscriptionRuntime::with_sources_for_internal(arena);
-    let topic = RtdTopic::single("orphan").unwrap();
+    let topic = RtdTopic::single(xl_str!("orphan")).unwrap();
     let mut catalog = runtime.catalog.lock();
     catalog
         .identities
@@ -2578,8 +2697,8 @@ fn topic_part_boundaries_are_part_of_subscription_identity() {
     let (arena, source, _, _) = publishing_source::<f64>(None);
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
 
-    let topic_a = RtdTopic::new(["a\0b", "c"]).unwrap();
-    let topic_b = RtdTopic::new(["a", "b\0c"]).unwrap();
+    let topic_a = RtdTopic::new([xl_str!("a\0b"), xl_str!("c")]).unwrap();
+    let topic_b = RtdTopic::new([xl_str!("a"), xl_str!("b\0c")]).unwrap();
 
     let prepared_a = runtime.prepare(&source, topic_a.borrowed()).unwrap();
 
@@ -2597,14 +2716,18 @@ fn structurally_equal_topics_share_transport_key() {
     let prepared_a = runtime
         .prepare(
             &source,
-            RtdTopic::new(["market", "USD\0JPY"]).unwrap().borrowed(),
+            RtdTopic::new([xl_str!("market"), xl_str!("USD\0JPY")])
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
 
     let prepared_b = runtime
         .prepare(
             &source,
-            RtdTopic::new(["market", "USD\0JPY"]).unwrap().borrowed(),
+            RtdTopic::new([xl_str!("market"), xl_str!("USD\0JPY")])
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
 
@@ -2617,8 +2740,8 @@ fn borrowed_preparation_owns_only_canonical_storage_and_outlives_input() {
     let (arena, source, _, _) = publishing_source::<f64>(None);
     let runtime = SubscriptionRuntime::with_sources_for_internal(arena);
     let first = {
-        let input = String::from("USD\0JPY");
-        let parts = ["market", input.as_str()];
+        let input = XlString::from("USD\0JPY");
+        let parts = [xl_str!("market"), input.as_xl_str()];
         let prepared = runtime
             .prepare(&source, BorrowedTopicParts::new(&parts).unwrap())
             .unwrap();
@@ -2627,8 +2750,9 @@ fn borrowed_preparation_owns_only_canonical_storage_and_outlives_input() {
                 .topic
                 .part(1)
                 .unwrap()
+                .as_utf16()
                 .as_ptr(),
-            input.as_ptr()
+            input.as_utf16().as_ptr()
         );
         prepared
     };
@@ -2637,11 +2761,12 @@ fn borrowed_preparation_owns_only_canonical_storage_and_outlives_input() {
         .topic
         .part(0)
         .unwrap()
+        .as_utf16()
         .as_ptr();
     let repeated = runtime
         .prepare(
             &source,
-            BorrowedTopicParts::new(&["market", "USD\0JPY"]).unwrap(),
+            BorrowedTopicParts::new(&[xl_str!("market"), xl_str!("USD\0JPY")]).unwrap(),
         )
         .unwrap();
     assert_eq!(repeated.id(), id);
@@ -2650,6 +2775,7 @@ fn borrowed_preparation_owns_only_canonical_storage_and_outlives_input() {
             .topic
             .part(0)
             .unwrap()
+            .as_utf16()
             .as_ptr(),
         canonical
     );
@@ -2666,8 +2792,8 @@ fn borrowed_collision_reuse_and_removal_preserve_source_isolation() {
     let (source, _, _) = fixture.add::<f64>(None);
     let (other, _, _) = fixture.add::<f64>(None);
     let runtime = SubscriptionRuntime::with_sources_for_internal(fixture.finish());
-    let usd_parts = ["market", "USD"];
-    let eur_parts = ["market", "EUR"];
+    let usd_parts = [xl_str!("market"), xl_str!("USD")];
+    let eur_parts = [xl_str!("market"), xl_str!("EUR")];
     let topic = |parts| {
         BorrowedTopicParts::new(parts)
             .unwrap()
@@ -2694,7 +2820,10 @@ fn pending_count_follows_borrowed_connection_and_termination_transitions() {
     let runtime = SubscriptionRuntime::with_sources_for_internal(arena);
     let server = runtime.register_test_server(1);
     let first = runtime
-        .prepare(&source, BorrowedTopicParts::new(&["active"]).unwrap())
+        .prepare(
+            &source,
+            BorrowedTopicParts::new(&[xl_str!("active")]).unwrap(),
+        )
         .unwrap();
     let id = first.id();
     assert_eq!(runtime.catalog.lock().pending_len(), 1);
@@ -2702,7 +2831,10 @@ fn pending_count_follows_borrowed_connection_and_termination_transitions() {
         .connect_transaction(&server, TopicId(1), id)
         .unwrap();
     let connecting = runtime
-        .prepare(&source, BorrowedTopicParts::new(&["active"]).unwrap())
+        .prepare(
+            &source,
+            BorrowedTopicParts::new(&[xl_str!("active")]).unwrap(),
+        )
         .unwrap();
     assert_eq!(connecting.id(), id);
     assert!(connecting.has_reservation());
@@ -2716,7 +2848,10 @@ fn pending_count_follows_borrowed_connection_and_termination_transitions() {
     first.commit();
     assert_eq!(runtime.catalog.lock().pending_len(), 0);
     let active = runtime
-        .prepare(&source, BorrowedTopicParts::new(&["active"]).unwrap())
+        .prepare(
+            &source,
+            BorrowedTopicParts::new(&[xl_str!("active")]).unwrap(),
+        )
         .unwrap();
     assert_eq!(active.id(), id);
     assert!(!active.has_reservation());
@@ -2733,10 +2868,10 @@ fn pending_count_follows_borrowed_connection_and_termination_transitions() {
 fn miri_rejected_topic_admission_never_reads_parts_to_copy_them() {
     struct CountedPart<'a> {
         reads: &'a std::cell::Cell<usize>,
-        text: &'a str,
+        text: &'a XlStr,
     }
-    impl AsRef<str> for CountedPart<'_> {
-        fn as_ref(&self) -> &str {
+    impl AsRef<XlStr> for CountedPart<'_> {
+        fn as_ref(&self) -> &XlStr {
             self.reads.set(self.reads.get() + 1);
             self.text
         }
@@ -2757,7 +2892,7 @@ fn miri_rejected_topic_admission_never_reads_parts_to_copy_them() {
         let reads = std::cell::Cell::new(0);
         let parts = [CountedPart {
             reads: &reads,
-            text: "a non-inline topic name which must never be copied",
+            text: xl_str!("a non-inline topic name which must never be copied"),
         }];
         let topic = BorrowedTopicParts::new(&parts).unwrap();
         reads.set(0);
@@ -2781,7 +2916,10 @@ fn existing_topic_reuse_precedes_all_new_admission_limits() {
     let (arena, source, _, _) = publishing_source::<f64>(None);
     let mut runtime = SubscriptionRuntime::with_sources_for_internal(arena);
     let prepared = runtime
-        .prepare(&source, BorrowedTopicParts::new(&["reused"]).unwrap())
+        .prepare(
+            &source,
+            BorrowedTopicParts::new(&[xl_str!("reused")]).unwrap(),
+        )
         .unwrap();
     let key = *prepared.key();
     prepared.commit();
@@ -2790,12 +2928,15 @@ fn existing_topic_reuse_precedes_all_new_admission_limits() {
         .with_max_total_topic_bytes(RtdCapacity::disabled())
         .with_max_source_ids(RtdCapacity::disabled());
     let reused = runtime
-        .prepare(&source, BorrowedTopicParts::new(&["reused"]).unwrap())
+        .prepare(
+            &source,
+            BorrowedTopicParts::new(&[xl_str!("reused")]).unwrap(),
+        )
         .unwrap();
     assert_eq!(*reused.key(), key);
     reused.commit();
     assert!(matches!(
-        runtime.prepare(&source, BorrowedTopicParts::new(&["new"]).unwrap()),
+        runtime.prepare(&source, BorrowedTopicParts::new(&[xl_str!("new")]).unwrap()),
         Err(__err) if __err.is_overloaded()
     ));
     runtime.catalog.lock().assert_identity_invariants();
@@ -2811,23 +2952,23 @@ fn borrowed_admission_rejection_preserves_counts_and_runtime_checks() {
         arena,
     );
     let first = runtime
-        .prepare(&source, BorrowedTopicParts::new(&["a"]).unwrap())
+        .prepare(&source, BorrowedTopicParts::new(&[xl_str!("a")]).unwrap())
         .unwrap();
     let next = runtime.catalog.lock().next_subscription_id;
     assert!(matches!(
-        runtime.prepare(&source, BorrowedTopicParts::new(&["b"]).unwrap()),
+        runtime.prepare(&source, BorrowedTopicParts::new(&[xl_str!("b")]).unwrap()),
         Err(__err) if __err.is_overloaded()
     ));
     assert_eq!(runtime.catalog.lock().next_subscription_id, next);
     runtime.catalog.lock().assert_identity_invariants();
     first.rollback();
     runtime
-        .prepare(&source, BorrowedTopicParts::new(&["b"]).unwrap())
+        .prepare(&source, BorrowedTopicParts::new(&[xl_str!("b")]).unwrap())
         .unwrap()
         .rollback();
     runtime.close().unwrap();
     assert!(matches!(
-        runtime.prepare(&source, BorrowedTopicParts::new(&["a"]).unwrap()),
+        runtime.prepare(&source, BorrowedTopicParts::new(&[xl_str!("a")]).unwrap()),
         Err(__err) if __err.is_closing()
     ));
     runtime.catalog.lock().assert_identity_invariants();
@@ -2838,14 +2979,14 @@ fn borrowed_admission_rejection_preserves_counts_and_runtime_checks() {
         SourceArena::<()>::empty(const { RuntimeGeneration::try_new(2).unwrap() }),
     );
     assert!(matches!(
-        stale_runtime.prepare(&source, BorrowedTopicParts::new(&["a"]).unwrap()),
+        stale_runtime.prepare(&source, BorrowedTopicParts::new(&[xl_str!("a")]).unwrap()),
         Err(__err) if __err.is_stale_handle()
     ));
 }
 
 #[test]
 fn topic_rejects_parts_larger_than_excel_string_limit() {
-    let part = "x".repeat(crate::utf16::EXCEL_STRING_LIMIT + 1);
+    let part = XlString::repeat_unit(u16::from(b'x'), crate::utf16::EXCEL_STRING_LIMIT + 1);
     assert!(RtdTopic::single(part).is_err());
 }
 
@@ -2854,7 +2995,7 @@ fn large_logical_topic_uses_bounded_transport_key() {
     let (arena, source, _, _) = publishing_source::<f64>(None);
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
 
-    let topic = RtdTopic::single("x".repeat(16 * 1024)).unwrap();
+    let topic = RtdTopic::single(XlString::repeat_unit(u16::from(b'x'), 16 * 1024)).unwrap();
     let prepared = runtime.prepare(&source, topic.borrowed()).unwrap();
 
     let transport = prepared.key().to_transport();
@@ -2872,7 +3013,7 @@ fn distinct_identities_receive_distinct_transport_keys() {
         fixture.finish(),
     ));
 
-    let topic = RtdTopic::single("same").unwrap();
+    let topic = RtdTopic::single(xl_str!("same")).unwrap();
 
     let a = runtime.prepare(&source_a, topic.borrowed()).unwrap();
     let b = runtime.prepare(&source_b, topic.borrowed()).unwrap();
@@ -2888,7 +3029,10 @@ fn identity_index_is_removed_after_final_unbind() {
     let server = runtime.register_test_server(1);
 
     let prepared = runtime
-        .prepare(&source, RtdTopic::single("unbind_test").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("unbind_test")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prepared.id();
     prepared.commit();
@@ -2916,10 +3060,16 @@ fn catalog_entries_are_canonical_for_subscription_identity() {
     ));
 
     let prep_a = runtime
-        .prepare(&source_a, RtdTopic::single("topic-a").unwrap().borrowed())
+        .prepare(
+            &source_a,
+            RtdTopic::single(xl_str!("topic-a")).unwrap().borrowed(),
+        )
         .unwrap();
     let prep_b = runtime
-        .prepare(&source_b, RtdTopic::single("topic-b").unwrap().borrowed())
+        .prepare(
+            &source_b,
+            RtdTopic::single(xl_str!("topic-b")).unwrap().borrowed(),
+        )
         .unwrap();
 
     let catalog = runtime.catalog.lock();
@@ -3038,7 +3188,10 @@ fn server_notification_retry_sequence_eventually_succeeds() {
         .unwrap();
 
     let prep = runtime
-        .prepare(&source, RtdTopic::single("retry_test").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("retry_test")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prep.id();
     prep.commit();
@@ -3093,7 +3246,7 @@ fn heartbeat_recovers_updates_published_during_an_earlier_refresh() {
         .attach_update_notifier(RtdNotifier::for_test(Arc::clone(&state)))
         .unwrap();
     for (index, (source, _, _)) in sources.iter().enumerate() {
-        let topic = RtdTopic::single(format!("partial-pulse-{index}")).unwrap();
+        let topic = RtdTopic::single(XlString::from(format!("partial-pulse-{index}"))).unwrap();
         let prepared = runtime.prepare(source, topic.borrowed()).unwrap();
         let id = prepared.id();
         prepared.commit();
@@ -3160,7 +3313,9 @@ fn server_notification_heartbeat_recovers_after_bounded_retries() {
     let prep = runtime
         .prepare(
             &source,
-            RtdTopic::single("suppress_test").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("suppress_test"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prep.id();
@@ -3220,7 +3375,9 @@ fn concurrent_heartbeat_does_not_duplicate_notification_retry() {
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("concurrent-heartbeat").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("concurrent-heartbeat"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -3277,7 +3434,10 @@ fn server_notification_panic_records_cleanup_failure() {
         .unwrap();
 
     let prep = runtime
-        .prepare(&source, RtdTopic::single("panic_test").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("panic_test")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prep.id();
     prep.commit();
@@ -3314,7 +3474,9 @@ fn connection_notification_panic_rolls_back_catalog_and_allows_retry() {
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("commit-panic").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("commit-panic"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -3364,7 +3526,9 @@ fn connection_notification_reentrant_refresh_observes_committed_publication() {
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("commit-refresh").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("commit-refresh"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -3407,7 +3571,9 @@ fn subscribe_reentrant_disconnect_revokes_the_provisional_connection() {
         let prepared = runtime
             .prepare(
                 &source,
-                RtdTopic::single("subscribe-disconnect").unwrap().borrowed(),
+                RtdTopic::single(xl_str!("subscribe-disconnect"))
+                    .unwrap()
+                    .borrowed(),
             )
             .unwrap();
         let id = prepared.id();
@@ -3484,7 +3650,9 @@ fn concurrent_provisional_disconnect_preserves_a_replacement_connection() {
     let prepared = runtime
         .prepare(
             &blocked,
-            RtdTopic::single("blocked-subscribe").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("blocked-subscribe"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let old_id = prepared.id();
@@ -3519,7 +3687,7 @@ fn concurrent_provisional_disconnect_preserves_a_replacement_connection() {
         let prepared = runtime
             .prepare(
                 &replacement,
-                RtdTopic::single("replacement").unwrap().borrowed(),
+                RtdTopic::single(xl_str!("replacement")).unwrap().borrowed(),
             )
             .unwrap();
         let replacement_id = prepared.id();
@@ -3579,7 +3747,9 @@ fn connection_notification_reentrant_disconnect_cannot_resurrect_connection() {
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("commit-disconnect").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("commit-disconnect"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -3626,7 +3796,10 @@ fn runtime_close_and_publish_race() {
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
     let server = runtime.register_test_server(1);
     let prep = runtime
-        .prepare(&source, RtdTopic::single("race_test").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("race_test")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prep.id();
     prep.commit();
@@ -3681,7 +3854,10 @@ fn quota_permit_releases_on_drain() {
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
     let server = runtime.register_test_server(1);
     let prep = runtime
-        .prepare(&source, RtdTopic::single("quota_test").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("quota_test")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prep.id();
     prep.commit();
@@ -3743,7 +3919,10 @@ fn publish_core_drops_cleanly_without_cycle_when_subscription_holds_sink() {
     let server = runtime.register_test_server(1);
 
     let prep = runtime
-        .prepare(&source, RtdTopic::single("cycle_test").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(xl_str!("cycle_test")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prep.id();
     prep.commit();
@@ -3766,7 +3945,7 @@ fn prepare_warm_path_reuses_registered_source_identity() {
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
     let server = runtime.register_test_server(1);
 
-    let topic = RtdTopic::single("warm-path-strong-count").unwrap();
+    let topic = RtdTopic::single(xl_str!("warm-path-strong-count")).unwrap();
 
     assert_eq!(runtime.catalog.lock().identities.distinct_source_count(), 0);
 
@@ -3803,7 +3982,7 @@ fn existing_active_does_not_downgrade_runtime_or_mutate_catalog() {
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
     let server = runtime.register_test_server(1);
 
-    let topic = RtdTopic::single("existing-active-noop").unwrap();
+    let topic = RtdTopic::single(xl_str!("existing-active-noop")).unwrap();
 
     let first = runtime.prepare(&source, topic.borrowed()).unwrap();
     let id = first.id();
@@ -3842,7 +4021,9 @@ fn resolve_transport_key_validates_runtime_identity() {
     let prep = runtime_a
         .prepare(
             &source,
-            RtdTopic::single("resolve-test").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("resolve-test"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
 
@@ -3892,7 +4073,7 @@ fn preparation_rejects_missing_source_without_catalog_reservation() {
     assert!(matches!(
         runtime.prepare(
             &source,
-            RtdTopic::single("missing-source").unwrap().borrowed()
+            RtdTopic::single(xl_str!("missing-source")).unwrap().borrowed()
         ),
         Err(__err) if __err.is_stale_handle()
     ));
@@ -3910,7 +4091,9 @@ fn rejected_connection_source_leaves_preparation_pending() {
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("source-resolution").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("source-resolution"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -3946,9 +4129,9 @@ fn double_slot_pending_metadata_and_values_invariants() {
     // Invariants 2, 3, 4:
     // - For any pending update in pending[b], active.values[b] exists with matching (generation, sequence)
     // - latest_slot is Some and points to a Some value slot
-    let (_runtime, server, sink) = connected_sink::<String>(None, "double-slot-invariants");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "double-slot-invariants");
 
-    sink.publish("v1".to_owned()).unwrap();
+    sink.publish(XlString::from("v1")).unwrap();
     let topic_id = TopicId(1);
     let shard_idx = shard_index(topic_id);
     {
@@ -3972,14 +4155,14 @@ fn double_slot_pending_metadata_and_values_invariants() {
 #[test]
 fn refresh_failure_preserves_pending_and_values_for_retry() {
     // Invariant 5: Refresh failure does not alter pending/value state.
-    let (_runtime, server, sink) = connected_sink::<String>(None, "refresh-failure-retry");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "refresh-failure-retry");
 
-    sink.publish("retry-value".to_owned()).unwrap();
+    sink.publish(XlString::from("retry-value")).unwrap();
     let batch = server.begin_refresh().unwrap();
     assert_eq!(batch.updates().len(), 1);
     assert_eq!(
         batch.updates()[0].value,
-        StoredRtdValue::String("retry-value".into())
+        StoredRtdValue::String(xl_str!("retry-value").into())
     );
     batch.complete(RefreshOutcome::Failed).unwrap();
 
@@ -3988,7 +4171,7 @@ fn refresh_failure_preserves_pending_and_values_for_retry() {
     assert_eq!(retry_batch.updates().len(), 1);
     assert_eq!(
         retry_batch.updates()[0].value,
-        StoredRtdValue::String("retry-value".into())
+        StoredRtdValue::String(xl_str!("retry-value").into())
     );
     retry_batch.complete(RefreshOutcome::Delivered).unwrap();
 }
@@ -3996,23 +4179,23 @@ fn refresh_failure_preserves_pending_and_values_for_retry() {
 #[test]
 fn successful_refresh_retains_latest_value_for_exact_dedup() {
     // Invariant 7: Successful refresh retains the latest value in values[latest_slot] for exact dedup.
-    let (_runtime, server, sink) = connected_sink::<String>(None, "retain-latest-dedup");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "retain-latest-dedup");
 
-    sink.publish("dedup-target".to_owned()).unwrap();
+    sink.publish(XlString::from("dedup-target")).unwrap();
     let batch = server.begin_refresh().unwrap();
     batch.complete(RefreshOutcome::Delivered).unwrap();
 
     // Publishing identical value must be suppressed (zero queued updates)
-    sink.publish("dedup-target".to_owned()).unwrap();
+    sink.publish(XlString::from("dedup-target")).unwrap();
     assert_eq!(server.pending_update_count(), 0);
 
     // Publishing changed value produces an update
-    sink.publish("changed-target".to_owned()).unwrap();
+    sink.publish(XlString::from("changed-target")).unwrap();
     assert_eq!(server.pending_update_count(), 1);
     let batch2 = server.begin_refresh().unwrap();
     assert_eq!(
         batch2.updates()[0].value,
-        StoredRtdValue::String("changed-target".into())
+        StoredRtdValue::String(xl_str!("changed-target").into())
     );
     batch2.complete(RefreshOutcome::Delivered).unwrap();
 }
@@ -4020,11 +4203,11 @@ fn successful_refresh_retains_latest_value_for_exact_dedup() {
 #[test]
 fn non_latest_delivered_slot_is_reclaimed() {
     // Invariant 8: Delivered slot that is not the latest_slot is reclaimed to None.
-    let (_runtime, server, sink) = connected_sink::<String>(None, "non-latest-reclamation");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "non-latest-reclamation");
 
-    sink.publish("v1".to_owned()).unwrap();
+    sink.publish(XlString::from("v1")).unwrap();
     let planned = server.test_server().publish.plan_refresh().unwrap();
-    sink.publish("v2".to_owned()).unwrap();
+    sink.publish(XlString::from("v2")).unwrap();
 
     let topic_id = TopicId(1);
     let shard_idx = shard_index(topic_id);
@@ -4065,9 +4248,9 @@ fn inflight_refresh_batch_leases_value_without_double_ownership() {
     // Invariants 1 & 2:
     // - InFlight slot corresponds to exactly one in-flight lease entry.
     // - Resident and lease never own the same value simultaneously.
-    let (_runtime, server, sink) = connected_sink::<String>(None, "phase-b-inv-1-2");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "phase-b-inv-1-2");
 
-    sink.publish("v1".to_owned()).unwrap();
+    sink.publish(XlString::from("v1")).unwrap();
     let topic_id = TopicId(1);
     let shard_idx = shard_index(topic_id);
 
@@ -4081,7 +4264,7 @@ fn inflight_refresh_batch_leases_value_without_double_ownership() {
     assert_eq!(batch.updates().len(), 1);
     assert_eq!(
         batch.updates()[0].value,
-        StoredRtdValue::String("v1".into())
+        StoredRtdValue::String(xl_str!("v1").into())
     );
 
     // While batch is held, the slot in the shard MUST be InFlight, NOT Resident!
@@ -4105,16 +4288,16 @@ fn inflight_refresh_batch_leases_value_without_double_ownership() {
 fn publish_during_inflight_refresh_treats_same_value_conservatively() {
     // Invariant 4: While InFlight is latest, same-value publish is treated conservatively
     // as changed (does not dedup) and publishes to the other slot.
-    let (_runtime, server, sink) = connected_sink::<String>(None, "phase-b-inv-4");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "phase-b-inv-4");
 
-    sink.publish("same-value".to_owned()).unwrap();
+    sink.publish(XlString::from("same-value")).unwrap();
     let topic_id = TopicId(1);
     let shard_idx = shard_index(topic_id);
 
     let batch = server.begin_refresh().unwrap();
     assert_eq!(
         batch.updates()[0].value,
-        StoredRtdValue::String("same-value".into())
+        StoredRtdValue::String(xl_str!("same-value").into())
     );
 
     {
@@ -4129,7 +4312,7 @@ fn publish_during_inflight_refresh_treats_same_value_conservatively() {
 
     // While slot 0 is InFlight, publishing the EXACT same value does NOT dedup:
     // it conservatively publishes to slot 1!
-    sink.publish("same-value".to_owned()).unwrap();
+    sink.publish(XlString::from("same-value")).unwrap();
 
     {
         let shard = server.test_server().publish.lock_shard_for_test(shard_idx);
@@ -4150,21 +4333,21 @@ fn publish_during_inflight_refresh_treats_same_value_conservatively() {
     assert_eq!(next_batch.updates().len(), 1);
     assert_eq!(
         next_batch.updates()[0].value,
-        StoredRtdValue::String("same-value".into())
+        StoredRtdValue::String(xl_str!("same-value").into())
     );
     next_batch.complete(RefreshOutcome::Delivered).unwrap();
 
     // Now slot 1 is Resident and latest. Publishing "same-value" again DOES exact-dedup!
-    sink.publish("same-value".to_owned()).unwrap();
+    sink.publish(XlString::from("same-value")).unwrap();
     assert_eq!(server.pending_update_count(), 0);
 }
 
 #[test]
 fn delivered_refresh_restores_resident_value_for_subsequent_dedup() {
     // Invariant 5: Successful completion restores value to Resident if still latest.
-    let (_runtime, server, sink) = connected_sink::<String>(None, "phase-b-inv-5");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "phase-b-inv-5");
 
-    sink.publish("target-value".to_owned()).unwrap();
+    sink.publish(XlString::from("target-value")).unwrap();
     let topic_id = TopicId(1);
     let shard_idx = shard_index(topic_id);
 
@@ -4172,7 +4355,7 @@ fn delivered_refresh_restores_resident_value_for_subsequent_dedup() {
     assert_eq!(batch.updates().len(), 1);
     assert_eq!(
         batch.updates()[0].value,
-        StoredRtdValue::String("target-value".into())
+        StoredRtdValue::String(xl_str!("target-value").into())
     );
 
     // No intermediate publish occurs
@@ -4183,7 +4366,7 @@ fn delivered_refresh_restores_resident_value_for_subsequent_dedup() {
         let active = shard.active_by_topic.get(&topic_id).unwrap();
         assert!(matches!(
             &active.values[0],
-            ValueSlot::Resident(v) if v.value == StoredRtdValue::String("target-value".into())
+            ValueSlot::Resident(v) if v.value == StoredRtdValue::String(xl_str!("target-value").into())
         ));
         assert_eq!(
             active.latest_slot,
@@ -4192,7 +4375,7 @@ fn delivered_refresh_restores_resident_value_for_subsequent_dedup() {
     }
 
     // Since it was restored to Resident, subsequent publish of same value dedups!
-    sink.publish("target-value".to_owned()).unwrap();
+    sink.publish(XlString::from("target-value")).unwrap();
     assert_eq!(server.pending_update_count(), 0);
 }
 
@@ -4200,10 +4383,10 @@ fn delivered_refresh_restores_resident_value_for_subsequent_dedup() {
 fn failed_refresh_and_batch_drop_restore_resident_value_for_retry() {
     // Invariant 6: Failed completion or batch drop restores value to Resident
     // if slot is InFlight (enables lossless retry).
-    let (_runtime, server, sink) = connected_sink::<String>(None, "phase-b-inv-6");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "phase-b-inv-6");
 
     // Test case 6a: Explicit failure
-    sink.publish("retry-val-1".to_owned()).unwrap();
+    sink.publish(XlString::from("retry-val-1")).unwrap();
     let topic_id = TopicId(1);
     let shard_idx = shard_index(topic_id);
 
@@ -4215,7 +4398,7 @@ fn failed_refresh_and_batch_drop_restore_resident_value_for_retry() {
         let active = shard.active_by_topic.get(&topic_id).unwrap();
         assert!(matches!(
             &active.values[0],
-            ValueSlot::Resident(v) if v.value == StoredRtdValue::String("retry-val-1".into())
+            ValueSlot::Resident(v) if v.value == StoredRtdValue::String(xl_str!("retry-val-1").into())
         ));
     }
 
@@ -4223,16 +4406,16 @@ fn failed_refresh_and_batch_drop_restore_resident_value_for_retry() {
     let retry1 = server.begin_refresh().unwrap();
     assert_eq!(
         retry1.updates()[0].value,
-        StoredRtdValue::String("retry-val-1".into())
+        StoredRtdValue::String(xl_str!("retry-val-1").into())
     );
     retry1.complete(RefreshOutcome::Delivered).unwrap();
 
     // Test case 6b: Batch drop without complete (abort)
-    sink.publish("retry-val-2".to_owned()).unwrap();
+    sink.publish(XlString::from("retry-val-2")).unwrap();
     let batch_drop = server.begin_refresh().unwrap();
     assert_eq!(
         batch_drop.updates()[0].value,
-        StoredRtdValue::String("retry-val-2".into())
+        StoredRtdValue::String(xl_str!("retry-val-2").into())
     );
     drop(batch_drop); // aborted!
 
@@ -4242,14 +4425,14 @@ fn failed_refresh_and_batch_drop_restore_resident_value_for_retry() {
         let slot = active.latest_slot.unwrap() as usize;
         assert!(matches!(
             &active.values[slot],
-            ValueSlot::Resident(v) if v.value == StoredRtdValue::String("retry-val-2".into())
+            ValueSlot::Resident(v) if v.value == StoredRtdValue::String(xl_str!("retry-val-2").into())
         ));
     }
 
     let retry2 = server.begin_refresh().unwrap();
     assert_eq!(
         retry2.updates()[0].value,
-        StoredRtdValue::String("retry-val-2".into())
+        StoredRtdValue::String(xl_str!("retry-val-2").into())
     );
     retry2.complete(RefreshOutcome::Delivered).unwrap();
 }
@@ -4340,7 +4523,9 @@ fn miri_runtime_drop_disconnects_subscriptions_before_reclaiming_sources() {
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("runtime-drop").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("runtime-drop"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -4380,7 +4565,9 @@ fn refresh_drop_contains_hostile_notifier_panic_during_unwind() {
         let prepared = runtime
             .prepare(
                 &source,
-                RtdTopic::single("drop-refresh-panic").unwrap().borrowed(),
+                RtdTopic::single(xl_str!("drop-refresh-panic"))
+                    .unwrap()
+                    .borrowed(),
             )
             .unwrap();
         let id = prepared.id();
@@ -4422,7 +4609,9 @@ fn closing_disconnect_leaves_subscription_for_termination_to_join() {
     let prepared = runtime
         .prepare(
             &source,
-            RtdTopic::single("disconnect-closing").unwrap().borrowed(),
+            RtdTopic::single(xl_str!("disconnect-closing"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let id = prepared.id();
@@ -4455,7 +4644,10 @@ fn stale_connection_rollback_preserves_reused_topic_subscription() {
     let runtime = SubscriptionRuntime::with_sources_for_internal(fixture.finish());
     let server = runtime.register_test_server(1);
     let prepared = runtime
-        .prepare(&old_source, RtdTopic::single("old").unwrap().borrowed())
+        .prepare(
+            &old_source,
+            RtdTopic::single(xl_str!("old")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prepared.id();
     prepared.commit();
@@ -4464,7 +4656,10 @@ fn stale_connection_rollback_preserves_reused_topic_subscription() {
     assert!(old_disconnected.load(Ordering::Acquire));
 
     let prepared = runtime
-        .prepare(&new_source, RtdTopic::single("new").unwrap().borrowed())
+        .prepare(
+            &new_source,
+            RtdTopic::single(xl_str!("new")).unwrap().borrowed(),
+        )
         .unwrap();
     let id = prepared.id();
     prepared.commit();
@@ -4510,7 +4705,12 @@ fn uncommitted_subscription_trace_balances_each_cleanup_path() {
         };
         let server = runtime.register_test_server(1);
         let prepared = runtime
-            .prepare(&source, RtdTopic::single(cleanup).unwrap().borrowed())
+            .prepare(
+                &source,
+                RtdTopic::single(XlString::from(cleanup))
+                    .unwrap()
+                    .borrowed(),
+            )
             .unwrap();
         let id = prepared.id();
         prepared.commit();
@@ -4560,9 +4760,9 @@ fn uncommitted_subscription_trace_balances_each_cleanup_path() {
 #[test]
 fn newer_different_publish_supersedes_inflight_slot() {
     // InFlight(latest) + different publish
-    let (_runtime, server, sink) = connected_sink::<String>(None, "sm-inflight-different");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "sm-inflight-different");
 
-    sink.publish("v1".to_owned()).unwrap();
+    sink.publish(XlString::from("v1")).unwrap();
     let topic_id = TopicId(1);
     let shard_idx = shard_index(topic_id);
 
@@ -4570,7 +4770,7 @@ fn newer_different_publish_supersedes_inflight_slot() {
     assert_eq!(batch.updates().len(), 1);
     assert_eq!(
         batch.updates()[0].value,
-        StoredRtdValue::String("v1".into())
+        StoredRtdValue::String(xl_str!("v1").into())
     );
 
     {
@@ -4584,7 +4784,7 @@ fn newer_different_publish_supersedes_inflight_slot() {
     }
 
     // Publish different value while InFlight is latest
-    sink.publish("v2".to_owned()).unwrap();
+    sink.publish(XlString::from("v2")).unwrap();
 
     {
         let shard = server.test_server().publish.lock_shard_for_test(shard_idx);
@@ -4592,7 +4792,7 @@ fn newer_different_publish_supersedes_inflight_slot() {
         assert!(matches!(active.values[0], ValueSlot::InFlight { .. }));
         assert!(matches!(
             &active.values[1],
-            ValueSlot::Resident(v) if v.value == StoredRtdValue::String("v2".into())
+            ValueSlot::Resident(v) if v.value == StoredRtdValue::String(xl_str!("v2").into())
         ));
         assert_eq!(
             active.latest_slot,
@@ -4610,7 +4810,7 @@ fn newer_different_publish_supersedes_inflight_slot() {
         assert_eq!(active.values[0], ValueSlot::Empty);
         assert!(matches!(
             &active.values[1],
-            ValueSlot::Resident(v) if v.value == StoredRtdValue::String("v2".into())
+            ValueSlot::Resident(v) if v.value == StoredRtdValue::String(xl_str!("v2").into())
         ));
         assert_eq!(
             active.latest_slot,
@@ -4622,7 +4822,7 @@ fn newer_different_publish_supersedes_inflight_slot() {
     assert_eq!(next_batch.updates().len(), 1);
     assert_eq!(
         next_batch.updates()[0].value,
-        StoredRtdValue::String("v2".into())
+        StoredRtdValue::String(xl_str!("v2").into())
     );
     next_batch.complete(RefreshOutcome::Delivered).unwrap();
 }
@@ -4631,22 +4831,22 @@ fn newer_different_publish_supersedes_inflight_slot() {
 fn older_publish_is_ignored_when_slot_is_inflight() {
     // InFlight(old) + publish:
     // Slot 0 in-flight, slot 1 published, and then another publish arrives to slot 1 before delivery
-    let (_runtime, server, sink) = connected_sink::<String>(None, "sm-inflight-old-publish");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "sm-inflight-old-publish");
 
-    sink.publish("v1".to_owned()).unwrap();
+    sink.publish(XlString::from("v1")).unwrap();
     let topic_id = TopicId(1);
     let shard_idx = shard_index(topic_id);
 
     let batch = server.begin_refresh().unwrap();
     assert_eq!(
         batch.updates()[0].value,
-        StoredRtdValue::String("v1".into())
+        StoredRtdValue::String(xl_str!("v1").into())
     );
 
     // Newer publish writes to slot 1
-    sink.publish("v2".to_owned()).unwrap();
+    sink.publish(XlString::from("v2")).unwrap();
     // Another publish writes to slot 1 again
-    sink.publish("v3".to_owned()).unwrap();
+    sink.publish(XlString::from("v3")).unwrap();
 
     {
         let shard = server.test_server().publish.lock_shard_for_test(shard_idx);
@@ -4656,7 +4856,7 @@ fn older_publish_is_ignored_when_slot_is_inflight() {
         // Slot 1 must hold v3
         assert!(matches!(
             &active.values[1],
-            ValueSlot::Resident(v) if v.value == StoredRtdValue::String("v3".into())
+            ValueSlot::Resident(v) if v.value == StoredRtdValue::String(xl_str!("v3").into())
         ));
         assert_eq!(
             active.latest_slot,
@@ -4669,7 +4869,7 @@ fn older_publish_is_ignored_when_slot_is_inflight() {
     let next_batch = server.begin_refresh().unwrap();
     assert_eq!(
         next_batch.updates()[0].value,
-        StoredRtdValue::String("v3".into())
+        StoredRtdValue::String(xl_str!("v3").into())
     );
     next_batch.complete(RefreshOutcome::Delivered).unwrap();
 }
@@ -4679,19 +4879,19 @@ fn failed_refresh_does_not_overwrite_newer_published_value() {
     // Failed after newer publish:
     // Slot 0 in-flight, slot 1 published with newer value, then batch fails.
     // Slot 0 is restored to Resident, but latest_slot remains 1. Next refresh delivers slot 1.
-    let (_runtime, server, sink) = connected_sink::<String>(None, "sm-failed-after-newer");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "sm-failed-after-newer");
 
-    sink.publish("v1".to_owned()).unwrap();
+    sink.publish(XlString::from("v1")).unwrap();
     let topic_id = TopicId(1);
     let shard_idx = shard_index(topic_id);
 
     let batch = server.begin_refresh().unwrap();
     assert_eq!(
         batch.updates()[0].value,
-        StoredRtdValue::String("v1".into())
+        StoredRtdValue::String(xl_str!("v1").into())
     );
 
-    sink.publish("v2".to_owned()).unwrap();
+    sink.publish(XlString::from("v2")).unwrap();
 
     // First batch fails!
     batch.complete(RefreshOutcome::Failed).unwrap();
@@ -4702,12 +4902,12 @@ fn failed_refresh_does_not_overwrite_newer_published_value() {
         // Slot 0 is restored to Resident
         assert!(matches!(
             &active.values[0],
-            ValueSlot::Resident(v) if v.value == StoredRtdValue::String("v1".into())
+            ValueSlot::Resident(v) if v.value == StoredRtdValue::String(xl_str!("v1").into())
         ));
         // Slot 1 is Resident with v2
         assert!(matches!(
             &active.values[1],
-            ValueSlot::Resident(v) if v.value == StoredRtdValue::String("v2".into())
+            ValueSlot::Resident(v) if v.value == StoredRtdValue::String(xl_str!("v2").into())
         ));
         // latest_slot is 1
         assert_eq!(
@@ -4724,7 +4924,7 @@ fn failed_refresh_does_not_overwrite_newer_published_value() {
     assert_eq!(next_batch.updates().len(), 1);
     assert_eq!(
         next_batch.updates()[0].value,
-        StoredRtdValue::String("v2".into())
+        StoredRtdValue::String(xl_str!("v2").into())
     );
     next_batch.complete(RefreshOutcome::Delivered).unwrap();
 
@@ -4735,7 +4935,7 @@ fn failed_refresh_does_not_overwrite_newer_published_value() {
         assert_eq!(active.values[0], ValueSlot::Empty);
         assert!(matches!(
             &active.values[1],
-            ValueSlot::Resident(v) if v.value == StoredRtdValue::String("v2".into())
+            ValueSlot::Resident(v) if v.value == StoredRtdValue::String(xl_str!("v2").into())
         ));
         assert_eq!(
             active.latest_slot,
@@ -4750,19 +4950,19 @@ fn failed_refresh_does_not_overwrite_newer_published_value() {
 fn dropped_refresh_batch_preserves_newer_published_value() {
     // lease Drop after newer publish:
     // Slot 0 in-flight, slot 1 published with newer value, batch is dropped (aborted).
-    let (_runtime, server, sink) = connected_sink::<String>(None, "sm-drop-after-newer");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "sm-drop-after-newer");
 
-    sink.publish("v1".to_owned()).unwrap();
+    sink.publish(XlString::from("v1")).unwrap();
     let topic_id = TopicId(1);
     let shard_idx = shard_index(topic_id);
 
     let batch = server.begin_refresh().unwrap();
     assert_eq!(
         batch.updates()[0].value,
-        StoredRtdValue::String("v1".into())
+        StoredRtdValue::String(xl_str!("v1").into())
     );
 
-    sink.publish("v2".to_owned()).unwrap();
+    sink.publish(XlString::from("v2")).unwrap();
 
     // Batch dropped without complete!
     drop(batch);
@@ -4772,11 +4972,11 @@ fn dropped_refresh_batch_preserves_newer_published_value() {
         let active = shard.active_by_topic.get(&topic_id).unwrap();
         assert!(matches!(
             &active.values[0],
-            ValueSlot::Resident(v) if v.value == StoredRtdValue::String("v1".into())
+            ValueSlot::Resident(v) if v.value == StoredRtdValue::String(xl_str!("v1").into())
         ));
         assert!(matches!(
             &active.values[1],
-            ValueSlot::Resident(v) if v.value == StoredRtdValue::String("v2".into())
+            ValueSlot::Resident(v) if v.value == StoredRtdValue::String(xl_str!("v2").into())
         ));
         assert_eq!(
             active.latest_slot,
@@ -4788,7 +4988,7 @@ fn dropped_refresh_batch_preserves_newer_published_value() {
     let next_batch = server.begin_refresh().unwrap();
     assert_eq!(
         next_batch.updates()[0].value,
-        StoredRtdValue::String("v2".into())
+        StoredRtdValue::String(xl_str!("v2").into())
     );
     next_batch.complete(RefreshOutcome::Delivered).unwrap();
 }
@@ -4797,13 +4997,13 @@ fn dropped_refresh_batch_preserves_newer_published_value() {
 fn runtime_close_reclaims_all_inflight_slots() {
     // Delivery and rollback restore all five slots. Closing must wait for the
     // final batch's admission before reclaiming its slots and queue permits.
-    let (arena, source, sink_slot, _) = publishing_source::<String>(None);
+    let (arena, source, sink_slot, _) = publishing_source::<XlString>(None);
     let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
     let server = runtime.register_test_server(1);
 
     let mut sinks = Vec::new();
     for i in 1..=5 {
-        let topic_name = format!("orphan-topic-{i}");
+        let topic_name = XlString::from(format!("orphan-topic-{i}"));
         let prepared = runtime
             .prepare(&source, RtdTopic::single(&topic_name).unwrap().borrowed())
             .unwrap();
@@ -4819,7 +5019,7 @@ fn runtime_close_reclaims_all_inflight_slots() {
     }
 
     for sink in &sinks {
-        sink.publish("batch-val".to_owned()).unwrap();
+        sink.publish(XlString::from("batch-val")).unwrap();
     }
 
     let batch = server.begin_refresh().unwrap();
@@ -4855,7 +5055,7 @@ fn runtime_close_reclaims_all_inflight_slots() {
 
     // Second cycle with abort
     for sink in &sinks {
-        sink.publish("batch-val-2".to_owned()).unwrap();
+        sink.publish(XlString::from("batch-val-2")).unwrap();
     }
     let batch2 = server.begin_refresh().unwrap();
     assert_eq!(check_inflight_count(), 5);
@@ -4922,9 +5122,9 @@ fn runtime_close_reclaims_all_inflight_slots() {
 fn refresh_batch_drop_on_unwind_does_not_deadlock() {
     // AUDIT: Verify that dropping RtdRefreshBatch during panic unwind cleans up
     // without deadlock and restores Resident state.
-    let (_runtime, server, sink) = connected_sink::<String>(None, "drop-panic-safety");
+    let (_runtime, server, sink) = connected_sink::<XlString>(None, "drop-panic-safety");
 
-    sink.publish("unwind-val".to_owned()).unwrap();
+    sink.publish(XlString::from("unwind-val")).unwrap();
     let topic_id = TopicId(1);
     let shard_idx = shard_index(topic_id);
 
@@ -4941,7 +5141,7 @@ fn refresh_batch_drop_on_unwind_does_not_deadlock() {
         let active = shard.active_by_topic.get(&topic_id).unwrap();
         assert!(matches!(
             &active.values[0],
-            ValueSlot::Resident(v) if v.value == StoredRtdValue::String("unwind-val".into())
+            ValueSlot::Resident(v) if v.value == StoredRtdValue::String(xl_str!("unwind-val").into())
         ));
     }
 
@@ -4949,7 +5149,7 @@ fn refresh_batch_drop_on_unwind_does_not_deadlock() {
     let retry = server.begin_refresh().unwrap();
     assert_eq!(
         retry.updates()[0].value,
-        StoredRtdValue::String("unwind-val".into())
+        StoredRtdValue::String(xl_str!("unwind-val").into())
     );
     retry.complete(RefreshOutcome::Delivered).unwrap();
 }
@@ -4976,11 +5176,14 @@ fn active_topics_keep_their_byte_charge_until_removal() {
     let (arena, source, _, _) = publishing_source(Some(1.0_f64));
     let mut runtime = SubscriptionRuntime::with_sources_for_internal(arena);
     runtime.limits = RtdLimits::standard().with_max_total_topic_bytes(RtdCapacity::bounded(
-        std::num::NonZeroUsize::new(6).unwrap(),
+        std::num::NonZeroUsize::new(12).unwrap(),
     ));
     let server = runtime.register_test_server(1);
     let first = runtime
-        .prepare(&source, BorrowedTopicParts::new(&["active"]).unwrap())
+        .prepare(
+            &source,
+            BorrowedTopicParts::new(&[xl_str!("active")]).unwrap(),
+        )
         .unwrap();
     let id = first.id();
     runtime
@@ -4990,15 +5193,18 @@ fn active_topics_keep_their_byte_charge_until_removal() {
         .unwrap();
     first.commit();
     assert_eq!(runtime.catalog.lock().pending_len(), 0);
-    assert_eq!(runtime.catalog.lock().quota.topic_bytes(), 6);
+    assert_eq!(runtime.catalog.lock().quota.topic_bytes(), 12);
     assert!(matches!(
-        runtime.prepare(&source, BorrowedTopicParts::new(&["next"]).unwrap()),
+        runtime.prepare(&source, BorrowedTopicParts::new(&[xl_str!("next")]).unwrap()),
         Err(__err) if __err.is_overloaded()
     ));
     runtime.terminate_server(ServerGeneration::ONE).unwrap();
     assert_eq!(runtime.catalog.lock().quota.topic_bytes(), 0);
     runtime
-        .prepare(&source, BorrowedTopicParts::new(&["next"]).unwrap())
+        .prepare(
+            &source,
+            BorrowedTopicParts::new(&[xl_str!("next")]).unwrap(),
+        )
         .unwrap()
         .rollback();
 }

@@ -1121,7 +1121,7 @@ impl<'call, A: Addin> MacroSheetContext<'call, A> {
     }
 
     /// Returns Excel's sheet name for the referenced sheet.
-    pub fn sheet_name(&self, reference: &ExcelReference<'_>) -> XllResult<String> {
+    pub fn sheet_name(&self, reference: &ExcelReference<'_>) -> XllResult<crate::text::XlString> {
         self.host.sheet_name(reference)
     }
 
@@ -1648,7 +1648,8 @@ mod tests {
         let opening = runtime.publish_with_sources(opening, (), (), arena);
         runtime.finish_open(opening, Vec::new()).unwrap();
 
-        let topic = crate::subscription::RtdTopic::single("shared-observation").unwrap();
+        let topic =
+            crate::subscription::RtdTopic::single(crate::xl_str!("shared-observation")).unwrap();
         let server = runtime
             .with_subscriptions(|subscriptions| {
                 let prepared = subscriptions.prepare(&source, topic.borrowed()).unwrap();

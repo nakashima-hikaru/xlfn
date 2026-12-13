@@ -61,9 +61,9 @@ impl Addin for RtdSourceExample {
 #[excel_function(name = "METRIC.LAST")]
 pub fn last_metric(
     context: MainThreadContext<'_, RtdSourceExample>,
-    symbol: String,
+    symbol: &XlStr,
 ) -> XllResult<RtdValue> {
     context
         .rtd()
-        .subscribe(&context.state().metrics, &["last", symbol.as_str()])
+        .subscribe(&context.state().metrics, &[xl_str!("last"), symbol])
 }

@@ -68,7 +68,7 @@ impl<'call, A: crate::Addin> RtdCallContext<'call, A> {
     /// A failed Excel observation consumes the prepared transaction through
     /// rollback, so no caller can accidentally publish a pending subscription.
     /// Accepts a borrowed [`RtdTopic`], array, slice, or `Vec` containing
-    /// `String`, `&str`, or references to those string types.
+    /// [`crate::XlString`], `&XlStr`, `Box<XlStr>`, or references to those string types.
     /// Reusing an existing subscription
     /// does not allocate topic storage; a new subscription owns its canonical copy.
     pub fn subscribe<Source, Parts: RtdTopicInput + ?Sized>(

@@ -72,10 +72,10 @@ fn custom_handle(value: Positive) -> PositiveHandle {
 }
 
 // A custom owned result with a call-borrowed prepared representation.
-struct Text(String);
+struct Text(XlString);
 impl<'call> FromExcel<'call> for Text {
     fn from_excel(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
-        String::from_excel(value, argument).map(Self)
+        XlString::from_excel(value, argument).map(Self)
     }
 }
 impl ExcelInputIdentity for Text {
@@ -84,12 +84,12 @@ impl ExcelInputIdentity for Text {
     }
 }
 impl<'call> xlfn::value::PrepareExcel<'call> for Text {
-    type Prepared = <String as xlfn::value::PrepareExcel<'call>>::Prepared;
+    type Prepared = <XlString as xlfn::value::PrepareExcel<'call>>::Prepared;
     fn prepare(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName, identity: &mut InputIdentityEncoder) -> XllResult<Self::Prepared> {
-        <String as xlfn::value::PrepareExcel>::prepare(value, argument, identity)
+        <XlString as xlfn::value::PrepareExcel>::prepare(value, argument, identity)
     }
     fn materialize(value: Self::Prepared) -> XllResult<Self> {
-        <String as xlfn::value::PrepareExcel>::materialize(value).map(Self)
+        <XlString as xlfn::value::PrepareExcel>::materialize(value).map(Self)
     }
 }
 

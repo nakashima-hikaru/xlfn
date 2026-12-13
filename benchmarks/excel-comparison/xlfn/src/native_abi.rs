@@ -78,12 +78,12 @@ pub fn i32_native(#[excel_arg(native)] value: i32) -> f64 {
 }
 
 #[excel_function(name = "BENCH.ABI.STR.Q", thread_safe)]
-pub fn str_q(#[excel_arg(strict)] value: String) -> f64 {
+pub fn str_q(#[excel_arg(strict)] value: XlString) -> f64 {
     value.chars().count() as f64
 }
 
 #[excel_function(name = "BENCH.ABI.STR.NATIVE", thread_safe)]
-pub fn str_native(#[excel_arg(native)] value: String) -> f64 {
+pub fn str_native(#[excel_arg(native)] value: XlString) -> f64 {
     value.chars().count() as f64
 }
 

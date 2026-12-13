@@ -79,12 +79,13 @@ use input::{PreparedArgument, PreparedElement, PreparedParameter, PreparedParame
 pub use output::IntoExcel;
 pub use xlfn_engine::error::ArgumentName;
 
+use crate::text::{XlStr, XlString};
 pub use date::{CalendarDate, ExcelDateSystem, ExcelSerialDate};
 pub(crate) use matrix::validate_matrix_dimensions;
 pub use matrix::{BoundedVarArgs, Column, Matrix, MatrixRef, Row};
 pub use numeric::NumericMatrixRef;
 pub(crate) use raw::GridView;
-pub(crate) use raw::{XlArrayRef, XlStrRef, XlValueRef, XlValueType, xl_value_type_from_raw};
+pub(crate) use raw::{XlArrayRef, XlValueRef, XlValueType, xl_value_type_from_raw};
 
 #[doc(inline)]
 pub use xlfn_engine::value_types::Shape;
@@ -120,8 +121,8 @@ pub enum ExcelCellValue {
     ),
     /// An Excel Boolean without coercion.
     Boolean(bool),
-    /// An owned UTF-8 string decoded from Excel's UTF-16 representation.
-    String(String),
+    /// An owned WTF-16 Excel string.
+    String(XlString),
     /// An Excel error value.
     Error(ExcelError),
     /// A blank cell, distinct from an empty string.
@@ -130,8 +131,8 @@ pub enum ExcelCellValue {
 
 /// A zero-allocation view of one worksheet cell for a synchronous call.
 ///
-/// The string variant borrows UTF-8 text from the active call scope. This
-/// type is therefore suitable for synchronous and main-thread UDFs, but it
+/// The string variant borrows WTF-16 text directly from Excel's call buffer.
+/// This type is therefore suitable for synchronous and main-thread UDFs, but it
 /// cannot be moved into an asynchronous future.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ExcelCellRef<'call> {
@@ -139,8 +140,8 @@ pub enum ExcelCellRef<'call> {
     Number(f64),
     /// An Excel Boolean without coercion.
     Boolean(bool),
-    /// UTF-8 text borrowed from the active call scope.
-    String(&'call str),
+    /// WTF-16 text borrowed directly from Excel's input buffer.
+    String(&'call XlStr),
     /// An Excel error value.
     Error(ExcelError),
     /// A blank cell, distinct from an empty string.
@@ -177,15 +178,11 @@ pub enum ExcelValueRef<'call> {
     Array(ExcelArrayRef<'call>),
 }
 
-/// A validated dynamic array whose string cells are decoded on access.
-///
-/// Repeated reads of a string cell may decode it repeatedly. For complete
-/// traversal with retained decoded cells, consider [`MatrixRef`] of
-/// [`ExcelCellRef`] instead. This view and its cells cannot outlive the call.
+/// A validated dynamic array whose cells borrow directly from Excel without
+/// decoding or scratch allocation.
 #[derive(Clone, Copy)]
 pub struct ExcelArrayRef<'call> {
     raw: XlArrayRef<'call>,
-    scratch: &'call crate::call::CallScratch,
     argument: &'static str,
 }
 
@@ -229,24 +226,20 @@ impl<'call> ExcelArrayRef<'call> {
         self.raw.is_empty()
     }
 
-    /// Reads a cell at zero-based coordinates, returning `Ok(None)` out of bounds.
+    /// Reads a cell at zero-based coordinates, returning `None` out of bounds.
     ///
-    /// Unlike the infallible `get` of the typed matrix views, reading a cell can
-    /// fail: a string is decoded into call-local storage on each access and is
-    /// rejected if its UTF-16 is invalid. Previously returned cells stay valid
-    /// when later accesses allocate more storage.
-    pub fn try_get(&self, row: usize, column: usize) -> XllResult<Option<ExcelCellRef<'call>>> {
-        self.raw
-            .get(row, column)
-            .map(|value| decode_cell_ref(value, self.argument, self.scratch))
-            .transpose()
+    /// Every cell header, number, error code, and string buffer was validated
+    /// during admission, so element access is infallible and allocation-free.
+    #[must_use]
+    pub fn get(&self, row: usize, column: usize) -> Option<ExcelCellRef<'call>> {
+        self.raw.get(row, column).map(|value| {
+            decode_cell_ref(value, self.argument)
+                .expect("validated ExcelArrayRef cell cannot fail decoding")
+        })
     }
 
     /// Copies every cell into an owned [`Matrix<ExcelCellValue>`] without
     /// allocating call-local scratch storage.
-    ///
-    /// Array strings are decoded directly into owned `String` values, so this
-    /// fails on invalid UTF-16 or allocation failure.
     pub fn try_to_matrix(&self) -> XllResult<Matrix<ExcelCellValue>> {
         let mut cells = try_allocate_cells(self.raw.len())?;
         let argument = ArgumentName::new(self.argument);
@@ -278,8 +271,8 @@ pub enum ExcelCellOutput {
     ),
     /// A worksheet Boolean.
     Boolean(bool),
-    /// An owned worksheet string, including an explicit empty string.
-    String(String),
+    /// An owned worksheet WTF-16 string, including an explicit empty string.
+    String(XlString),
     /// An intentional worksheet error value.
     Error(ExcelError),
 }
@@ -289,7 +282,7 @@ impl ExcelCellValue {
     /// blank cell.
     ///
     /// Excel cannot return a blank cell, so the caller chooses its meaning,
-    /// for example `ExcelCellOutput::String(String::new())` or
+    /// for example `ExcelCellOutput::String(XlString::new())` or
     /// `ExcelCellOutput::Error(ExcelError::NotAvailable)`.
     #[must_use]
     pub fn into_output(self, blank: ExcelCellOutput) -> ExcelCellOutput {
@@ -534,18 +527,39 @@ impl ExcelInputIdentity for i64 {
     }
 }
 
-impl<'call> FromExcel<'call> for String {
+impl<'call> FromExcel<'call> for XlString {
     fn from_excel(
         value: XlValueRef<'call>,
         argument: crate::value::ArgumentName,
     ) -> XllResult<Self> {
-        crate::utf16::decode_owned(value.utf16(argument.as_str())?, argument.as_str())
+        value.xl_str(argument.as_str()).map(XlStr::to_owned)
     }
 }
 
-impl ExcelInputIdentity for String {
+impl ExcelInputIdentity for XlString {
     fn encode_input_identity(&self, encoder: &mut InputIdentityEncoder) {
-        encoder.string(self);
+        encoder.xl_str(self.as_xl_str());
+    }
+}
+
+impl<'call> FromExcel<'call> for &'call XlStr {
+    fn from_excel(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+    ) -> XllResult<Self> {
+        value.xl_str(argument.as_str())
+    }
+}
+
+impl ExcelInputIdentity for XlStr {
+    fn encode_input_identity(&self, encoder: &mut InputIdentityEncoder) {
+        encoder.xl_str(self);
+    }
+}
+
+impl ExcelInputIdentity for &XlStr {
+    fn encode_input_identity(&self, encoder: &mut InputIdentityEncoder) {
+        encoder.xl_str(self);
     }
 }
 
@@ -720,66 +734,25 @@ impl<'call> PrepareExcel<'call> for ExcelValue {
         Ok(value)
     }
 }
-/// Validated borrowed UTF-16 input; construction remains inside preparation.
+/// Validated borrowed WTF-16 input; construction remains inside preparation.
 #[doc(hidden)]
-pub struct PreparedString<'call> {
-    units: &'call [u16],
-    argument: &'static str,
+pub struct PreparedXlString<'call> {
+    text: &'call XlStr,
 }
 
-/// Validated UTF-16 input to decode into its call's borrowed string storage.
-#[doc(hidden)]
-pub struct PreparedBorrowedString<'call> {
-    units: &'call [u16],
-    argument: &'static str,
-    scratch: &'call crate::call::CallScratch,
-}
-
-impl<'call> PreparedBorrowedString<'call> {
-    fn materialize(self) -> XllResult<&'call str> {
-        self.scratch.decode_utf16(self.units, self.argument)
-    }
-}
-
-/// Validated string cells borrowing their input and the call's decoding arena.
-/// The scratch borrow is stored once for the sequence. Preparation does not
-/// allocate per-cell state or UTF-8 strings on a formula-cache hit.
-#[doc(hidden)]
-pub struct PreparedBorrowedStringSequence<'call> {
-    cells: XlArrayRef<'call>,
-    argument: &'static str,
-    scratch: &'call crate::call::CallScratch,
-}
-
-impl<'call> PreparedBorrowedStringSequence<'call> {
-    fn materialize(self) -> XllResult<Vec<&'call str>> {
-        let mut values = try_allocate_cells(self.cells.len())?;
-        for cell in self.cells.cells() {
-            values.push(
-                self.scratch
-                    .decode_utf16(cell.utf16(self.argument)?, self.argument)?,
-            );
-        }
-        Ok(values)
-    }
-}
-
-impl<'call> PrepareExcel<'call> for String {
-    type Prepared = PreparedString<'call>;
+impl<'call> PrepareExcel<'call> for XlString {
+    type Prepared = PreparedXlString<'call>;
     fn prepare(
         value: XlValueRef<'call>,
         argument: crate::value::ArgumentName,
         identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self::Prepared> {
-        let units = value.utf16(argument.as_str())?;
-        identity.semantic_utf16(units)?;
-        Ok(PreparedString {
-            units,
-            argument: argument.as_str(),
-        })
+        let text = value.xl_str(argument.as_str())?;
+        identity.xl_str(text);
+        Ok(PreparedXlString { text })
     }
     fn materialize(value: Self::Prepared) -> XllResult<Self> {
-        crate::utf16::decode_owned(value.units, value.argument)
+        Ok(value.text.to_owned())
     }
     fn __prepare_elements(
         cells: ExcelInputCells<'call>,
@@ -789,85 +762,28 @@ impl<'call> PrepareExcel<'call> for String {
     }
 }
 
-impl<'call, M: InputMode> input::sealed::ExcelParameterSealed<'call, M> for &'call str {}
-
-impl<'call, M: InputMode> ExcelParameter<'call, M> for &'call str {
-    type ParameterKind = input::WorksheetParameter;
-    type Prepared = PreparedBorrowedString<'call>;
-
-    type ElementPrepared = !;
-    fn prepare_element(
-        value: XlValueRef<'call>,
-        argument: &'static str,
-        context: &mut DecodeCallContext<'_, 'call>,
-        identity: &mut M::Identity,
-    ) -> XllResult<PreparedElement<'call, Self, M>> {
-        <Self as ExcelParameter<'call, M>>::decode(value, argument, context, identity)
-            .map(PreparedArgument::Ready)
+impl<'call> PrepareExcel<'call> for &'call XlStr {
+    type Prepared = Self;
+    fn __borrowed_elements(_: input::PreparationDispatch) -> bool {
+        true
     }
-
-    fn materialize_prepared(value: Self::Prepared) -> XllResult<Self> {
-        value.materialize()
-    }
-    fn materialize_element(value: !) -> XllResult<Self> {
-        match value {}
-    }
-
-    type Elements = PreparedBorrowedStringSequence<'call>;
     fn prepare(
         value: XlValueRef<'call>,
-        argument: &'static str,
-        context: &mut DecodeCallContext<'_, 'call>,
-        identity: &mut M::Identity,
-    ) -> XllResult<PreparedParameter<'call, Self, M>> {
-        M::prepare_borrowed_string(
-            identity,
-            PreparedBorrowedString {
-                units: value.utf16(argument)?,
-                argument,
-                scratch: context.scratch(),
-            },
-        )
-        .map(PreparedArgument::with_materializer)
-    }
-
-    fn prepare_elements(
-        cells: ExcelInputCells<'call>,
-        context: &mut DecodeCallContext<'_, 'call>,
-        identity: &mut M::Identity,
-    ) -> XllResult<Self::Elements> {
-        let argument = cells.argument;
-        // Preserve the former output/prepared-cell admission limit: the
-        // retained Ready(&str) representation had exactly the output size.
-        let mut budget = ArrayInputBudget::new::<Self>(cells.grid.cells().len(), argument)?;
-        let cells = XlArrayRef::from_grid_with(cells.grid, argument, |value| {
-            budget.include(value)?;
-            M::semantic_utf16(identity, value.utf16(argument)?, argument)
-        })?;
-        Ok(PreparedBorrowedStringSequence {
-            cells,
-            argument,
-            scratch: context.scratch(),
-        })
-    }
-    fn materialize_elements(elements: Self::Elements) -> XllResult<Vec<Self>> {
-        elements.materialize()
-    }
-    fn decode(
-        value: XlValueRef<'call>,
-        argument: &'static str,
-        context: &mut DecodeCallContext<'_, 'call>,
-        identity: &mut M::Identity,
+        argument: crate::value::ArgumentName,
+        identity: &mut InputIdentityEncoder,
     ) -> XllResult<Self> {
-        let text = context
-            .scratch()
-            .decode_utf16(value.utf16(argument)?, argument)?;
-        M::string(identity, text);
+        let text = value.xl_str(argument.as_str())?;
+        identity.xl_str(text);
         Ok(text)
     }
-
-    fn encode_decoded(&self, identity: &mut M::Identity) {
-        M::string(identity, self);
+    fn materialize(value: Self) -> XllResult<Self> {
+        Ok(value)
+    }
+    fn __prepare_elements(
+        cells: ExcelInputCells<'call>,
+        identity: &mut InputIdentityEncoder,
+    ) -> XllResult<PreparedExcelSequence<'call, Self, Self::Prepared>> {
+        cells.borrowed::<Self>(identity)
     }
 }
 
@@ -977,11 +893,11 @@ impl ArrayInputBudget {
                 ));
             }
             XlValueType::String => {
-                // UTF-16 source storage plus the maximum UTF-8 bytes per unit.
+                // Host UTF-16 storage plus an owned UTF-16 copy.
                 let string_bytes = element
                     .utf16(self.argument)?
                     .len()
-                    .checked_mul(std::mem::size_of::<u16>() + 3)
+                    .checked_mul(std::mem::size_of::<u16>() * 2)
                     .ok_or_else(|| {
                         XllError::input(
                             self.argument,
@@ -1890,7 +1806,7 @@ impl<'call> FromExcel<'call> for ExcelCellValue {
             XlValueType::Boolean => {
                 <bool as FromExcel>::from_excel(value, argument).map(Self::Boolean)
             }
-            XlValueType::String => String::from_excel(value, argument).map(Self::String),
+            XlValueType::String => XlString::from_excel(value, argument).map(Self::String),
             XlValueType::Error => ExcelError::from_excel(value, argument).map(Self::Error),
             XlValueType::Nil => Ok(Self::Blank),
             _ => Err(value.wrong_type(argument.as_str(), "worksheet value")),
@@ -1925,16 +1841,13 @@ impl ExcelInputIdentity for ExcelCellValue {
 fn decode_cell_ref<'call>(
     value: XlValueRef<'call>,
     argument: &'static str,
-    scratch: &'call crate::call::CallScratch,
 ) -> XllResult<ExcelCellRef<'call>> {
     match value.value_type() {
         XlValueType::Number | XlValueType::Integer => {
             f64::from_excel(value, argument.into()).map(ExcelCellRef::Number)
         }
         XlValueType::Boolean => bool::from_excel(value, argument.into()).map(ExcelCellRef::Boolean),
-        XlValueType::String => scratch
-            .decode_utf16(value.utf16(argument)?, argument)
-            .map(ExcelCellRef::String),
+        XlValueType::String => value.xl_str(argument).map(ExcelCellRef::String),
         XlValueType::Error => {
             ExcelError::from_excel(value, argument.into()).map(ExcelCellRef::Error)
         }
@@ -1943,74 +1856,35 @@ fn decode_cell_ref<'call>(
     }
 }
 
-impl<'call, M: InputMode> input::sealed::ExcelParameterSealed<'call, M> for ExcelCellRef<'call> {}
-
-impl<'call, M: InputMode> ExcelParameter<'call, M> for ExcelCellRef<'call> {
-    type ParameterKind = input::WorksheetParameter;
-    type Prepared = !;
-
-    type ElementPrepared = Self::Prepared;
-    fn prepare_element(
+impl<'call> FromExcel<'call> for ExcelCellRef<'call> {
+    fn from_excel(
         value: XlValueRef<'call>,
-        argument: &'static str,
-        context: &mut DecodeCallContext<'_, 'call>,
-        identity: &mut M::Identity,
-    ) -> XllResult<PreparedElement<'call, Self, M>> {
-        <Self as ExcelParameter<'call, M>>::prepare(value, argument, context, identity)
-            .map(PreparedArgument::with_materializer)
-    }
-
-    fn materialize_prepared(value: !) -> XllResult<Self> {
-        match value {}
-    }
-    fn materialize_element(value: Self::ElementPrepared) -> XllResult<Self> {
-        match value {}
-    }
-
-    type Elements = PreparedParameterSequence<'call, Self, M>;
-    fn prepare_elements(
-        cells: ExcelInputCells<'call>,
-        context: &mut DecodeCallContext<'_, 'call>,
-        identity: &mut M::Identity,
-    ) -> XllResult<Self::Elements> {
-        cells.retain(|value, argument| {
-            <Self as ExcelParameter<'call, M>>::prepare_element(value, argument, context, identity)
-        })
-    }
-    fn materialize_elements(elements: Self::Elements) -> XllResult<Vec<Self>> {
-        elements.materialize()
-    }
-    fn decode(
-        value: XlValueRef<'call>,
-        argument: &'static str,
-        context: &mut DecodeCallContext<'_, 'call>,
-        identity: &mut M::Identity,
+        argument: crate::value::ArgumentName,
     ) -> XllResult<Self> {
-        let decoded = decode_cell_ref(value, argument, context.scratch())?;
-        <Self as ExcelParameter<'call, M>>::encode_decoded(&decoded, identity);
-        Ok(decoded)
+        decode_cell_ref(value, argument.as_str())
     }
+}
 
-    fn encode_decoded(&self, identity: &mut M::Identity) {
-        match self {
-            Self::Number(value) => {
-                M::tag(identity, 1);
-                M::f64(identity, *value);
-            }
-            Self::Boolean(value) => {
-                M::tag(identity, 2);
-                M::bool(identity, *value);
-            }
-            Self::String(value) => {
-                M::tag(identity, 3);
-                M::string(identity, value);
-            }
-            Self::Error(value) => {
-                M::tag(identity, 4);
-                M::i64(identity, i64::from(value.code()));
-            }
-            Self::Blank => M::tag(identity, 5),
-        }
+impl<'call> PrepareExcel<'call> for ExcelCellRef<'call> {
+    type Prepared = Self;
+    fn __borrowed_elements(_: input::PreparationDispatch) -> bool {
+        true
+    }
+    fn prepare(
+        value: XlValueRef<'call>,
+        argument: crate::value::ArgumentName,
+        identity: &mut InputIdentityEncoder,
+    ) -> XllResult<Self> {
+        Self::from_excel_with_identity(value, argument, identity)
+    }
+    fn materialize(value: Self) -> XllResult<Self> {
+        Ok(value)
+    }
+    fn __prepare_elements(
+        cells: ExcelInputCells<'call>,
+        identity: &mut InputIdentityEncoder,
+    ) -> XllResult<PreparedExcelSequence<'call, Self, Self::Prepared>> {
+        cells.borrowed::<Self>(identity)
     }
 }
 
@@ -2027,7 +1901,7 @@ impl<'call> ExcelInputIdentity for ExcelCellRef<'call> {
             }
             Self::String(value) => {
                 encoder.tag(3);
-                encoder.string(value);
+                encoder.xl_str(value);
             }
             Self::Error(value) => {
                 encoder.tag(4);
@@ -2048,7 +1922,6 @@ enum PreparedDynamicValue<'call> {
     Scalar {
         value: XlValueRef<'call>,
         argument: &'static str,
-        scratch: &'call crate::call::CallScratch,
     },
     Missing,
     Array(ExcelArrayRef<'call>),
@@ -2059,16 +1932,14 @@ impl<'call> PreparedExcelValueRef<'call> {
         match self.value {
             PreparedDynamicValue::Missing => Ok(ExcelValueRef::Missing),
             PreparedDynamicValue::Array(array) => Ok(ExcelValueRef::Array(array)),
-            PreparedDynamicValue::Scalar {
-                value,
-                argument,
-                scratch,
-            } => decode_cell_ref(value, argument, scratch).map(ExcelValueRef::Scalar),
+            PreparedDynamicValue::Scalar { value, argument } => {
+                decode_cell_ref(value, argument).map(ExcelValueRef::Scalar)
+            }
         }
     }
 }
 
-// Match ExcelCellValue's semantic tags without allocating decoded strings.
+// Match ExcelCellValue's semantic tags without allocating.
 fn validate_dynamic_cell<M: InputMode>(
     value: XlValueRef<'_>,
     argument: &'static str,
@@ -2086,9 +1957,9 @@ fn validate_dynamic_cell<M: InputMode>(
             M::bool(identity, boolean);
         }
         XlValueType::String => {
-            let units = value.utf16(argument)?;
+            let text = value.xl_str(argument)?;
             M::tag(identity, 3);
-            M::semantic_utf16(identity, units, argument)?;
+            M::xl_str(identity, text);
         }
         XlValueType::Error => {
             let error = ExcelError::from_excel(value, argument.into())?;
@@ -2099,6 +1970,28 @@ fn validate_dynamic_cell<M: InputMode>(
         _ => return Err(value.wrong_type(argument, "worksheet value")),
     }
     Ok(())
+}
+
+fn encode_cell_ref_identity<M: InputMode>(cell: &ExcelCellRef<'_>, identity: &mut M::Identity) {
+    match cell {
+        ExcelCellRef::Number(value) => {
+            M::tag(identity, 1);
+            M::f64(identity, *value);
+        }
+        ExcelCellRef::Boolean(value) => {
+            M::tag(identity, 2);
+            M::bool(identity, *value);
+        }
+        ExcelCellRef::String(value) => {
+            M::tag(identity, 3);
+            M::xl_str(identity, value);
+        }
+        ExcelCellRef::Error(value) => {
+            M::tag(identity, 4);
+            M::i64(identity, i64::from(value.code()));
+        }
+        ExcelCellRef::Blank => M::tag(identity, 5),
+    }
 }
 
 impl<'call, M: InputMode> input::sealed::ExcelParameterSealed<'call, M> for ExcelValueRef<'call> {}
@@ -2120,7 +2013,7 @@ impl<'call, M: InputMode> ExcelParameter<'call, M> for ExcelValueRef<'call> {
     fn prepare(
         value: XlValueRef<'call>,
         argument: &'static str,
-        context: &mut DecodeCallContext<'_, 'call>,
+        _context: &mut DecodeCallContext<'_, 'call>,
         identity: &mut M::Identity,
     ) -> XllResult<PreparedParameter<'call, Self, M>> {
         let value = match value.value_type() {
@@ -2142,20 +2035,12 @@ impl<'call, M: InputMode> ExcelParameter<'call, M> for ExcelValueRef<'call> {
                     budget.include(cell)?;
                     validate_dynamic_cell::<M>(cell, argument, identity)
                 })?;
-                PreparedDynamicValue::Array(ExcelArrayRef {
-                    raw,
-                    scratch: context.scratch(),
-                    argument,
-                })
+                PreparedDynamicValue::Array(ExcelArrayRef { raw, argument })
             }
             _ => {
                 M::tag(identity, 1);
                 validate_dynamic_cell::<M>(value, argument, identity)?;
-                PreparedDynamicValue::Scalar {
-                    value,
-                    argument,
-                    scratch: context.scratch(),
-                }
+                PreparedDynamicValue::Scalar { value, argument }
             }
         };
         Ok(PreparedArgument::prepared(PreparedExcelValueRef { value }))
@@ -2200,7 +2085,7 @@ impl<'call, M: InputMode> ExcelParameter<'call, M> for ExcelValueRef<'call> {
             Self::Missing => M::tag(identity, 2),
             Self::Scalar(cell) => {
                 M::tag(identity, 1);
-                <ExcelCellRef<'call> as ExcelParameter<'call, M>>::encode_decoded(cell, identity);
+                encode_cell_ref_identity::<M>(cell, identity);
             }
             Self::Array(array) => {
                 M::tag(identity, 3);
@@ -2522,36 +2407,33 @@ impl IntoExcel for ExcelSerialDate {
     }
 }
 
-impl IntoExcel for String {
+impl IntoExcel for XlString {
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         Ok(ExcelCellOutput::String(self))
     }
 
     fn write_into<S: output::ExcelCellSink>(self, sink: &mut S) -> XllResult<()> {
-        sink.push_string(self)
+        sink.push_xl_str(self.as_xl_str())
     }
 }
 
-impl IntoExcel for &str {
+impl IntoExcel for &XlStr {
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         Ok(ExcelCellOutput::String(self.to_owned()))
     }
 
     fn write_into<S: output::ExcelCellSink>(self, sink: &mut S) -> XllResult<()> {
-        sink.push_str(self)
+        sink.push_xl_str(self)
     }
 }
 
-impl IntoExcel for std::borrow::Cow<'_, str> {
+impl IntoExcel for std::borrow::Cow<'_, XlStr> {
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         Ok(ExcelCellOutput::String(self.into_owned()))
     }
 
     fn write_into<S: output::ExcelCellSink>(self, sink: &mut S) -> XllResult<()> {
-        match self {
-            Self::Borrowed(text) => sink.push_str(text),
-            Self::Owned(text) => sink.push_string(text),
-        }
+        sink.push_xl_str(self.as_ref())
     }
 }
 
@@ -2694,14 +2576,10 @@ mod tests {
             panic!("unexpected boolean output")
         }
 
-        fn push_str(&mut self, value: &str) -> XllResult<()> {
+        fn push_xl_str(&mut self, value: &crate::text::XlStr) -> XllResult<()> {
             assert_eq!(value, "borrowed-value");
             self.borrowed_string_calls += 1;
             Ok(())
-        }
-
-        fn push_string(&mut self, _: String) -> XllResult<()> {
-            panic!("&str direct-write must not allocate an owned String")
         }
 
         fn push_error(&mut self, _: crate::ExcelError) -> XllResult<()> {
@@ -2712,7 +2590,9 @@ mod tests {
     #[test]
     fn borrowed_str_direct_write_uses_borrowed_sink_path() {
         let mut sink = BorrowTrackingSink::default();
-        "borrowed-value".write_into(&mut sink).unwrap();
+        crate::xl_str!("borrowed-value")
+            .write_into(&mut sink)
+            .unwrap();
         assert_eq!(sink.borrowed_string_calls, 1);
     }
 
@@ -2720,21 +2600,21 @@ mod tests {
     fn cow_string_preserves_ownership_and_uses_the_borrowed_writer() {
         use std::borrow::Cow;
 
-        let text = String::from("価格 💡");
-        let pointer = text.as_ptr();
+        let text = XlString::from("価格 💡");
+        let pointer = text.as_utf16().as_ptr();
         let ExcelCellOutput::String(converted) =
-            IntoExcel::into_excel(Cow::<'_, str>::Owned(text)).unwrap()
+            IntoExcel::into_excel(Cow::<'_, XlStr>::Owned(text)).unwrap()
         else {
             panic!("Cow must convert to text");
         };
-        assert_eq!(converted.as_ptr(), pointer);
+        assert_eq!(converted.as_utf16().as_ptr(), pointer);
         assert_eq!(converted, "価格 💡");
         assert_eq!(
-            IntoExcel::into_excel(Cow::Borrowed("価格 💡")).unwrap(),
+            IntoExcel::into_excel(Cow::Borrowed(crate::xl_str!("価格 💡"))).unwrap(),
             ExcelCellOutput::String(converted)
         );
         let mut sink = BorrowTrackingSink::default();
-        Cow::Borrowed("borrowed-value")
+        Cow::Borrowed(crate::xl_str!("borrowed-value"))
             .write_into(&mut sink)
             .unwrap();
         assert_eq!(sink.borrowed_string_calls, 1);
@@ -2746,10 +2626,19 @@ mod tests {
         use std::borrow::Cow;
 
         // A supplementary scalar uses two UTF-16 units, independent of UTF-8 bytes.
-        let at_limit = format!("{}a", "💡".repeat(crate::utf16::EXCEL_STRING_LIMIT / 2));
-        let too_long = format!("{at_limit}a");
-        for text in ["", "価格 💡", &at_limit, &too_long] {
-            for cow in [Cow::Borrowed(text), Cow::Owned(text.to_owned())] {
+        let at_limit = XlString::from(format!(
+            "{}a",
+            "💡".repeat(crate::utf16::EXCEL_STRING_LIMIT / 2)
+        ));
+        let mut too_long = at_limit.clone();
+        too_long.push_str("a");
+        for text in [
+            XlString::new(),
+            XlString::from("価格 💡"),
+            at_limit,
+            too_long.clone(),
+        ] {
+            for cow in [Cow::Borrowed(text.as_xl_str()), Cow::Owned(text.clone())] {
                 let scalar = XlScalarOutput::encode(cow.clone());
                 let mut array = ExcelArrayBuilder::new(1, 1).unwrap();
                 let write = cow.write_into(&mut array);
@@ -2764,7 +2653,7 @@ mod tests {
                 } else {
                     let scalar = scalar.unwrap();
                     assert_eq!(
-                        String::from_excel(
+                        XlString::from_excel(
                             XlValueRef::from_array_cell(scalar.as_raw()).unwrap(),
                             "text".into()
                         )
@@ -2773,7 +2662,11 @@ mod tests {
                     );
                     write.unwrap();
                     // A full sink rejects the next cell and propagates its error.
-                    assert!(Cow::Borrowed(text).write_into(&mut array).is_err());
+                    assert!(
+                        Cow::Borrowed(text.as_xl_str())
+                            .write_into(&mut array)
+                            .is_err()
+                    );
                 }
             }
         }
@@ -2812,7 +2705,10 @@ mod tests {
         let output = builder.finish().unwrap();
         for (raw, expected) in output.cells.iter().zip(["Ready", "日本語💡"]) {
             let value = XlValueRef::from_array_cell(raw).unwrap();
-            assert_eq!(String::from_excel(value, "enum".into()).unwrap(), expected);
+            assert_eq!(
+                XlString::from_excel(value, "enum".into()).unwrap(),
+                expected
+            );
         }
     }
 
@@ -3071,7 +2967,7 @@ mod tests {
         let value = XlValueRef::from_array_cell(&raw).unwrap();
         let mut budget = ArrayInputBudget {
             argument: "values",
-            referenced_bytes: MAX_ARRAY_BYTES - 5,
+            referenced_bytes: MAX_ARRAY_BYTES - 4,
         };
         assert!(budget.include(value).is_ok());
         assert_eq!(budget.referenced_bytes, MAX_ARRAY_BYTES);
@@ -3080,7 +2976,7 @@ mod tests {
                 Err(crate::error::construct::ErrorView::Input {
                     argument: "values",
                     reason: InputError::TooLarge { limit: MAX_ARRAY_BYTES, actual },
-                }) if *actual == MAX_ARRAY_BYTES + 5
+                }) if *actual == MAX_ARRAY_BYTES + 4
             )
         );
     }
@@ -3241,7 +3137,7 @@ mod tests {
     }
 
     #[test]
-    fn strict_utf16_rejects_unpaired_surrogate() {
+    fn wtf16_preserves_unpaired_surrogate() {
         let mut text = vec![1_u16, 0xd800];
         let mut raw = XLOPER12 {
             value: XLOPER12Value {
@@ -3249,19 +3145,13 @@ mod tests {
             },
             xltype: XLTYPE_STR | XLBIT_XL_FREE,
         };
-        assert!(matches!(
-            (convert::<String>(&mut raw))
-                .as_ref()
-                .map_err(crate::error::construct::view),
-            Err(crate::error::construct::ErrorView::Input {
-                reason: InputError::InvalidUtf16,
-                ..
-            })
-        ));
+        let owned = convert::<XlString>(&mut raw).unwrap();
+        assert_eq!(owned.as_utf16(), &[0xd800]);
+        assert!(owned.try_to_string().is_err());
     }
 
     #[test]
-    fn borrowed_string_is_decoded_into_the_call_scratch() {
+    fn borrowed_string_views_excel_utf16_without_scratch_allocation() {
         let text: Vec<u16> = std::iter::once(5_u16)
             .chain("日本語💡".encode_utf16())
             .collect();
@@ -3274,8 +3164,10 @@ mod tests {
 
         with_excel_call_scope(|scope| {
             // SAFETY: raw and its UTF-16 payload remain live for this scope.
-            let value: &str = unsafe { argument_from_raw(scope, "text", &mut raw) }.unwrap();
+            let value: &XlStr = unsafe { argument_from_raw(scope, "text", &mut raw) }.unwrap();
             assert_eq!(value, "日本語💡");
+            #[cfg(feature = "bench-internals")]
+            assert_eq!(scope.scratch().allocated_bytes(), 0);
         });
     }
 
@@ -3310,10 +3202,13 @@ mod tests {
 
         with_excel_call_scope(|scope| {
             // SAFETY: raw, cells, and both UTF-16 payloads remain live for this scope.
-            let values: MatrixRef<'_, &str> =
+            let values: MatrixRef<'_, &XlStr> =
                 unsafe { argument_from_raw(scope, "values", &mut raw) }.unwrap();
             assert_eq!((values.rows(), values.columns()), (1, 2));
-            assert_eq!(values.as_slice(), &["猫AB", "犬CD"]);
+            assert_eq!(
+                values.as_slice(),
+                &[crate::xl_str!("猫AB"), crate::xl_str!("犬CD")]
+            );
 
             let mut number = XLOPER12::number(4.0);
             // SAFETY: number remains live for the duration of this scope.
@@ -3349,7 +3244,7 @@ mod tests {
                 mixed.as_slice(),
                 &[
                     ExcelCellRef::Number(2.0),
-                    ExcelCellRef::String("猫AB"),
+                    ExcelCellRef::String(crate::xl_str!("猫AB")),
                     ExcelCellRef::Blank,
                 ]
             );
@@ -3357,7 +3252,7 @@ mod tests {
     }
 
     #[test]
-    fn borrowed_string_reports_the_named_argument_when_decoding_is_deferred() {
+    fn borrowed_string_preserves_unpaired_surrogate_and_rejects_strict_utf8() {
         let mut text = vec![1_u16, 0xd800];
         let mut raw = XLOPER12 {
             value: XLOPER12Value {
@@ -3371,24 +3266,20 @@ mod tests {
             let value = unsafe { XlValueRef::from_raw(&mut raw) }.unwrap();
             let string = value
                 .as_str()
-                .map(|text| text.with_argument("currency".into()))
                 .map_err(|error| error.with_argument("currency"))
                 .unwrap();
-            assert!(matches!(
-                (string.try_to_string())
-                    .as_ref()
-                    .map_err(crate::error::construct::view),
-                Err(crate::error::construct::ErrorView::Input {
-                    argument: "currency",
-                    reason: InputError::InvalidUtf16,
-                })
-            ));
+            assert_eq!(string.as_utf16(), &[0xd800]);
+            assert_eq!(
+                string.try_to_string().unwrap_err().unpaired_surrogate(),
+                0xd800
+            );
         });
     }
 
     #[test]
     fn borrowed_mixed_matrix_preserves_large_input_values_and_unicode() {
         for text in ["text", "日本語💡"] {
+            let expected = XlString::from(text);
             let mut encoded = std::iter::once(text.encode_utf16().count() as u16)
                 .chain(text.encode_utf16())
                 .collect::<Vec<_>>();
@@ -3427,7 +3318,7 @@ mod tests {
                         *cell,
                         match index % 5 {
                             0 => ExcelCellRef::Number(1.0),
-                            1 => ExcelCellRef::String(text),
+                            1 => ExcelCellRef::String(expected.as_xl_str()),
                             2 => ExcelCellRef::Boolean(true),
                             3 => ExcelCellRef::Blank,
                             _ => ExcelCellRef::Error(ExcelError::NotAvailable),
@@ -3446,24 +3337,23 @@ mod tests {
 
     #[test]
     fn borrowed_mixed_matrix_keeps_owned_payload_validation_and_error_order() {
-        let mut text = [1_u16, 0xd800];
-        let malformed_text = XLOPER12 {
+        let null_text = XLOPER12 {
             value: XLOPER12Value {
-                string: text.as_mut_ptr(),
+                string: std::ptr::null_mut(),
             },
             xltype: XLTYPE_STR,
         };
         for (mut cells, expected) in [
             (
-                [malformed_text, XLOPER12::number(f64::NAN)],
-                InputError::InvalidUtf16,
+                [null_text, XLOPER12::number(f64::NAN)],
+                InputError::NullPointer,
             ),
             (
-                [XLOPER12::number(f64::INFINITY), malformed_text],
+                [XLOPER12::number(f64::INFINITY), null_text],
                 InputError::NonFinite,
             ),
             (
-                [XLOPER12::error(i32::MAX), malformed_text],
+                [XLOPER12::error(i32::MAX), null_text],
                 InputError::Malformed("unknown error code"),
             ),
         ] {
@@ -4203,7 +4093,7 @@ mod tests {
                 if self.index == 2 {
                     IntoExcel::into_excel(f64::NAN)
                 } else {
-                    Ok(ExcelCellOutput::String(self.text.clone()))
+                    Ok(ExcelCellOutput::String(XlString::from(self.text.as_str())))
                 }
             }
         }

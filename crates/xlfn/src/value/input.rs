@@ -93,33 +93,25 @@ pub trait InputMode: sealed::InputModeSealed + Sized {
     fn u64(identity: &mut Self::Identity, value: u64);
 
     #[doc(hidden)]
-    fn string(identity: &mut Self::Identity, value: &str);
+    fn xl_str(identity: &mut Self::Identity, value: &crate::text::XlStr);
 
     #[doc(hidden)]
-    fn semantic_utf16(
+    fn prepare_native_xl_string<'call>(
         identity: &mut Self::Identity,
-        units: &[u16],
-        argument: &'static str,
-    ) -> XllResult<()>;
-
-    #[doc(hidden)]
-    fn prepare_native_string<'call>(
-        identity: &mut Self::Identity,
-        units: &'call [u16],
-        argument: &'static str,
-    ) -> XllResult<PreparedArgument<String, super::PreparedString<'call>, OwnedStringMaterializer>>;
-
-    #[doc(hidden)]
-    fn prepare_borrowed_string<'call>(
-        identity: &mut Self::Identity,
-        value: super::PreparedBorrowedString<'call>,
+        text: &'call crate::text::XlStr,
     ) -> XllResult<
         PreparedArgument<
-            &'call str,
-            super::PreparedBorrowedString<'call>,
-            BorrowedStringMaterializer,
+            crate::text::XlString,
+            super::PreparedXlString<'call>,
+            OwnedXlStringMaterializer,
         >,
     >;
+
+    #[doc(hidden)]
+    fn prepare_native_xl_str<'call>(
+        identity: &mut Self::Identity,
+        text: &'call crate::text::XlStr,
+    ) -> XllResult<ReadyArgument<&'call crate::text::XlStr>>;
 }
 
 /// Plain worksheet conversion, without formula-revision identity recording.
@@ -229,45 +221,26 @@ impl InputMode for PlainInputMode {
     }
     fn i64(_: &mut Self::Identity, _: i64) {}
     fn u64(_: &mut Self::Identity, _: u64) {}
-    fn string(_: &mut Self::Identity, _: &str) {}
+    fn xl_str(_: &mut Self::Identity, _: &crate::text::XlStr) {}
 
-    fn semantic_utf16(_: &mut (), units: &[u16], argument: &'static str) -> XllResult<()> {
-        // Surrogates occupy exactly 0xd800..=0xdfff, i.e. (unit & 0xf800) == 0xd800.
-        // Surrogate-free BMP input validates in vectorizable chunks without a decoder.
-        if units.chunks(64).all(|chunk| {
-            chunk
-                .iter()
-                .fold(true, |ok, &unit| ok & ((unit & 0xf800) != 0xd800))
-        }) {
-            return Ok(());
-        }
-        char::decode_utf16(units.iter().copied()).try_for_each(|scalar| {
-            scalar
-                .map(drop)
-                .map_err(|_| XllError::input(argument, crate::error::InputError::InvalidUtf16))
-        })
-    }
-
-    fn prepare_native_string<'call>(
+    fn prepare_native_xl_string<'call>(
         _: &mut Self::Identity,
-        units: &'call [u16],
-        argument: &'static str,
-    ) -> XllResult<PreparedArgument<String, super::PreparedString<'call>, OwnedStringMaterializer>>
-    {
-        crate::utf16::decode_owned(units, argument).map(PreparedArgument::Ready)
-    }
-
-    fn prepare_borrowed_string<'call>(
-        _: &mut Self::Identity,
-        value: super::PreparedBorrowedString<'call>,
+        text: &'call crate::text::XlStr,
     ) -> XllResult<
         PreparedArgument<
-            &'call str,
-            super::PreparedBorrowedString<'call>,
-            BorrowedStringMaterializer,
+            crate::text::XlString,
+            super::PreparedXlString<'call>,
+            OwnedXlStringMaterializer,
         >,
     > {
-        value.materialize().map(PreparedArgument::Ready)
+        Ok(PreparedArgument::Ready(text.to_owned()))
+    }
+
+    fn prepare_native_xl_str<'call>(
+        _: &mut Self::Identity,
+        text: &'call crate::text::XlStr,
+    ) -> XllResult<ReadyArgument<&'call crate::text::XlStr>> {
+        Ok(PreparedArgument::Ready(text))
     }
 }
 
@@ -329,43 +302,30 @@ impl InputMode for FormulaInputMode {
         identity.u64(value);
     }
 
-    fn string(identity: &mut Self::Identity, value: &str) {
-        identity.string(value);
+    fn xl_str(identity: &mut Self::Identity, value: &crate::text::XlStr) {
+        identity.xl_str(value);
     }
 
-    fn semantic_utf16(
+    fn prepare_native_xl_string<'call>(
         identity: &mut Self::Identity,
-        units: &[u16],
-        _: &'static str,
-    ) -> XllResult<()> {
-        identity.semantic_utf16(units)
-    }
-
-    fn prepare_native_string<'call>(
-        identity: &mut Self::Identity,
-        units: &'call [u16],
-        argument: &'static str,
-    ) -> XllResult<PreparedArgument<String, super::PreparedString<'call>, OwnedStringMaterializer>>
-    {
-        identity.semantic_utf16(units)?;
-        Ok(PreparedArgument::prepared(super::PreparedString {
-            units,
-            argument,
-        }))
-    }
-
-    fn prepare_borrowed_string<'call>(
-        identity: &mut Self::Identity,
-        value: super::PreparedBorrowedString<'call>,
+        text: &'call crate::text::XlStr,
     ) -> XllResult<
         PreparedArgument<
-            &'call str,
-            super::PreparedBorrowedString<'call>,
-            BorrowedStringMaterializer,
+            crate::text::XlString,
+            super::PreparedXlString<'call>,
+            OwnedXlStringMaterializer,
         >,
     > {
-        identity.semantic_utf16(value.units)?;
-        Ok(PreparedArgument::prepared(value))
+        identity.xl_str(text);
+        Ok(PreparedArgument::prepared(super::PreparedXlString { text }))
+    }
+
+    fn prepare_native_xl_str<'call>(
+        identity: &mut Self::Identity,
+        text: &'call crate::text::XlStr,
+    ) -> XllResult<ReadyArgument<&'call crate::text::XlStr>> {
+        identity.xl_str(text);
+        Ok(PreparedArgument::Ready(text))
     }
 }
 
@@ -605,20 +565,12 @@ impl<T> ArgumentMaterializer<T, !> for NoMaterialization {
 }
 
 #[doc(hidden)]
-pub struct OwnedStringMaterializer;
-impl<'call> ArgumentMaterializer<String, super::PreparedString<'call>> for OwnedStringMaterializer {
-    fn materialize(value: super::PreparedString<'call>) -> XllResult<String> {
-        <String as PrepareExcel<'call>>::materialize(value)
-    }
-}
-
-#[doc(hidden)]
-pub struct BorrowedStringMaterializer;
-impl<'call> ArgumentMaterializer<&'call str, super::PreparedBorrowedString<'call>>
-    for BorrowedStringMaterializer
+pub struct OwnedXlStringMaterializer;
+impl<'call> ArgumentMaterializer<crate::text::XlString, super::PreparedXlString<'call>>
+    for OwnedXlStringMaterializer
 {
-    fn materialize(value: super::PreparedBorrowedString<'call>) -> XllResult<&'call str> {
-        value.materialize()
+    fn materialize(value: super::PreparedXlString<'call>) -> XllResult<crate::text::XlString> {
+        <crate::text::XlString as PrepareExcel<'call>>::materialize(value)
     }
 }
 
@@ -1485,69 +1437,60 @@ impl<'brand, 'call, M: InputMode> ArgumentContext<'brand, 'call, M> {
     }
 
     /// # Safety
-    /// `raw` satisfies `utf16::borrow_counted` for the complete call lifetime.
+    /// `raw` satisfies `utf16::borrow_counted_xl_str` for the complete call lifetime.
     #[allow(unsafe_code, reason = "borrows Excel's native counted string argument")]
-    pub(crate) unsafe fn prepare_native_string(
-        &mut self,
-        index: usize,
-        argument: &'static str,
-        raw: *const u16,
-    ) -> XllResult<PreparedArgument<String, super::PreparedString<'call>, OwnedStringMaterializer>>
-    {
-        self.with_native(index, argument, |identity| {
-            // SAFETY: the generated wrapper retains Excel's live input for 'call.
-            let units = unsafe { crate::utf16::borrow_counted(raw, argument) }?;
-            M::prepare_native_string(identity, units, argument)
-        })
-    }
-
-    /// # Safety
-    /// `raw` satisfies `utf16::borrow_counted` until this method returns.
-    #[allow(
-        unsafe_code,
-        reason = "copies Excel's native counted string into owned data"
-    )]
-    pub(crate) unsafe fn native_string(
-        &mut self,
-        index: usize,
-        argument: &'static str,
-        raw: *const u16,
-    ) -> XllResult<String> {
-        self.with_native(index, argument, |identity| {
-            // SAFETY: the caller retains this input through materialization;
-            // neither the resulting String nor the fingerprint borrows it.
-            let units = unsafe { crate::utf16::borrow_counted(raw, argument) }?;
-            M::prepare_native_string(identity, units, argument)?.materialize()
-        })
-    }
-
-    /// # Safety
-    /// `raw` satisfies `utf16::borrow_counted` for the complete call lifetime.
-    #[allow(unsafe_code, reason = "borrows Excel's native counted string argument")]
-    pub(crate) unsafe fn prepare_native_str(
+    pub(crate) unsafe fn prepare_native_xl_string(
         &mut self,
         index: usize,
         argument: &'static str,
         raw: *const u16,
     ) -> XllResult<
         PreparedArgument<
-            &'call str,
-            super::PreparedBorrowedString<'call>,
-            BorrowedStringMaterializer,
+            crate::text::XlString,
+            super::PreparedXlString<'call>,
+            OwnedXlStringMaterializer,
         >,
     > {
-        let scratch = self.call.scratch();
         self.with_native(index, argument, |identity| {
             // SAFETY: the generated wrapper retains Excel's live input for 'call.
-            let units = unsafe { crate::utf16::borrow_counted(raw, argument) }?;
-            M::prepare_borrowed_string(
-                identity,
-                super::PreparedBorrowedString {
-                    units,
-                    argument,
-                    scratch,
-                },
-            )
+            let text = unsafe { crate::utf16::borrow_counted_xl_str(raw, argument) }?;
+            M::prepare_native_xl_string(identity, text)
+        })
+    }
+
+    /// # Safety
+    /// `raw` satisfies `utf16::borrow_counted_xl_str` until this method returns.
+    #[allow(
+        unsafe_code,
+        reason = "copies Excel's native counted string into owned data"
+    )]
+    pub(crate) unsafe fn native_xl_string(
+        &mut self,
+        index: usize,
+        argument: &'static str,
+        raw: *const u16,
+    ) -> XllResult<crate::text::XlString> {
+        self.with_native(index, argument, |identity| {
+            // SAFETY: the caller retains this input through materialization;
+            // neither the resulting XlString nor the fingerprint borrows it.
+            let text = unsafe { crate::utf16::borrow_counted_xl_str(raw, argument) }?;
+            M::prepare_native_xl_string(identity, text)?.materialize()
+        })
+    }
+
+    /// # Safety
+    /// `raw` satisfies `utf16::borrow_counted_xl_str` for the complete call lifetime.
+    #[allow(unsafe_code, reason = "borrows Excel's native counted string argument")]
+    pub(crate) unsafe fn prepare_native_xl_str(
+        &mut self,
+        index: usize,
+        argument: &'static str,
+        raw: *const u16,
+    ) -> XllResult<ReadyArgument<&'call crate::text::XlStr>> {
+        self.with_native(index, argument, |identity| {
+            // SAFETY: the generated wrapper retains Excel's live input for 'call.
+            let text = unsafe { crate::utf16::borrow_counted_xl_str(raw, argument) }?;
+            M::prepare_native_xl_str(identity, text)
         })
     }
 
@@ -1772,30 +1715,32 @@ mod preparation_tests {
             crate::call::with_excel_call_scope_and_state(&root, |root, scope| {
                 let value = XlValueRef::from_array_cell(root).unwrap();
                 let mut ordinary = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
-                let expected = ordinary.prepare::<String>(0, "value", value).unwrap();
+                let expected = ordinary
+                    .prepare::<crate::text::XlString>(0, "value", value)
+                    .unwrap();
                 let identity = ordinary.finish().unwrap();
                 // SAFETY: root owns a live immutable string buffer for this scope.
                 let pointer = unsafe { root.value.string };
                 let mut native = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
                 // SAFETY: the counted buffer remains live and immutable for this call.
-                let warm = unsafe { native.prepare_native_string(0, "value", pointer) }.unwrap();
+                let warm = unsafe { native.prepare_native_xl_string(0, "value", pointer) }.unwrap();
                 assert!(matches!(warm, PreparedArgument::Prepared { .. }));
                 assert_eq!(native.finish().unwrap(), identity);
                 drop(warm);
                 let mut native = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
                 // SAFETY: the counted buffer remains live and immutable for this call.
-                let cold = unsafe { native.prepare_native_string(0, "value", pointer) }.unwrap();
+                let cold = unsafe { native.prepare_native_xl_string(0, "value", pointer) }.unwrap();
                 assert_eq!(native.finish().unwrap(), identity);
                 assert_eq!(cold.materialize().unwrap(), expected.materialize().unwrap());
                 let mut borrowed = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
                 // SAFETY: the counted buffer remains live and immutable for this call.
                 let borrowed_text =
-                    unsafe { borrowed.prepare_native_str(0, "value", pointer) }.unwrap();
+                    unsafe { borrowed.prepare_native_xl_str(0, "value", pointer) }.unwrap();
                 assert_eq!(borrowed.finish().unwrap(), identity);
                 assert_eq!(borrowed_text.materialize().unwrap(), text);
                 let mut plain = ArgumentContext::<PlainInputMode>::from_scope(scope, 1);
                 // SAFETY: the counted buffer remains live and immutable for this call.
-                let owned = unsafe { plain.prepare_native_string(0, "value", pointer) }.unwrap();
+                let owned = unsafe { plain.prepare_native_xl_string(0, "value", pointer) }.unwrap();
                 assert!(matches!(owned, PreparedArgument::Ready(_)));
                 assert_eq!(owned.materialize().unwrap(), text);
             });
@@ -1807,7 +1752,7 @@ mod preparation_tests {
         unsafe_code,
         reason = "tests native and value12 string preparation using live owned buffers"
     )]
-    fn miri_prepared_scalar_borrowed_strings_defer_scratch_and_preserve_identity() {
+    fn miri_prepared_scalar_borrowed_strings_avoid_scratch_and_preserve_identity() {
         for text in [String::new(), "a".repeat(24), "日💡a".repeat(17)] {
             let mut units = crate::utf16::encode_counted(&text, "value", 32_767).unwrap();
             let root = XLOPER12 {
@@ -1821,52 +1766,59 @@ mod preparation_tests {
                 // SAFETY: root's counted string is live and immutable for this scope.
                 let pointer = unsafe { root.value.string };
                 let mut owned = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
-                let prepared = owned.prepare::<String>(0, "value", value).unwrap();
+                let prepared = owned
+                    .prepare::<crate::text::XlString>(0, "value", value)
+                    .unwrap();
                 let identity = owned.finish().unwrap();
                 drop(prepared);
 
                 let mut ordinary = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
-                let warm = ordinary.prepare::<&str>(0, "value", value).unwrap();
+                let warm = ordinary
+                    .prepare::<&crate::text::XlStr>(0, "value", value)
+                    .unwrap();
                 assert!(matches!(warm, PreparedArgument::Prepared { .. }));
                 assert_eq!(ordinary.finish().unwrap(), identity);
                 let _ = warm;
                 let mut native = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
                 // SAFETY: the counted buffer remains live and immutable for this call.
-                let warm = unsafe { native.prepare_native_str(0, "value", pointer) }.unwrap();
-                assert!(matches!(warm, PreparedArgument::Prepared { .. }));
+                let warm = unsafe { native.prepare_native_xl_str(0, "value", pointer) }.unwrap();
+                assert!(matches!(warm, PreparedArgument::Ready(_)));
                 assert_eq!(native.finish().unwrap(), identity);
                 let _ = warm;
                 #[cfg(feature = "bench-internals")]
                 assert_eq!(scope.scratch().allocated_bytes(), 0);
 
                 let mut ordinary = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
-                let cold = ordinary.prepare::<&str>(0, "value", value).unwrap();
+                let cold = ordinary
+                    .prepare::<&crate::text::XlStr>(0, "value", value)
+                    .unwrap();
                 assert_eq!(ordinary.finish().unwrap(), identity);
                 let mut native = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
                 // SAFETY: the counted buffer remains live and immutable for this call.
                 let native_cold =
-                    unsafe { native.prepare_native_str(0, "value", pointer) }.unwrap();
+                    unsafe { native.prepare_native_xl_str(0, "value", pointer) }.unwrap();
                 assert_eq!(native.finish().unwrap(), identity);
                 #[cfg(feature = "bench-internals")]
                 assert_eq!(scope.scratch().allocated_bytes(), 0);
 
                 let ordinary_text = cold.materialize().unwrap();
-                let extra = vec![b'z' as u16; if cfg!(miri) { 4_096 } else { 32_767 }];
-                scope.scratch().decode_utf16(&extra, "extra").unwrap();
                 let native_text = native_cold.materialize().unwrap();
-                scope.scratch().decode_utf16(&extra, "extra").unwrap();
-                assert_eq!(ordinary_text, text);
-                assert_eq!(native_text, text);
+                assert_eq!(ordinary_text, text.as_str());
+                assert_eq!(native_text, text.as_str());
+                #[cfg(feature = "bench-internals")]
+                assert_eq!(scope.scratch().allocated_bytes(), 0);
 
                 let mut plain = ArgumentContext::<PlainInputMode>::from_scope(scope, 1);
-                let eager = plain.prepare::<&str>(0, "value", value).unwrap();
+                let eager = plain
+                    .prepare::<&crate::text::XlStr>(0, "value", value)
+                    .unwrap();
                 assert!(matches!(eager, PreparedArgument::Ready(_)));
-                assert_eq!(eager.materialize().unwrap(), text);
+                assert_eq!(eager.materialize().unwrap(), text.as_str());
                 let mut plain = ArgumentContext::<PlainInputMode>::from_scope(scope, 1);
                 // SAFETY: the counted buffer remains live and immutable for this call.
-                let eager = unsafe { plain.prepare_native_str(0, "value", pointer) }.unwrap();
+                let eager = unsafe { plain.prepare_native_xl_str(0, "value", pointer) }.unwrap();
                 assert!(matches!(eager, PreparedArgument::Ready(_)));
-                assert_eq!(eager.materialize().unwrap(), text);
+                assert_eq!(eager.materialize().unwrap(), text.as_str());
             });
         }
     }
@@ -1876,7 +1828,7 @@ mod preparation_tests {
         unsafe_code,
         reason = "tests malformed native string payloads using live owned buffers"
     )]
-    fn miri_native_strings_validate_before_cache_lookup() {
+    fn miri_native_strings_preserve_unpaired_surrogates_and_validate_pointers() {
         use crate::error::InputError;
         for mut units in [
             [1_u16, 0xd800, 0],
@@ -1884,6 +1836,7 @@ mod preparation_tests {
             [2, 0xd800, 0x41],
             [2, 0x41, 0xdc00],
         ] {
+            let expected_units = units[1..1 + usize::from(units[0])].to_vec();
             let root = XLOPER12 {
                 value: xlfn_sys::XLOPER12Value {
                     string: units.as_mut_ptr(),
@@ -1895,48 +1848,43 @@ mod preparation_tests {
                 let pointer = unsafe { root.value.string };
                 let mut arguments = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
                 // SAFETY: the readable count and its complete payload are live.
-                let result = unsafe { arguments.prepare_native_string(0, "value", pointer) };
-                assert!(matches!(
-                    (result).as_ref().map_err(crate::error::construct::view),
-                    Err(crate::error::construct::ErrorView::Input {
-                        argument: "value",
-                        reason: InputError::InvalidUtf16
-                    })
-                ));
-                assert!(arguments.finish().is_err());
+                let prepared =
+                    unsafe { arguments.prepare_native_xl_string(0, "value", pointer) }.unwrap();
+                let identity = arguments.finish().unwrap();
+                assert_eq!(prepared.materialize().unwrap().as_utf16(), expected_units);
+
                 let mut borrowed = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
                 // SAFETY: the readable count and its complete payload are live.
-                let result = unsafe { borrowed.prepare_native_str(0, "value", pointer) };
-                assert!(matches!(
-                    (result).as_ref().map_err(crate::error::construct::view),
-                    Err(crate::error::construct::ErrorView::Input {
-                        argument: "value",
-                        reason: InputError::InvalidUtf16
-                    })
-                ));
-                assert!(borrowed.finish().is_err());
+                let borrowed_prepared =
+                    unsafe { borrowed.prepare_native_xl_str(0, "value", pointer) }.unwrap();
+                assert_eq!(borrowed.finish().unwrap(), identity);
+                assert_eq!(
+                    borrowed_prepared.materialize().unwrap().as_utf16(),
+                    expected_units
+                );
+
                 let value = XlValueRef::from_array_cell(root).unwrap();
                 let mut ordinary = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
-                assert!(matches!(
-                    (ordinary.prepare::<&str>(0, "value", value))
-                        .as_ref()
-                        .map_err(crate::error::construct::view),
-                    Err(crate::error::construct::ErrorView::Input {
-                        argument: "value",
-                        reason: InputError::InvalidUtf16
-                    })
-                ));
-                assert!(ordinary.finish().is_err());
+                let ordinary_prepared = ordinary
+                    .prepare::<&crate::text::XlStr>(0, "value", value)
+                    .unwrap();
+                assert_eq!(ordinary.finish().unwrap(), identity);
+                assert_eq!(
+                    ordinary_prepared.materialize().unwrap().as_utf16(),
+                    expected_units
+                );
+
                 let mut plain = ArgumentContext::<PlainInputMode>::from_scope(scope, 1);
                 // SAFETY: the readable count and its complete payload are live.
-                let result = unsafe { plain.prepare_native_string(0, "value", pointer) };
-                assert!(result.is_err());
+                let owned = unsafe { plain.prepare_native_xl_string(0, "value", pointer) }.unwrap();
+                assert_eq!(owned.materialize().unwrap().as_utf16(), expected_units);
             });
         }
         crate::call::with_excel_call_scope(|scope| {
             let mut arguments = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
             // SAFETY: null is rejected before dereferencing the native pointer.
-            let result = unsafe { arguments.prepare_native_string(0, "value", std::ptr::null()) };
+            let result =
+                unsafe { arguments.prepare_native_xl_string(0, "value", std::ptr::null()) };
             assert!(matches!(
                 (result).as_ref().map_err(crate::error::construct::view),
                 Err(crate::error::construct::ErrorView::Input {
@@ -1951,7 +1899,7 @@ mod preparation_tests {
             let mut arguments = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
             let misaligned = aligned.as_ptr().map_addr(|address| address + 1);
             // SAFETY: misalignment is rejected before reading the count.
-            let result = unsafe { arguments.prepare_native_string(0, "value", misaligned) };
+            let result = unsafe { arguments.prepare_native_xl_string(0, "value", misaligned) };
             assert!(matches!(
                 (result).as_ref().map_err(crate::error::construct::view),
                 Err(crate::error::construct::ErrorView::Input {
@@ -1967,14 +1915,14 @@ mod preparation_tests {
             let mut arguments = ArgumentContext::<PlainInputMode>::from_scope(scope, 1);
             // SAFETY: the live allocation contains its declared payload.
             let prepared =
-                unsafe { arguments.prepare_native_string(0, "value", units.as_ptr()) }.unwrap();
+                unsafe { arguments.prepare_native_xl_string(0, "value", units.as_ptr()) }.unwrap();
             assert_eq!(prepared.materialize().unwrap().len(), 32_767);
         });
         units[0] = 32_768;
         crate::call::with_excel_call_scope_and_state(&units, |units, scope| {
             let mut arguments = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
             // SAFETY: an over-limit count is rejected before constructing the payload slice.
-            let result = unsafe { arguments.prepare_native_string(0, "value", units.as_ptr()) };
+            let result = unsafe { arguments.prepare_native_xl_string(0, "value", units.as_ptr()) };
             assert!(matches!(
                 (result).as_ref().map_err(crate::error::construct::view),
                 Err(crate::error::construct::ErrorView::Input {
@@ -2034,36 +1982,38 @@ mod preparation_tests {
             crate::call::with_excel_call_scope_and_state(&root, |root, scope| {
                 let value = XlValueRef::from_array_cell(root).unwrap();
                 let mut eager = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
-                let expected = eager.decode::<Vec<&str>>(0, "values", value).unwrap();
+                let expected = eager
+                    .decode::<Vec<&crate::text::XlStr>>(0, "values", value)
+                    .unwrap();
                 let identity = eager.finish().unwrap();
                 let mut arguments = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
-                let warm = arguments.prepare::<Vec<&str>>(0, "values", value).unwrap();
+                let warm = arguments
+                    .prepare::<Vec<&crate::text::XlStr>>(0, "values", value)
+                    .unwrap();
                 assert_eq!(arguments.finish().unwrap(), identity);
                 drop(warm);
 
                 let mut arguments = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
-                let cold = arguments.prepare::<Vec<&str>>(0, "values", value).unwrap();
+                let cold = arguments
+                    .prepare::<Vec<&crate::text::XlStr>>(0, "values", value)
+                    .unwrap();
                 assert_eq!(arguments.finish().unwrap(), identity);
-                let extra = vec![b'z' as u16; 32_767];
-                assert_eq!(
-                    scope.scratch().decode_utf16(&extra, "extra").unwrap().len(),
-                    extra.len()
-                );
                 let materialized = cold.materialize().unwrap();
                 assert_eq!(materialized.as_slice(), expected);
-                assert_eq!(
-                    materialized.as_slice(),
-                    source.iter().map(String::as_str).collect::<Vec<_>>()
-                );
+                for (actual, expected_text) in materialized.iter().zip(&source) {
+                    assert_eq!(*actual, expected_text.as_str());
+                }
             });
         }
     }
 
     #[test]
-    fn miri_prepared_borrowed_string_collections_defer_scratch_until_materialization() {
+    fn miri_prepared_borrowed_string_collections_avoid_scratch_allocation() {
         use crate::value::{Column, Matrix, Row};
-        let expected = "価格💡".repeat(32);
-        let mut text = crate::utf16::encode_counted(&expected, "values", 32_767).unwrap();
+        let expected = crate::text::XlString::from("価格💡".repeat(32));
+        let mut text = std::iter::once(expected.len() as u16)
+            .chain(expected.as_utf16().iter().copied())
+            .collect::<Vec<_>>();
         let cell = XLOPER12 {
             value: xlfn_sys::XLOPER12Value {
                 string: text.as_mut_ptr(),
@@ -2098,8 +2048,8 @@ mod preparation_tests {
                         assert_eq!(args.finish().unwrap(), identity);
                         assert_eq!(scope.scratch().allocated_bytes(), 0);
                         let result = cold.materialize().unwrap();
-                        assert_eq!(result.as_slice(), [expected.as_str(); 2]);
-                        assert!(scope.scratch().allocated_bytes() > 0);
+                        assert_eq!(result.as_slice(), [expected.as_xl_str(); 2]);
+                        assert_eq!(scope.scratch().allocated_bytes(), 0);
 
                         let mut eager = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
                         let decoded = eager.decode::<$ty>(0, "values", value).unwrap();
@@ -2108,12 +2058,12 @@ mod preparation_tests {
                     });
                 };
             }
-            check!(Vec<&str>);
-            check!(Matrix<&str>);
+            check!(Vec<&crate::text::XlStr>);
+            check!(Matrix<&crate::text::XlStr>);
             if rows == 1 {
-                check!(Row<&str>);
+                check!(Row<&crate::text::XlStr>);
             } else {
-                check!(Column<&str>);
+                check!(Column<&crate::text::XlStr>);
             }
         }
     }
@@ -2121,10 +2071,9 @@ mod preparation_tests {
     #[test]
     fn prepared_borrowed_strings_keep_validation_order_and_poison_identity() {
         use crate::value::{Matrix, OptionalExcelValue};
-        let mut malformed = [1_u16, 0xd800];
         let text = XLOPER12 {
             value: xlfn_sys::XLOPER12Value {
-                string: malformed.as_mut_ptr(),
+                string: std::ptr::null_mut(),
             },
             xltype: xlfn_sys::XLTYPE_STR,
         };
@@ -2147,17 +2096,18 @@ mod preparation_tests {
                         assert!(prepared.finish().is_err());
                     }};
                 }
-                check!(Vec<&str>);
-                check!(Matrix<Option<&str>>);
-                check!(Matrix<OptionalExcelValue<&str>>);
-                check!(Matrix<Option<OptionalExcelValue<&str>>>);
-                check!(Matrix<OptionalExcelValue<Option<&str>>>);
+                check!(Vec<&crate::text::XlStr>);
+                check!(Matrix<Option<&crate::text::XlStr>>);
+                check!(Matrix<OptionalExcelValue<&crate::text::XlStr>>);
+                check!(Matrix<Option<OptionalExcelValue<&crate::text::XlStr>>>);
+                check!(Matrix<OptionalExcelValue<Option<&crate::text::XlStr>>>);
             });
         }
     }
 
     #[test]
     fn prepared_borrowed_strings_preserve_collection_cell_budgets() {
+        use crate::text::XlStr;
         use crate::value::OptionalExcelValue;
 
         fn check<'call, T, P>()
@@ -2190,24 +2140,27 @@ mod preparation_tests {
             ));
         }
 
-        type Text<'a> = PreparedElement<'a, &'a str, FormulaInputMode>;
-        check::<&str, !>();
-        check::<Option<&str>, Option<Text<'_>>>();
-        check::<OptionalExcelValue<&str>, OptionalExcelValue<Text<'_>>>();
-        check::<Option<Option<&str>>, Option<PreparedElement<'_, Option<&str>, FormulaInputMode>>>(
-        );
+        type Text<'a> = PreparedElement<'a, &'a XlStr, FormulaInputMode>;
+        check::<&XlStr, &XlStr>();
+        check::<Option<&XlStr>, Option<Text<'_>>>();
+        check::<OptionalExcelValue<&XlStr>, OptionalExcelValue<Text<'_>>>();
         check::<
-            Option<OptionalExcelValue<&str>>,
-            Option<PreparedElement<'_, OptionalExcelValue<&str>, FormulaInputMode>>,
+            Option<Option<&XlStr>>,
+            Option<PreparedElement<'_, Option<&XlStr>, FormulaInputMode>>,
         >();
         check::<
-            OptionalExcelValue<Option<&str>>,
-            OptionalExcelValue<PreparedElement<'_, Option<&str>, FormulaInputMode>>,
+            Option<OptionalExcelValue<&XlStr>>,
+            Option<PreparedElement<'_, OptionalExcelValue<&XlStr>, FormulaInputMode>>,
+        >();
+        check::<
+            OptionalExcelValue<Option<&XlStr>>,
+            OptionalExcelValue<PreparedElement<'_, Option<&XlStr>, FormulaInputMode>>,
         >();
     }
 
     #[test]
     fn miri_prepared_optional_borrowed_strings_preserve_identity_and_values() {
+        use crate::text::XlStr;
         use crate::value::{Matrix, MatrixRef, OptionalExcelValue};
         let mut ascii = crate::utf16::encode_counted("ascii", "v", 32_767).unwrap();
         let mut unicode = crate::utf16::encode_counted("価格💡", "v", 32_767).unwrap();
@@ -2246,12 +2199,12 @@ mod preparation_tests {
                     assert_eq!(materialized.finish().unwrap(), identity);
                 }};
             }
-            check!(Matrix<Option<&str>>);
-            check!(Matrix<OptionalExcelValue<&str>>);
-            check!(Matrix<Option<Option<&str>>>);
-            check!(Matrix<Option<OptionalExcelValue<&str>>>);
-            check!(Matrix<OptionalExcelValue<Option<&str>>>);
-            check!(MatrixRef<'_, Option<&str>>);
+            check!(Matrix<Option<&XlStr>>);
+            check!(Matrix<OptionalExcelValue<&XlStr>>);
+            check!(Matrix<Option<Option<&XlStr>>>);
+            check!(Matrix<Option<OptionalExcelValue<&XlStr>>>);
+            check!(Matrix<OptionalExcelValue<Option<&XlStr>>>);
+            check!(MatrixRef<'_, Option<&XlStr>>);
         });
     }
 

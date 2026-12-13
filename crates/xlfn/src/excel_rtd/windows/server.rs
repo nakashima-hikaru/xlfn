@@ -1443,7 +1443,7 @@ unsafe fn connect_data_inner<E: RtdSubscription, C: crate::RtdSourceCatalog<E>>(
                 finish_connect_data(
                     connection,
                     result,
-                    |connection, result| write_bstr_variant(result, connection.token()),
+                    |connection, result| write_token_bstr_variant(result, connection.token()),
                     |connection| connection.commit(),
                 )
             },
@@ -1477,6 +1477,26 @@ unsafe fn connect_data_inner<E: RtdSubscription, C: crate::RtdSourceCatalog<E>>(
     // the duration of this method.
     unsafe { *new_values = VARIANT_TRUE };
     S_OK
+}
+
+unsafe fn write_token_bstr_variant(result: *mut VARIANT, token: &str) -> i32 {
+    if token.is_ascii() && token.len() <= 128 {
+        let mut units = [0_u16; 128];
+        for (&byte, slot) in token.as_bytes().iter().zip(&mut units) {
+            *slot = u16::from(byte);
+        }
+        // SAFETY: caller supplies a live writable VARIANT slot.
+        unsafe {
+            write_bstr_variant(
+                result,
+                crate::text::XlStr::from_utf16(&units[..token.len()]),
+            )
+        }
+    } else {
+        let owned = crate::text::XlString::from(token);
+        // SAFETY: caller supplies a live writable VARIANT slot.
+        unsafe { write_bstr_variant(result, &owned) }
+    }
 }
 
 pub(super) unsafe extern "system" fn refresh_data<

@@ -5,7 +5,7 @@ use crate::return_abi::ExcelArrayBuilder;
 /// allocated before measurement; only the owned control clones it per call.
 pub struct ScalarOutputBenchmark {
     runtime: &'static crate::runtime::Runtime<super::BenchmarkAddin>,
-    text: String,
+    text: crate::text::XlString,
     utf16: Vec<u16>,
 }
 
@@ -16,15 +16,17 @@ enum ScalarBenchmarkStatus {
 
 impl ScalarOutputBenchmark {
     pub fn new(text: String) -> Self {
+        let utf16: Vec<u16> = text.encode_utf16().collect();
+        let text = crate::text::XlString::from_utf16(utf16.clone());
         Self {
             runtime: super::get_benchmark_runtime(),
-            utf16: text.encode_utf16().collect(),
+            utf16,
             text,
         }
     }
 
     pub fn run_borrowed(&self) {
-        self.run(self.text.as_str(), xlfn_sys::XLTYPE_STR);
+        self.run(self.text.as_xl_str(), xlfn_sys::XLTYPE_STR);
     }
 
     pub fn run_owned(&self) {
@@ -34,16 +36,16 @@ impl ScalarOutputBenchmark {
     /// Encodes a string owned for the duration of the async return callback.
     #[cfg(feature = "async")]
     pub fn run_async_borrowed(&self) {
-        let converted = crate::return_abi::XlScalarOutput::encode(self.text.as_str()).unwrap();
+        let converted = crate::return_abi::XlScalarOutput::encode(self.text.as_xl_str()).unwrap();
         let mut value = crate::return_abi::AsyncReturnValue::from_value(converted).unwrap();
         let root = value.as_raw();
         assert_eq!(root.xltype, xlfn_sys::XLTYPE_STR);
         std::hint::black_box(root);
     }
 
-    /// Strict input decoding followed by scalar encoding, publication and cleanup.
+    /// Borrowed UTF-16 input view followed by scalar encoding, publication and cleanup.
     pub fn run_copy(&self) {
-        let value = crate::utf16::decode_owned(std::hint::black_box(&self.utf16), "text").unwrap();
+        let value = crate::text::XlStr::from_utf16(std::hint::black_box(&self.utf16));
         self.run(value, xlfn_sys::XLTYPE_STR);
     }
 
@@ -245,22 +247,29 @@ impl NumericArrayOutputBenchmark {
 
 pub struct BorrowedStringArrayOutputBenchmark {
     cells: usize,
-    payload: String,
+    payload: crate::text::XlString,
+    utf8_payload: String,
 }
 
 impl BorrowedStringArrayOutputBenchmark {
     pub fn new(cells: usize, payload_len: usize) -> Self {
         assert!(cells > 0, "benchmark array must be non-empty");
         assert!(payload_len > 0, "benchmark payload length must be non-zero");
+        let utf8_payload = "x".repeat(payload_len);
         Self {
             cells,
-            payload: "x".repeat(payload_len),
+            payload: crate::text::XlString::from(utf8_payload.as_str()),
+            utf8_payload,
         }
     }
 
     pub fn with_payload(cells: usize, payload: String) -> Self {
         assert!(cells > 0, "benchmark array must be non-empty");
-        Self { cells, payload }
+        Self {
+            cells,
+            payload: crate::text::XlString::from(payload.as_str()),
+            utf8_payload: payload,
+        }
     }
 
     #[inline]
@@ -269,7 +278,7 @@ impl BorrowedStringArrayOutputBenchmark {
             .expect("benchmark array dimensions must be valid");
         for _ in 0..self.cells {
             builder
-                .push(self.payload.as_str())
+                .push(self.payload.as_xl_str())
                 .expect("borrowed string output must encode");
         }
         std::hint::black_box(builder.finish().expect("benchmark array must finish"));
@@ -279,7 +288,7 @@ impl BorrowedStringArrayOutputBenchmark {
     pub fn run_counted_utf16(&self) {
         std::hint::black_box(
             crate::utf16::encode_counted(
-                &self.payload,
+                &self.utf8_payload,
                 "benchmark",
                 crate::utf16::EXCEL_STRING_LIMIT,
             )

@@ -42,7 +42,10 @@ fn produce_metrics(context: RtdSourceContext<RtdValue, RtdLatest>) -> XllResult<
             };
             match event {
                 RtdSourceEvent::Subscribe { id, topic, sender } => {
-                    let symbol = topic.part(1).expect("validated symbol").to_owned();
+                    let symbol = topic
+                        .part(1)
+                        .and_then(|part| part.try_to_string().ok())
+                        .expect("validated symbol");
                     if !topics.contains_key(&symbol) {
                         client.subscribe(&symbol)?;
                     }
@@ -90,7 +93,10 @@ fn produce_metrics(context: RtdSourceContext<RtdValue, RtdLatest>) -> XllResult<
 }
 
 fn validate_topic(topic: &RtdTopic) -> XllResult<()> {
-    if topic.len() != 2 || topic.part(0) != Some("last") {
+    let valid = topic.len() == 2
+        && topic.part(0).is_some_and(|kind| kind == "last")
+        && topic.part(1).is_some_and(|symbol| symbol.try_to_string().is_ok());
+    if !valid {
         return Err(XllError::validation(
             "RTD topic",
             InputError::Malformed("expected [last, symbol]"),

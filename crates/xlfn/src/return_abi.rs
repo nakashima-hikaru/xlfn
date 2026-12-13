@@ -1274,7 +1274,7 @@ mod tests {
         let fixture = open_test_runtime(crate::runtime::StaticTestRuntime::from_static(&RUNTIME));
         let runtime = fixture.runtime();
         let root = udf_boundary_named(runtime, "text", "TEXT", |_, _| {
-            ReturnPayload::scalar("owned text")
+            ReturnPayload::scalar(crate::xl_str!("owned text"))
         });
         // SAFETY: This returned root owns counted UTF-16 storage.
         assert_ne!(unsafe { (*root).xltype } & XLBIT_DLL_FREE, 0);
@@ -1419,11 +1419,19 @@ mod tests {
         let fixture = open_static_test_runtime();
         let runtime = fixture.runtime();
         let worker = std::thread::spawn(move || {
-            let string_pointer = ffi_boundary(runtime, || Ok("hello".to_owned()));
+            let string_pointer = ffi_boundary(runtime, || Ok(crate::text::XlString::from("hello")));
             // SAFETY: string_pointer is the live return produced above.
             unsafe { free_return(string_pointer) };
 
-            let matrix = Matrix::new(1, 2, vec!["left".to_owned(), "right".to_owned()]).unwrap();
+            let matrix = Matrix::new(
+                1,
+                2,
+                vec![
+                    crate::text::XlString::from("left"),
+                    crate::text::XlString::from("right"),
+                ],
+            )
+            .unwrap();
             let array_pointer = ffi_boundary(runtime, || Ok(matrix));
             // SAFETY: array_pointer is the live return produced above.
             unsafe { free_return(array_pointer) };
@@ -1445,8 +1453,11 @@ mod tests {
         let _test = test_lock();
         let fixture = open_static_test_runtime();
         let runtime = fixture.runtime();
-        let pointer =
-            allocate_excel_for_test(runtime, ReturnPayload::scalar("日本語").unwrap()).unwrap();
+        let pointer = allocate_excel_for_test(
+            runtime,
+            ReturnPayload::scalar(crate::xl_str!("日本語")).unwrap(),
+        )
+        .unwrap();
         // SAFETY: pointer is live and non-null.
         let oper = unsafe { &*pointer };
         // SAFETY: pointer is live and the type selects the string member.
@@ -1481,7 +1492,7 @@ mod tests {
                             2,
                             vec![
                                 ExcelCellOutput::Number(17.0),
-                                ExcelCellOutput::String("日本語 😀".to_owned()),
+                                ExcelCellOutput::String(crate::text::XlString::from("日本語 😀")),
                             ],
                         )
                         .unwrap();
@@ -1547,12 +1558,13 @@ mod tests {
         tracker.reopen_admission().unwrap();
         std::thread::spawn(move || {
             let publish = |source: String, borrowed: bool| {
+                let source = crate::text::XlString::from(source);
                 let payload = if borrowed {
-                    let payload = ReturnPayload::scalar(source.as_str()).unwrap();
+                    let payload = ReturnPayload::scalar(source.as_xl_str()).unwrap();
                     drop(source);
                     payload
                 } else {
-                    // Scalar conversion consumes and drops the UTF-8 String
+                    // Scalar conversion consumes and drops the XlString
                     // before returning the counted UTF-16 allocation.
                     ReturnPayload::scalar(source).unwrap()
                 };
@@ -1772,7 +1784,7 @@ mod tests {
             let observed = Arc::clone(&dropped);
             std::thread::spawn(move || {
                 let pointer = if text {
-                    ffi_boundary(runtime, || Ok("owned text"))
+                    ffi_boundary(runtime, || Ok(crate::xl_str!("owned text")))
                 } else {
                     ffi_boundary(runtime, || Ok(42.0))
                 };
@@ -1817,7 +1829,7 @@ mod tests {
         static TRACKER: ReturnTracker = ReturnTracker::new_closed();
         TRACKER.reopen_admission().unwrap();
         let pointer = allocate_excel_owned(
-            ReturnPayload::scalar("💡").unwrap(),
+            ReturnPayload::scalar(crate::xl_str!("💡")).unwrap(),
             ReturnPublicationTxn::new(TRACKER.try_enter_producer().unwrap()),
         )
         .unwrap();
@@ -1838,7 +1850,7 @@ mod tests {
         let before = LIVE_BLOCKS.load(Ordering::Relaxed);
         storage::FAIL_SCALAR_ALLOCATION.set(true);
         let pointer = udf_boundary_named(runtime, "text", "TEXT", |_, _| {
-            ReturnPayload::scalar("cannot allocate")
+            ReturnPayload::scalar(crate::xl_str!("cannot allocate"))
         });
         // SAFETY: the call returns a live detached scalar error.
         let root = unsafe { &*pointer };
@@ -1978,10 +1990,15 @@ mod tests {
         let _test = test_lock();
         let fixture = open_test_runtime(crate::runtime::StaticTestRuntime::from_static(&RUNTIME));
         let runtime = fixture.runtime();
-        let pointer = udf_boundary_for_return::<_, String, _>(runtime, "owned", "OWNED", |_, _| {
-            assert!(!runtime.returns_are_quiescent());
-            XlScalarOutput::encode("text")
-        });
+        let pointer = udf_boundary_for_return::<_, crate::text::XlString, _>(
+            runtime,
+            "owned",
+            "OWNED",
+            |_, _| {
+                assert!(!runtime.returns_are_quiescent());
+                XlScalarOutput::encode(crate::xl_str!("text"))
+            },
+        );
         assert!(!runtime.returns_are_quiescent());
         // SAFETY: The boundary returned a live string block to this test.
         drop(unsafe { free_return_boundary(pointer) });
@@ -2193,12 +2210,13 @@ mod tests {
     #[test]
     fn miri_async_return_buffers_remain_live_after_moving_the_owner() {
         let mut builder = ExcelArrayBuilder::new(1, 2).unwrap();
-        builder.push("日本語 💡").unwrap();
+        builder.push(crate::xl_str!("日本語 💡")).unwrap();
         builder.push(42.0).unwrap();
         let array =
             AsyncReturnValue::from_value(ReturnPayload::Array(builder.finish().unwrap())).unwrap();
         let string =
-            AsyncReturnValue::from_value(ReturnPayload::scalar("価格 💡").unwrap()).unwrap();
+            AsyncReturnValue::from_value(ReturnPayload::scalar(crate::xl_str!("価格 💡")).unwrap())
+                .unwrap();
         // Both the root and the arena owners move after their payload pointers
         // are encoded. Only borrow a root after it reaches its delivery site.
         let mut values = vec![array, string];
@@ -2464,7 +2482,15 @@ mod tests {
 
     #[test]
     fn string_backing_survives_in_matrix_return() {
-        let matrix = Matrix::new(1, 2, vec!["hello".to_string(), "world".to_string()]).unwrap();
+        let matrix = Matrix::new(
+            1,
+            2,
+            vec![
+                crate::text::XlString::from("hello"),
+                crate::text::XlString::from("world"),
+            ],
+        )
+        .unwrap();
         let value =
             <Matrix<_> as ExcelReturn>::into_excel(matrix, &mut ReturnContext::new()).unwrap();
         let _: ExcelArrayOutput = value;

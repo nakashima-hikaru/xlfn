@@ -27,7 +27,7 @@ features = [
 
 [features]
 default = []
-serde = ["serde/derive", "xlfn-engine/serde"]
+serde = ["serde/derive", "xlfn-common/serde", "xlfn-engine/serde"]
 jiff = ["dep:jiff"]
 async = ["dep:futures-util"]
 async-builtin = ["async", "dep:async-task", "dep:crossbeam-deque"]

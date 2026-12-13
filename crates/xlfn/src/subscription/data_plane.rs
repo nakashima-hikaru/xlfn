@@ -822,23 +822,23 @@ impl<H: SubscriptionHost> PublishCore<H> {
     }
 
     #[cfg(feature = "rtd")]
-    pub(super) fn publish_str(
+    pub(super) fn publish_xl_str(
         &self,
         topic_id: TopicId,
         generation: ConnectionGeneration,
-        value: &str,
+        value: &crate::text::XlStr,
     ) -> XllResult<()> {
         let _operation = self.enter_operation()?;
-        self.publish_str_admitted(topic_id, generation, value, Box::from)
+        self.publish_xl_str_admitted(topic_id, generation, value, crate::text::XlStr::to_boxed)
     }
 
     #[cfg(feature = "rtd")]
-    fn publish_str_admitted<'value>(
+    fn publish_xl_str_admitted<'value>(
         &self,
         topic_id: TopicId,
         generation: ConnectionGeneration,
-        value: &'value str,
-        own: impl FnOnce(&'value str) -> Box<str>,
+        value: &'value crate::text::XlStr,
+        own: impl FnOnce(&'value crate::text::XlStr) -> Box<crate::text::XlStr>,
     ) -> XllResult<()> {
         let (_, duplicate) = self.with_publish_shard(topic_id, |shard, _| {
             let active = shard
@@ -1279,16 +1279,17 @@ mod tests {
         use super::{TopicId, shard_index};
         use crate::subscription::{RefreshOutcome, tests::connected_sink};
 
-        let (_runtime, server, sink) = connected_sink::<String>(None, "borrowed-dedup");
+        let (_runtime, server, sink) =
+            connected_sink::<crate::text::XlString>(None, "borrowed-dedup");
         let publish = &server.test_server().publish;
         let topic = TopicId(1);
         let shard = &publish.shards[shard_index(topic)];
         let generation = shard.lock().active_by_topic[&topic].generation;
-        sink.publish("first".to_owned()).unwrap();
+        sink.publish(crate::text::XlString::from("first")).unwrap();
         let _operation = publish.enter_operation().unwrap();
 
         publish
-            .publish_str_admitted(topic, generation, "first", |_| {
+            .publish_xl_str_admitted(topic, generation, crate::xl_str!("first"), |_| {
                 panic!("an exact resident duplicate must not be owned")
             })
             .unwrap();
@@ -1296,9 +1297,9 @@ mod tests {
         // A second publisher may win after the probe but before allocation.
         // The shared commit must then deduplicate against its newer value.
         publish
-            .publish_str_admitted(topic, generation, "second", |text| {
+            .publish_xl_str_admitted(topic, generation, crate::xl_str!("second"), |text| {
                 assert!(shard.try_lock().is_some(), "allocation must be unlocked");
-                sink.publish("second".to_owned()).unwrap();
+                sink.publish(crate::text::XlString::from("second")).unwrap();
                 text.into()
             })
             .unwrap();
@@ -1400,7 +1401,9 @@ mod tests {
         let prepared = runtime
             .prepare(
                 &source,
-                RtdTopic::single("interrupted-wait").unwrap().borrowed(),
+                RtdTopic::single(crate::xl_str!("interrupted-wait"))
+                    .unwrap()
+                    .borrowed(),
             )
             .unwrap();
         server
@@ -1715,7 +1718,9 @@ mod tests {
         for generation in [1, 2] {
             let server = runtime.register_test_server(generation);
             for (index, (source, sink, _)) in sources.iter().enumerate() {
-                let topic = RtdTopic::single(format!("footprint-{index}")).unwrap();
+                let topic =
+                    RtdTopic::single(crate::text::XlString::from(format!("footprint-{index}")))
+                        .unwrap();
                 let prepared = runtime.prepare(source, topic.borrowed()).unwrap();
                 let id = prepared.id();
                 prepared.commit();

@@ -140,7 +140,7 @@ unsafe impl RtdSource for RtdFixtureSource {
         let key = topic
             .parts()
             .next()
-            .map(str::to_owned)
+            .and_then(|part| part.try_to_string().ok())
             .ok_or(XllError::INVALID_HANDLE)?;
         self.core()
             .sinks
@@ -203,7 +203,10 @@ pub fn rtd_fixture(
     }
     context
         .rtd()
-        .subscribe(&context.state().rtd, &[&format!("topic-{topic_id}")])
+        .subscribe(
+            &context.state().rtd,
+            &[XlString::from(format!("topic-{topic_id}"))],
+        )
 }
 
 #[excel_function(name = "FRAMEWORK.RTD.PUBLISH", volatile)]
@@ -220,8 +223,8 @@ pub fn rtd_active(context: ThreadSafeContext<'_, FixtureAddin>) -> XllResult<i32
 }
 
 #[excel_function(name = "FRAMEWORK.VERSION", thread_safe)]
-pub fn version() -> String {
-    env!("CARGO_PKG_VERSION").to_owned()
+pub fn version() -> &'static XlStr {
+    xl_str!(env!("CARGO_PKG_VERSION"))
 }
 
 /// Native qualification probe: resolve the setting of the referenced workbook.
@@ -246,12 +249,12 @@ pub fn workbook_date_ymd(
     context: MacroSheetContext<'_, FixtureAddin>,
     serial: ExcelSerialDate,
     #[excel_arg(reference)] reference: ExcelReference<'_>,
-) -> XllResult<String> {
+) -> XllResult<XlString> {
     let system = context.workbook_date_system(&reference)?;
     let xlfn::value::CalendarDate {
         year, month, day, ..
     } = serial
         .with_date_system(system)
         .to_ymd().map_err(|error| error.with_argument("serial"))?;
-    Ok(format!("{year:04}-{month:02}-{day:02}"))
+    Ok(XlString::from(format!("{year:04}-{month:02}-{day:02}")))
 }

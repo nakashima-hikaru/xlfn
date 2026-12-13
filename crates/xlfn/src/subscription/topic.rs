@@ -1,7 +1,7 @@
 use super::source::SourceHandleId;
+use crate::text::XlStr;
 use crate::{XllError, XllResult};
 use foldhash::quality::RandomState;
-use smol_str::SmolStr;
 use std::hash::BuildHasher;
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroUsize;
@@ -135,7 +135,7 @@ impl RtdLimits {
     }
 
     /// Sets adapter buffering's aggregate retained-value byte charge. Each value
-    /// charges its stored representation plus owned UTF-8 string bytes. This
+    /// charges its stored representation plus owned UTF-16 string bytes. This
     /// excludes allocator overhead, queue spare capacity, upstream buffers and
     /// Excel delivery storage. Terminal errors use a separate fixed slot.
     #[must_use]
@@ -328,16 +328,16 @@ fn parse_fixed_hex(value: &str) -> Option<u64> {
 }
 
 #[derive(Clone, Debug)]
-/// An owned, validated sequence of topic strings used for subscription identity.
+/// An owned, validated sequence of WTF-16 topic strings used for subscription identity.
 pub struct RtdTopic {
-    parts: Box<[SmolStr]>,
+    parts: std::sync::Arc<[Box<XlStr>]>,
     byte_len: usize,
     hash: u64,
 }
 
 impl RtdTopic {
     /// Validates and owns topic parts, rejecting excessive part counts or byte lengths.
-    pub fn new(parts: impl IntoIterator<Item = impl AsRef<str>>) -> XllResult<Self> {
+    pub fn new(parts: impl IntoIterator<Item = impl AsRef<XlStr>>) -> XllResult<Self> {
         let parts = parts.into_iter();
         // Arrays, slices and mapped collections expose their length. Avoid
         // growth followed by boxed-slice shrinking on these common inputs,
@@ -353,14 +353,14 @@ impl RtdTopic {
                     },
                 ));
             }
-            let part = SmolStr::new(part.as_ref());
+            let part = part.as_ref();
             if part.is_empty() {
                 return Err(XllError::validation(
                     "RTD topic",
                     crate::error::InputError::Malformed("RTD topics require non-empty parts"),
                 ));
             }
-            normalized.push(part);
+            normalized.push(part.to_boxed());
         }
         if normalized.is_empty() {
             return Err(XllError::validation(
@@ -369,16 +369,16 @@ impl RtdTopic {
             ));
         }
         let TopicMetadata { byte_len, hash } =
-            validate_topic_parts(normalized.iter().map(SmolStr::as_str))?;
+            validate_topic_parts(normalized.iter().map(Box::as_ref))?;
         Ok(Self {
-            parts: normalized.into_boxed_slice(),
+            parts: std::sync::Arc::from(normalized),
             byte_len,
             hash,
         })
     }
 
     /// Creates a validated topic with one part.
-    pub fn single(part: impl AsRef<str>) -> XllResult<Self> {
+    pub fn single(part: impl AsRef<XlStr>) -> XllResult<Self> {
         Self::new([part])
     }
 
@@ -396,8 +396,8 @@ impl RtdTopic {
 
     /// Returns one topic part, or `None` if the index is out of bounds.
     #[must_use]
-    pub fn part(&self, index: usize) -> Option<&str> {
-        self.parts.get(index).map(SmolStr::as_str)
+    pub fn part(&self, index: usize) -> Option<&XlStr> {
+        self.parts.get(index).map(Box::as_ref)
     }
 
     /// Borrows the canonical parts in order without allocating.
@@ -408,7 +408,7 @@ impl RtdTopic {
         }
     }
 
-    pub(crate) fn borrowed(&self) -> BorrowedTopicParts<'_, SmolStr> {
+    pub(crate) fn borrowed(&self) -> BorrowedTopicParts<'_, Box<XlStr>> {
         BorrowedTopicParts {
             parts: &self.parts,
             metadata: TopicMetadata {
@@ -436,14 +436,14 @@ impl RtdTopic {
 /// Borrowed topic parts in their canonical order.
 #[derive(Clone, Debug)]
 pub struct RtdTopicParts<'a> {
-    inner: std::slice::Iter<'a, SmolStr>,
+    inner: std::slice::Iter<'a, Box<XlStr>>,
 }
 
 impl<'a> Iterator for RtdTopicParts<'a> {
-    type Item = &'a str;
+    type Item = &'a XlStr;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(SmolStr::as_str)
+        self.inner.next().map(Box::as_ref)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -456,7 +456,7 @@ impl ExactSizeIterator for RtdTopicParts<'_> {}
 impl std::iter::FusedIterator for RtdTopicParts<'_> {}
 
 impl<'a> IntoIterator for &'a RtdTopic {
-    type Item = &'a str;
+    type Item = &'a XlStr;
     type IntoIter = RtdTopicParts<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
@@ -467,20 +467,22 @@ impl<'a> IntoIterator for &'a RtdTopic {
 /// Borrowed, stable topic storage accepted by [`RtdCallContext::subscribe`](crate::rtd::RtdCallContext::subscribe).
 ///
 /// Implemented for [`RtdTopic`], arrays, slices, and `Vec` whose elements are
-/// `String` or references to `str` or `String`. References to these containers
-/// are also supported. This trait is sealed: arbitrary iterators and custom
-/// string conversions must first be validated and owned by [`RtdTopic::new`].
-/// This keeps validation, subscription identity, and retained byte accounting
-/// tied to the same immutable topic parts without allocating for reuse.
+/// [`crate::XlString`], `Box<XlStr>`, or references to [`XlStr`] or [`crate::XlString`].
+/// References to these containers are also supported. This trait is sealed:
+/// arbitrary iterators and custom string conversions must first be validated
+/// and owned by [`RtdTopic::new`]. This keeps validation, subscription
+/// identity, and retained byte accounting tied to the same immutable topic
+/// parts without allocating for reuse.
 ///
 /// ```compile_fail
 /// use std::cell::Cell;
 /// use xlfn::rtd::RtdTopicInput;
+/// use xlfn::xl_str;
 /// fn borrowed_topic(_: &impl RtdTopicInput) {}
 /// let visits = Cell::new(0);
 /// let changing = [()].into_iter().map(|_| {
 ///     visits.set(visits.get() + 1);
-///     if visits.get() <= 3 { "valid" } else { "" }
+///     if visits.get() <= 3 { xl_str!("valid") } else { xl_str!("") }
 /// });
 /// borrowed_topic(&changing);
 /// ```
@@ -495,9 +497,10 @@ impl<Parts: input::Input + ?Sized> RtdTopicInput for Parts {}
 mod input {
     use super::{BorrowedTopicParts, RtdTopic};
     use crate::XllResult;
+    use crate::text::{XlStr, XlString};
 
     pub(crate) trait Input {
-        type Part: AsRef<str>;
+        type Part: AsRef<XlStr>;
 
         fn prepare_parts(&self) -> XllResult<BorrowedTopicParts<'_, Self::Part>>;
     }
@@ -505,14 +508,15 @@ mod input {
     // Only built-in immutable string views may be reread while matching a
     // subscription under the catalog lock. User-defined AsRef implementations
     // could return a different string on each visit or reenter the catalog.
-    trait StablePart: AsRef<str> {}
+    trait StablePart: AsRef<XlStr> {}
 
-    impl StablePart for str {}
-    impl StablePart for String {}
+    impl StablePart for XlStr {}
+    impl StablePart for XlString {}
+    impl StablePart for Box<XlStr> {}
     impl<Part: StablePart + ?Sized> StablePart for &Part {}
 
     impl Input for RtdTopic {
-        type Part = smol_str::SmolStr;
+        type Part = Box<XlStr>;
 
         fn prepare_parts(&self) -> XllResult<BorrowedTopicParts<'_, Self::Part>> {
             Ok(self.borrowed())
@@ -575,7 +579,7 @@ struct TopicMetadata {
 static HASHER: LazyLock<RandomState> = LazyLock::new(RandomState::default);
 
 fn validate_topic_parts<'a>(
-    parts: impl Clone + ExactSizeIterator<Item = &'a str>,
+    parts: impl Clone + ExactSizeIterator<Item = &'a XlStr>,
 ) -> XllResult<TopicMetadata> {
     if parts.len() == 0 {
         return Err(XllError::validation(
@@ -607,15 +611,17 @@ fn validate_topic_parts<'a>(
     let mut hasher = HASHER.build_hasher();
     parts.len().hash(&mut hasher);
     for part in parts.clone() {
-        total_bytes = total_bytes.checked_add(part.len()).ok_or_else(|| {
-            XllError::validation(
-                "RTD topic",
-                crate::error::InputError::TooLarge {
-                    limit: MAX_RTD_TOPIC_BYTES,
-                    actual: usize::MAX,
-                },
-            )
-        })?;
+        total_bytes = total_bytes
+            .checked_add(part.utf16_byte_len())
+            .ok_or_else(|| {
+                XllError::validation(
+                    "RTD topic",
+                    crate::error::InputError::TooLarge {
+                        limit: MAX_RTD_TOPIC_BYTES,
+                        actual: usize::MAX,
+                    },
+                )
+            })?;
         part.hash(&mut hasher);
     }
     if total_bytes > MAX_RTD_TOPIC_BYTES {
@@ -628,18 +634,12 @@ fn validate_topic_parts<'a>(
         ));
     }
     for part in parts {
-        // Every Unicode scalar needs at most as many UTF-16 units as UTF-8
-        // bytes. Short parts are therefore valid without decoding their text.
-        if part.len() <= crate::utf16::EXCEL_STRING_LIMIT {
-            continue;
-        }
-        let length = part.encode_utf16().count();
-        if length > crate::utf16::EXCEL_STRING_LIMIT {
+        if part.len() > crate::utf16::EXCEL_STRING_LIMIT {
             return Err(XllError::validation(
                 "RTD topic",
                 crate::error::InputError::TooLarge {
                     limit: crate::utf16::EXCEL_STRING_LIMIT,
-                    actual: length,
+                    actual: part.len(),
                 },
             ));
         }
@@ -651,12 +651,12 @@ fn validate_topic_parts<'a>(
 }
 
 /// A validated lookup input; it retains no owned topic storage.
-pub(crate) struct BorrowedTopicParts<'a, Part: AsRef<str> = &'a str> {
+pub(crate) struct BorrowedTopicParts<'a, Part: AsRef<XlStr> = &'a XlStr> {
     parts: &'a [Part],
     metadata: TopicMetadata,
 }
 
-impl<'a, Part: AsRef<str>> BorrowedTopicParts<'a, Part> {
+impl<'a, Part: AsRef<XlStr>> BorrowedTopicParts<'a, Part> {
     pub(crate) fn new(parts: &'a [Part]) -> XllResult<Self> {
         let metadata = validate_topic_parts(parts.iter().map(AsRef::as_ref))?;
         Ok(Self { parts, metadata })
@@ -675,7 +675,7 @@ impl<'a, Part: AsRef<str>> BorrowedTopicParts<'a, Part> {
             && canonical
                 .parts
                 .iter()
-                .map(SmolStr::as_str)
+                .map(Box::as_ref)
                 .eq(self.parts.iter().map(AsRef::as_ref))
     }
 
@@ -685,12 +685,12 @@ impl<'a, Part: AsRef<str>> BorrowedTopicParts<'a, Part> {
 
     pub(super) fn into_owned(self) -> RtdTopic {
         RtdTopic {
-            parts: self
-                .parts
-                .iter()
-                .map(|part| SmolStr::new(part.as_ref()))
-                .collect::<Vec<_>>()
-                .into_boxed_slice(),
+            parts: std::sync::Arc::from(
+                self.parts
+                    .iter()
+                    .map(|part| part.as_ref().to_boxed())
+                    .collect::<Vec<_>>(),
+            ),
             byte_len: self.metadata.byte_len,
             hash: self.metadata.hash,
         }
@@ -707,10 +707,12 @@ impl<'a, Part: AsRef<str>> BorrowedTopicParts<'a, Part> {
 mod borrowed_tests {
     use super::input::Input;
     use super::*;
+    use crate::text::XlString;
+    use crate::xl_str;
 
     #[test]
     fn topic_input_borrows_validated_storage_and_preserves_cached_metadata() {
-        let topic = RtdTopic::new(["market", "USD\0JPY"])
+        let topic = RtdTopic::new([xl_str!("market"), xl_str!("USD\0JPY")])
             .unwrap()
             .with_test_identity_hash(42);
         let borrowed = topic.prepare_parts().unwrap();
@@ -722,8 +724,8 @@ mod borrowed_tests {
 
     #[test]
     fn topic_input_collections_preserve_original_storage_and_canonical_identity() {
-        let canonical = RtdTopic::new(["market", "USD\0JPY"]).unwrap();
-        let parts = [String::from("market"), String::from("USD\0JPY")];
+        let canonical = RtdTopic::new([xl_str!("market"), xl_str!("USD\0JPY")]).unwrap();
+        let parts = [XlString::from("market"), XlString::from("USD\0JPY")];
         let borrowed = parts.prepare_parts().unwrap();
         assert_eq!(borrowed.parts.as_ptr(), parts.as_ptr());
         assert!(borrowed.matches(&canonical));
@@ -742,7 +744,7 @@ mod borrowed_tests {
         assert!(references.prepare_parts().unwrap().matches(&canonical));
     }
 
-    fn check<const N: usize>(parts: [&str; N]) {
+    fn check<const N: usize>(parts: [&XlStr; N]) {
         let owned = RtdTopic::new(parts);
         let borrowed = BorrowedTopicParts::new(&parts);
         match (owned, borrowed) {
@@ -769,51 +771,61 @@ mod borrowed_tests {
     #[test]
     fn borrowed_validation_matches_owned_boundaries_and_precedence() {
         check([]);
-        check([""]);
-        check(["x"; 253]);
-        check(["x"; 254]);
-        let mut many = ["x"; 254];
-        many[0] = "";
+        check([xl_str!("")]);
+        check([xl_str!("x"); 253]);
+        check([xl_str!("x"); 254]);
+        let mut many = [xl_str!("x"); 254];
+        many[0] = xl_str!("");
         check(many);
-        many[0] = "x";
-        many[253] = "";
+        many[0] = xl_str!("x");
+        many[253] = xl_str!("");
         check(many);
         for length in [32767, 32768] {
-            check([&"a".repeat(length)]);
+            let s = XlString::repeat_unit(b'a' as u16, length);
+            check([s.as_xl_str()]);
         }
-        check([&format!("{}a", "😀".repeat(16383))]);
-        check([&"😀".repeat(16384)]);
-        check(["market", "USD\0JPY"]);
-        let large = "a".repeat(32767);
-        let last = "a".repeat(32);
-        let mut exact = [large.as_str(); 33];
-        exact[32] = &last;
+        let mut exact_surr = XlString::repeat_xl_str(xl_str!("😀"), 16383);
+        exact_surr.push_str("a");
+        check([exact_surr.as_xl_str()]);
+        let over_surr = XlString::repeat_xl_str(xl_str!("😀"), 16384);
+        check([over_surr.as_xl_str()]);
+        check([xl_str!("market"), xl_str!("USD\0JPY")]);
+        // MAX_RTD_TOPIC_BYTES is 1 MiB = 524_288 u16 code units.
+        let large = XlString::repeat_unit(b'a' as u16, 32767);
+        let last = XlString::repeat_unit(b'a' as u16, 16);
+        let mut exact = [large.as_xl_str(); 17];
+        exact[16] = last.as_xl_str();
         check(exact);
-        let over = "a".repeat(33);
-        exact[32] = &over;
+        let over = XlString::repeat_unit(b'a' as u16, 17);
+        exact[16] = over.as_xl_str();
         check(exact);
-        // Total byte rejection precedes UTF-16 rejection for both routes.
-        check([&"a".repeat(MAX_RTD_TOPIC_BYTES + 1)]);
+        // Total byte rejection precedes per-part UTF-16 limit rejection for both routes.
+        let huge = XlString::repeat_unit(b'a' as u16, MAX_RTD_TOPIC_BYTES / 2 + 1);
+        check([huge.as_xl_str()]);
     }
 
     #[test]
-    fn borrowed_utf16_byte_bound_agrees_with_full_unicode_count() {
+    fn borrowed_utf16_limit_matches_code_unit_count() {
         for scalar in ["a", "é", "漢", "😀"] {
+            let unit_piece = XlString::from(scalar);
             for count in [8191, 8192, 10922, 10923, 16383, 16384, 32767, 32768] {
-                let text = scalar.repeat(count);
-                let expected = text.encode_utf16().count() <= crate::utf16::EXCEL_STRING_LIMIT;
-                assert_eq!(BorrowedTopicParts::new(&[text.as_str()]).is_ok(), expected);
-                assert_eq!(RtdTopic::new([text.as_str()]).is_ok(), expected);
+                let text = XlString::repeat_xl_str(&unit_piece, count);
+                let expected = text.len() <= crate::utf16::EXCEL_STRING_LIMIT;
+                assert_eq!(
+                    BorrowedTopicParts::new(&[text.as_xl_str()]).is_ok(),
+                    expected
+                );
+                assert_eq!(RtdTopic::new([text.as_xl_str()]).is_ok(), expected);
             }
         }
     }
 
     #[test]
     fn borrowed_collision_equality_preserves_parts_and_materialized_metadata() {
-        let canonical = RtdTopic::new(["ab", "c\0d"])
+        let canonical = RtdTopic::new([xl_str!("ab"), xl_str!("c\0d")])
             .unwrap()
             .with_test_identity_hash(42);
-        let same = BorrowedTopicParts::new(&["ab", "c\0d"])
+        let same = BorrowedTopicParts::new(&[xl_str!("ab"), xl_str!("c\0d")])
             .unwrap()
             .with_test_identity_hash(42);
         assert!(same.matches(&canonical));
@@ -822,7 +834,10 @@ mod borrowed_tests {
             42,
             "materialize must not rehash"
         );
-        for parts in [["a", "bc\0d"], ["ab", "c\0e"]] {
+        for parts in [
+            [xl_str!("a"), xl_str!("bc\0d")],
+            [xl_str!("ab"), xl_str!("c\0e")],
+        ] {
             assert!(
                 !BorrowedTopicParts::new(&parts)
                     .unwrap()
@@ -831,7 +846,7 @@ mod borrowed_tests {
             );
         }
         assert!(
-            !BorrowedTopicParts::new(&["abc\0d"])
+            !BorrowedTopicParts::new(&[xl_str!("abc\0d")])
                 .unwrap()
                 .with_test_identity_hash(42)
                 .matches(&canonical)

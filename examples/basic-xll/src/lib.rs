@@ -28,8 +28,11 @@ pub fn add(
 }
 
 #[excel_function(name = "EXAMPLE.GREET", thread_safe)]
-pub fn greet(name: String) -> XllResult<String> {
-    Ok(format!("Hello, {name}!"))
+pub fn greet(name: &XlStr) -> XllResult<XlString> {
+    let mut greeting = XlString::from("Hello, ");
+    greeting.push_xl_str(name);
+    greeting.push_str("!");
+    Ok(greeting)
 }
 
 #[excel_function(name = "EXAMPLE.ONE", thread_safe)]

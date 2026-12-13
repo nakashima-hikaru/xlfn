@@ -257,8 +257,8 @@ impl NativeValueAbi {
             Self::Float64 => "f64",
             Self::Boolean16 => "bool",
             Self::Integer32 => "i32",
-            Self::BorrowedUtf16 => "str",
-            Self::OwnedUtf16 => "string",
+            Self::BorrowedUtf16 => "xl_str",
+            Self::OwnedUtf16 => "xl_string",
         }
     }
 }
@@ -895,7 +895,7 @@ fn analyze_arguments(
         if execution.is_async() && is_borrowed_string(&argument.ty) {
             return Err(syn::Error::new_spanned(
                 &argument.ty,
-                "&str borrows the current Excel call and is only supported by synchronous functions; use String for async arguments",
+                "&XlStr borrows the current Excel call and is only supported by synchronous functions; use XlString for async arguments",
             ));
         }
         let excel_name = argument.options.name.clone().unwrap_or_else(|| {
@@ -1016,20 +1016,20 @@ fn analyze_arguments(
                 "f64" => native_argument_abi(&syn::parse_quote!(f64)),
                 "i32" => native_argument_abi(&syn::parse_quote!(i32)),
                 "bool" => native_argument_abi(&syn::parse_quote!(bool)),
-                "String" | "string" => native_argument_abi(&syn::parse_quote!(String)),
-                "str" => native_argument_abi(&syn::parse_quote!(&str)),
+                "XlString" | "xl_string" => native_argument_abi(&syn::parse_quote!(XlString)),
+                "XlStr" | "xl_str" => native_argument_abi(&syn::parse_quote!(&XlStr)),
                 _ => None,
             }
             .ok_or_else(|| {
                 syn::Error::new_spanned(
                     &argument.ty,
-                    "specify native = f64, i32, bool, string, or str for an alias",
+                    "specify native = f64, i32, bool, XlString, or XlStr for an alias",
                 )
             })?;
-            if execution.is_async() && native == "str" {
+            if execution.is_async() && matches!(native.as_str(), "XlStr" | "xl_str") {
                 return Err(syn::Error::new_spanned(
                     &argument.ty,
-                    "native str requires a synchronous function",
+                    "native XlStr requires a synchronous function",
                 ));
             }
             ArgumentConversion::Native(abi)
@@ -1080,18 +1080,23 @@ fn analyze_arguments(
     Ok(analyzed)
 }
 
-/// Only recognized standard Rust spellings select a native ABI. In particular,
+const XL_TEXT_PREFIXES: &[&str] = &[
+    "xlfn",
+    "xlfn::prelude",
+    "xlfn::text",
+    "xlfn::value",
+    "xlfn_common",
+    "xlfn_common::text",
+];
+
+/// Only recognized standard scalar spellings select a native ABI. In particular,
 /// aliases and user-defined qualified types keep their FromExcel contract.
 fn native_argument_abi(ty: &Type) -> Option<NativeValueAbi> {
     match ty {
         Type::Paren(paren) => native_argument_abi(&paren.elem),
         Type::Group(group) => native_argument_abi(&group.elem),
         Type::Reference(reference) if reference.mutability.is_none() => {
-            if is_standard_path(
-                &reference.elem,
-                "str",
-                &["core::primitive", "std::primitive"],
-            ) {
+            if is_standard_path(&reference.elem, "XlStr", XL_TEXT_PREFIXES) {
                 Some(NativeValueAbi::BorrowedUtf16)
             } else {
                 None
@@ -1106,9 +1111,7 @@ fn native_argument_abi(ty: &Type) -> Option<NativeValueAbi> {
         _ if is_standard_path(ty, "i32", &["core::primitive", "std::primitive"]) => {
             Some(NativeValueAbi::Integer32)
         }
-        _ if is_standard_path(ty, "String", &["std::string", "alloc::string"]) => {
-            Some(NativeValueAbi::OwnedUtf16)
-        }
+        _ if is_standard_path(ty, "XlString", XL_TEXT_PREFIXES) => Some(NativeValueAbi::OwnedUtf16),
         _ => None,
     }
 }
@@ -1145,11 +1148,7 @@ pub(super) fn is_borrowed_string(ty: &Type) -> bool {
         Type::Group(group) => is_borrowed_string(&group.elem),
         Type::Reference(reference) => {
             reference.mutability.is_none()
-                && is_standard_path(
-                    &reference.elem,
-                    "str",
-                    &["core::primitive", "std::primitive"],
-                )
+                && is_standard_path(&reference.elem, "XlStr", XL_TEXT_PREFIXES)
         }
         _ => false,
     }

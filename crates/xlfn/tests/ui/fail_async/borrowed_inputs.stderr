@@ -1,8 +1,8 @@
-error: &str borrows the current Excel call and is only supported by synchronous functions; use String for async arguments
+error: &XlStr borrows the current Excel call and is only supported by synchronous functions; use XlString for async arguments
   --> tests/ui/fail_async/borrowed_inputs.rs:24:31
    |
-24 | async fn borrowed_text(value: &str) -> f64 {
-   |                               ^^^^
+24 | async fn borrowed_text(value: &XlStr) -> f64 {
+   |                               ^^^^^^
 
 error[E0277]: the trait bound `for<'call> xlfn::value::MatrixRef<'_, f64>: xlfn::__private::v1::ExcelParameter<'call, xlfn::__private::v1::PlainInputMode>` is not satisfied
   --> tests/ui/fail_async/borrowed_inputs.rs:29:33
@@ -27,22 +27,36 @@ note: required by a bound in `xlfn::__private::v1::assert_async_parameter`
    |     T: for<'call> ExcelParameter<'call, R::InputMode> + Send + 'static,
    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `assert_async_parameter`
 
-error[E0277]: the trait bound `for<'call> xlfn::value::ExcelCellRef<'_>: xlfn::__private::v1::ExcelParameter<'call, xlfn::__private::v1::PlainInputMode>` is not satisfied
-  --> tests/ui/fail_async/borrowed_inputs.rs:34:31
+error: lifetime may not live long enough
+  --> tests/ui/fail_async/borrowed_inputs.rs:33:1
    |
-34 | async fn borrowed_cell(value: ExcelCellRef<'_>) -> f64 {
-   |                               ^^^^^^^^^^^^^^^^ unsatisfied trait bound
+33 | #[excel_function(name = "TEST.BORROWED.CELL.ASYNC")]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-
+   | |                                                  |
+   | |                                                  return type of closure `Result<{async block@$DIR/tests/ui/fail_async/borrowed_inputs.rs:33:1: 33:53}, xlfn::XllError>` contains a lifetime `'2`
+   | has type `&'1 xlfn::runtime::CallGuard<'1, BorrowedAsyncInputsAddin>`
+   | returning this value requires that `'1` must outlive `'2`
    |
-help: the trait `ExcelParameter<'call, PlainInputMode>` is not implemented for `xlfn::value::ExcelCellRef<'_>`
-      but trait `ExcelParameter<'_, PlainInputMode>` is implemented for it
-  --> src/value.rs
+   = note: this error originates in the attribute macro `excel_function` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: lifetime may not live long enough
+  --> tests/ui/fail_async/borrowed_inputs.rs:33:1
    |
-   | impl<'call, M: InputMode> ExcelParameter<'call, M> for ExcelCellRef<'call> {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `xlfn::__private::v1::assert_async_parameter`
-  --> src/call_return/traits.rs
+33 | #[excel_function(name = "TEST.BORROWED.CELL.ASYNC")]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-
+   | |                                                  |
+   | |                                                  return type of closure `Result<{async block@$DIR/tests/ui/fail_async/borrowed_inputs.rs:33:1: 33:53}, xlfn::XllError>` contains a lifetime `'2`
+   | has type `xlfn::__private::v1::CallFrame<'3, '_, xlfn::__private::v1::PlainInputMode, (), DynamicRtdSources, xlfn::__private::v1::AsyncLaunchMode>`
+   | returning this value requires that `'3` must outlive `'2`
    |
-   | pub fn assert_async_parameter<R, T>()
-...
-   |     T: for<'call> ExcelParameter<'call, R::InputMode> + Send + 'static,
-   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `assert_async_parameter`
+   = note: this error originates in the attribute macro `excel_function` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: implementation of `xlfn::__private::v1::ExcelParameter` is not general enough
+  --> tests/ui/fail_async/borrowed_inputs.rs:33:1
+   |
+33 | #[excel_function(name = "TEST.BORROWED.CELL.ASYNC")]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ implementation of `xlfn::__private::v1::ExcelParameter` is not general enough
+   |
+   = note: `xlfn::value::ExcelCellRef<'_>` must implement `xlfn::__private::v1::ExcelParameter<'0, xlfn::__private::v1::PlainInputMode>`, for any lifetime `'0`...
+   = note: ...but it actually implements `xlfn::__private::v1::ExcelParameter<'1, xlfn::__private::v1::PlainInputMode>`, for some specific lifetime `'1`
+   = note: this error originates in the attribute macro `excel_function` (in Nightly builds, run with -Z macro-backtrace for more info)

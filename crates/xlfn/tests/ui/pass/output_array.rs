@@ -3,20 +3,30 @@ use xlfn::prelude::*;
 use xlfn::value::raw::XlArrayRef;
 
 #[excel_function(name = "TEST.COW.TEXT", thread_safe)]
-fn cow_text(value: &str) -> std::borrow::Cow<'_, str> {
+fn cow_text(value: &XlStr) -> std::borrow::Cow<'_, XlStr> {
     std::borrow::Cow::Borrowed(value)
 }
 
 #[excel_function(name = "TEST.COW.OWNED", thread_safe)]
-fn cow_owned() -> std::borrow::Cow<'static, str> {
-    std::borrow::Cow::Owned(String::from("価格 💡"))
+fn cow_owned() -> std::borrow::Cow<'static, XlStr> {
+    std::borrow::Cow::Owned(XlString::from("価格 💡"))
+}
+
+#[excel_function(name = "TEST.BORROWED.RETURN.ELIDED", thread_safe)]
+fn borrowed_return_elided(#[excel_arg(native)] value: &XlStr) -> &XlStr {
+    value
+}
+
+#[excel_function(name = "TEST.BORROWED.RETURN.NAMED", thread_safe)]
+fn borrowed_return_named<'a>(#[excel_arg(native)] value: &'a XlStr) -> &'a XlStr {
+    value
 }
 
 #[allow(dead_code)]
 fn array() -> xlfn::XllResult<ExcelArrayOutput> {
     let mut out = ExcelArrayBuilder::new(1, 2)?;
     out.push_f64(1.0)?;
-    out.push("two")?;
+    out.push(xl_str!("two"))?;
     out.finish()
 }
 

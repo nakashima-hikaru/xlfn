@@ -85,7 +85,7 @@ Typical causes:
 
 - strict type mismatch, such as text supplied to `#[excel_arg(strict)] f64`;
 - a blank or missing policy rejected the argument;
-- invalid UTF-16 or malformed array/reference structure;
+- malformed string/array/reference structure or string length exceeding Excel's 32,767 UTF-16 code-unit limit;
 - a failed Excel callback or coercion;
 - an internal or application-adapter error.
 

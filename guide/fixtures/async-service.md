@@ -2,8 +2,8 @@
 # pub struct ServiceAddin;
 # pub struct Client;
 # impl Client {
-#     async fn fetch(&self, _: &str) -> XllResult<f64> { Ok(42.0) }
-#     fn fetch_blocking(&self, _: &str) -> XllResult<f64> { Ok(42.0) }
+#     async fn fetch(&self, _: &XlStr) -> XllResult<f64> { Ok(42.0) }
+#     fn fetch_blocking(&self, _: &XlStr) -> XllResult<f64> { Ok(42.0) }
 # }
 # fn main() {}
 # pub struct State { client: Client, adapter: Client }

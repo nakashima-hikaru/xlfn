@@ -3,6 +3,13 @@
 #![deny(unsafe_code)]
 
 pub mod invariant;
+#[allow(
+    unsafe_code,
+    reason = "DST #[repr(transparent)] slice casts for XlStr and Box<XlStr>"
+)]
+pub mod text;
+
+pub use text::{Utf16DecodeError, XlStr, XlString};
 
 use std::fmt;
 

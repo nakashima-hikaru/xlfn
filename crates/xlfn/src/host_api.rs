@@ -213,13 +213,21 @@ impl<'call> ExcelHost<'call> {
         })
     }
 
-    pub(crate) fn sheet_name(&self, reference: &ExcelReference<'_>) -> XllResult<String> {
+    pub(crate) fn sheet_name(
+        &self,
+        reference: &ExcelReference<'_>,
+    ) -> XllResult<crate::text::XlString> {
         let arguments = [reference.raw_pointer()];
         self.invoke(
             XL_SHEET_NM,
             ExcelApiFunction::SheetName,
             &arguments,
-            |result| <String as FromExcel>::from_excel(result.borrow()?, "reference".into()),
+            |result| {
+                <crate::text::XlString as FromExcel>::from_excel(
+                    result.borrow()?,
+                    "reference".into(),
+                )
+            },
         )
     }
 
@@ -290,7 +298,18 @@ impl<'call> ExcelHost<'call> {
             xlfn_sys::XL_GET_NAME,
             ExcelApiFunction::GetName,
             &[],
-            |result| <String as FromExcel>::from_excel(result.borrow()?, "module".into()),
+            |result| {
+                result
+                    .borrow()?
+                    .xl_str("module")?
+                    .try_to_string()
+                    .map_err(|_| {
+                        XllError::input(
+                            "module",
+                            InputError::Malformed("module path is not valid UTF-16"),
+                        )
+                    })
+            },
         )
     }
 
@@ -364,14 +383,6 @@ impl<'call> ExcelHost<'call> {
 
 /// Extract the workbook operand directly from the callback's UTF-16 result.
 fn workbook_name_counted(sheet: &[u16]) -> XllResult<SmallVec<[u16; 64]>> {
-    // The previous String decoder validated the entire sheet name, including
-    // the suffix that is not passed to GET.DOCUMENT. Preserve that behavior.
-    if char::decode_utf16(sheet.iter().copied()).any(|unit| unit.is_err()) {
-        return Err(XllError::input(
-            "reference",
-            crate::error::InputError::InvalidUtf16,
-        ));
-    }
     let close = sheet.iter().position(|&unit| unit == u16::from(b']'));
     let workbook = close
         .filter(|&index| {
@@ -614,17 +625,11 @@ mod date_tests {
                 )),
             }
         }
-        let mut malformed = "[Book.xlsx]Data".encode_utf16().collect::<Vec<_>>();
-        malformed.push(0xd800);
-        assert!(matches!(
-            (workbook_name_counted(&malformed))
-                .as_ref()
-                .map_err(crate::error::construct::view),
-            Err(crate::error::construct::ErrorView::Input {
-                argument: "reference",
-                reason: crate::error::InputError::InvalidUtf16,
-            })
-        ));
+        let mut with_surrogate = "[Book.xlsx]Data".encode_utf16().collect::<Vec<_>>();
+        with_surrogate.push(0xd800);
+        let counted = workbook_name_counted(&with_surrogate).unwrap();
+        assert_eq!(usize::from(counted[0]), "Book.xlsx".len());
+        assert!(counted[1..].iter().copied().eq("Book.xlsx".encode_utf16()));
     }
 
     #[test]

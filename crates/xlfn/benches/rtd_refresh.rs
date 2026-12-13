@@ -113,14 +113,16 @@ fn rtd_refresh_benchmarks(c: &mut Criterion) {
         bstr.measurement_time(benchmark_measurement_time());
         for units in [64, 1024] {
             for (kind, sample) in [
-                ("ascii", "a".repeat(units)),
-                ("bmp", "日".repeat(units)),
-                ("mixed", "A日😀".repeat(units / 4)),
+                ("ascii", xlfn::XlString::from("a".repeat(units))),
+                ("bmp", xlfn::XlString::from("日".repeat(units))),
+                ("mixed", xlfn::XlString::from("A日😀".repeat(units / 4))),
             ] {
                 bstr.throughput(Throughput::Elements(units as u64));
                 bstr.bench_function(BenchmarkId::new(kind, units), |b| {
                     b.iter(|| {
-                        xlfn::benchmark_support::benchmark_rtd_bstr(std::hint::black_box(&sample))
+                        xlfn::benchmark_support::benchmark_rtd_bstr(std::hint::black_box(
+                            sample.as_xl_str(),
+                        ))
                     });
                 });
             }

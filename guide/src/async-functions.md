@@ -28,7 +28,7 @@ The project uses Excel 2010 or later as the operational baseline for this capabi
 #[excel_function(name = "SERVICE.FETCH")]
 async fn fetch(
     context: AsyncContext<'_, ServiceAddin>,
-    key: String,
+    key: XlString,
 ) -> XllResult<f64> {
     context.check_cancelled()?;
     let value = context.state().client.fetch(&key).await?;
@@ -42,8 +42,8 @@ An async function may omit the context when it needs neither state nor cancellat
 ```rust
 {{#include ../fixtures/async-service.md}}
 #[excel_function(name = "TEXT.NORMALIZE")]
-async fn normalize(value: String) -> String {
-    value.trim().to_owned()
+async fn normalize(value: XlString) -> XlString {
+    XlString::from(value.to_string_lossy().trim())
 }
 ```
 
@@ -61,15 +61,15 @@ Async functions are registered as thread-safe by the generated boundary. They ca
 The asynchronous meaning comes from `async fn`; `AsyncContext` only adds
 state and cancellation capabilities. There is no `#[excel_function(async)]`
 attribute. Borrowed input
-types such as `&str`, `MatrixRef<'_, T>`, `ExcelCellRef<'_>`, `XlStrRef<'_>`,
+types such as `&XlStr`, `MatrixRef<'_, T>`, `ExcelCellRef<'_>`,
 and `XlArrayRef<'_>` are rejected at compile time because their call scope
-ends before the future may run. Use owned `String`, `Matrix<T>`, or another
+ends before the future may run. Use owned `XlString`, `Matrix<T>`, or another
 `Send + 'static` representation instead.
 
 ## State and converted inputs
 
 Arguments are converted while Excel is making the call. The scheduled future
-owns ordinary inputs such as `String` and `Matrix<T>`; borrowed Excel memory
+owns ordinary inputs such as `XlString` and `Matrix<T>`; borrowed Excel memory
 cannot outlive that call and is rejected in async signatures.
 
 `AsyncContext<'_, A>` lets the invocation borrow shared state, observe
@@ -118,7 +118,7 @@ A Rust `async fn` is not automatically non-blocking. This is poor:
 #[excel_function(name = "DATA.FETCH")]
 async fn fetch_data(
     context: AsyncContext<'_, ServiceAddin>,
-    query: String,
+    query: XlString,
 ) -> XllResult<f64> {
     // Blocks an executor poller for the whole external call.
     context.state().adapter.fetch_blocking(&query)

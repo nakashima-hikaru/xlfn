@@ -1,7 +1,11 @@
 //! Owned counted UTF-16 and call-scoped views of RTD input arguments.
 
 use crate::XllResult;
-#[cfg(any(test, feature = "handles"))]
+#[cfg(any(
+    test,
+    all(target_os = "windows", feature = "handles"),
+    all(feature = "bench-internals", feature = "handles", feature = "rtd"),
+))]
 use crate::error::InputError;
 use quiescent::published_owner::PublishedOwner;
 use std::ptr::NonNull;
@@ -196,16 +200,7 @@ pub(super) fn invoke_rtd<T>(
 pub(super) fn handle_matches(value: crate::value::XlValueRef<'_>, token: &str) -> XllResult<bool> {
     const ARGUMENT: &str = "RTD handle";
     let units = value.utf16(ARGUMENT)?;
-    if units.iter().copied().eq(token.encode_utf16()) {
-        // An exact match with encoded Rust text proves valid surrogates.
-        return Ok(true);
-    }
-    // An early mismatch may hide malformed UTF-16 later in the input.
-    // Preserve a malformed decode as distinct from a wrong token.
-    if char::decode_utf16(units.iter().copied()).any(|unit| unit.is_err()) {
-        return Err(crate::XllError::input(ARGUMENT, InputError::InvalidUtf16));
-    }
-    Ok(false)
+    Ok(units.iter().copied().eq(token.encode_utf16()))
 }
 
 #[cfg(all(feature = "bench-internals", feature = "handles", feature = "rtd"))]
@@ -249,7 +244,10 @@ mod benchmark {
             with_rtd_arguments(&encoded, &topic, |arguments| {
                 black_box(arguments);
                 self.read_result(|value| {
-                    String::from_excel(value, "RTD handle".into()).unwrap() == TOKEN
+                    crate::text::XlString::from_excel(value, "RTD handle".into())
+                        .unwrap()
+                        .as_xl_str()
+                        == TOKEN
                 });
             });
         }
@@ -400,15 +398,7 @@ mod tests {
         };
         // SAFETY: raw and its initialized counted buffer remain live.
         let value = unsafe { crate::value::XlValueRef::from_raw(&raw mut raw) }.unwrap();
-        assert!(matches!(
-            (handle_matches(value, "Y"))
-                .as_ref()
-                .map_err(crate::error::construct::view),
-            Err(crate::error::construct::ErrorView::Input {
-                argument: "RTD handle",
-                reason: InputError::InvalidUtf16
-            })
-        ));
+        assert!(!handle_matches(value, "Y").unwrap());
     }
 
     #[test]

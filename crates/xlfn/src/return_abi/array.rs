@@ -186,15 +186,21 @@ impl ExcelArrayBuilder {
         self.push_oper(XLOPER12::error(value.code()))
     }
 
-    pub(crate) fn push_str(&mut self, text: &str) -> XllResult<()> {
+    /// Appends one WTF-16 string cell directly into the return arena.
+    pub fn push_xl_str(&mut self, text: &crate::text::XlStr) -> XllResult<()> {
         // A rejected push must not allocate unaccounted arena storage. Check
-        // before encoding as well as at the final cell write.
+        // before copying as well as at the final cell write.
         self.ensure_capacity()?;
-        let utf16_length = crate::utf16::checked_utf16_len(
-            text,
-            "<array output>",
-            crate::utf16::EXCEL_STRING_LIMIT,
-        )?;
+        let utf16_length = text.len();
+        if utf16_length > crate::utf16::EXCEL_STRING_LIMIT {
+            return Err(XllError::input(
+                "<array output>",
+                InputError::TooLarge {
+                    limit: crate::utf16::EXCEL_STRING_LIMIT,
+                    actual: utf16_length,
+                },
+            ));
+        }
         let string_bytes = utf16_length
             .checked_add(1)
             .ok_or(XllError::domain(DomainErrorCode::Overflow))?
@@ -217,11 +223,10 @@ impl ExcelArrayBuilder {
         }
 
         let storage = self.storage.get_or_insert_with(ReturnStorage::new);
-        let pointer = storage.alloc_counted_utf16_with_length(
+        let pointer = storage.alloc_counted_xl_str(
             text,
             "<array output>",
             crate::utf16::EXCEL_STRING_LIMIT,
-            utf16_length,
         )?;
         self.push_oper_unchecked(XLOPER12 {
             value: XLOPER12Value { string: pointer },
@@ -232,16 +237,12 @@ impl ExcelArrayBuilder {
         Ok(())
     }
 
-    pub(crate) fn push_string(&mut self, text: String) -> XllResult<()> {
-        self.push_str(&text)
-    }
-
     pub(crate) fn push_cell(&mut self, value: ExcelCellOutput) -> XllResult<()> {
         match value {
             ExcelCellOutput::Number(value) => self.push_f64(value),
             ExcelCellOutput::Boolean(value) => self.push_oper(XLOPER12::boolean(value)),
             ExcelCellOutput::Error(error) => self.push_oper(XLOPER12::error(error.code())),
-            ExcelCellOutput::String(value) => self.push_string(value),
+            ExcelCellOutput::String(value) => self.push_xl_str(&value),
         }
     }
 
@@ -294,12 +295,8 @@ impl crate::value::output::ExcelCellSink for ExcelArrayBuilder {
         Self::push_bool(self, value)
     }
 
-    fn push_str(&mut self, value: &str) -> XllResult<()> {
-        Self::push_str(self, value)
-    }
-
-    fn push_string(&mut self, value: String) -> XllResult<()> {
-        Self::push_string(self, value)
+    fn push_xl_str(&mut self, value: &crate::text::XlStr) -> XllResult<()> {
+        Self::push_xl_str(self, value)
     }
 
     fn push_error(&mut self, value: crate::ExcelError) -> XllResult<()> {
@@ -318,7 +315,7 @@ mod tests {
             2,
             (0..4).map(|index| match index {
                 0 => ExcelCellOutput::Number(-0.0),
-                1 => ExcelCellOutput::String("値🌱".to_owned()),
+                1 => ExcelCellOutput::String(crate::text::XlString::from("値🌱")),
                 2 => ExcelCellOutput::Boolean(true),
                 _ => ExcelCellOutput::Error(crate::ExcelError::NotAvailable),
             }),
@@ -345,12 +342,12 @@ mod tests {
 
     #[test]
     fn miri_excel_array_iterator_releases_partial_output_on_error_or_unwind() {
-        let invalid_shape = std::iter::from_fn(|| -> Option<&str> {
+        let invalid_shape = std::iter::from_fn(|| -> Option<&crate::text::XlStr> {
             panic!("dimensions must be validated before reading values")
         });
         assert!(ExcelArrayOutput::try_from_iter(0, 1, invalid_shape).is_err());
         assert!(matches!(
-            (ExcelArrayOutput::try_from_iter(1, 2, ["written"]))
+            (ExcelArrayOutput::try_from_iter(1, 2, [crate::xl_str!("written")]))
                 .as_ref()
                 .map_err(crate::error::construct::view),
             Err(crate::error::construct::ErrorView::ElementCountMismatch {
@@ -360,17 +357,22 @@ mod tests {
             })
         ));
         assert!(matches!(
-            (ExcelArrayOutput::try_from_iter(1, 1, ["written", "extra"]))
-                .as_ref()
-                .map_err(crate::error::construct::view),
+            (ExcelArrayOutput::try_from_iter(
+                1,
+                1,
+                [crate::xl_str!("written"), crate::xl_str!("extra")]
+            ))
+            .as_ref()
+            .map_err(crate::error::construct::view),
             Err(crate::error::construct::ErrorView::Input {
                 reason: InputError::Malformed("too many array cells"),
                 ..
             })
         ));
 
-        let overlong = "x".repeat(crate::utf16::EXCEL_STRING_LIMIT + 1);
-        let values = ["written", overlong.as_str()]
+        let overlong =
+            crate::text::XlString::repeat_unit(b'x' as u16, crate::utf16::EXCEL_STRING_LIMIT + 1);
+        let values = [crate::xl_str!("written"), overlong.as_xl_str()]
             .into_iter()
             .chain(std::iter::from_fn(|| panic!("reads must stop on error")));
         assert!(matches!(
@@ -384,7 +386,7 @@ mod tests {
         ));
 
         let unwound = crate::panic_boundary::catch_no_unwind(|| {
-            let values = std::iter::once("written")
+            let values = std::iter::once(crate::xl_str!("written"))
                 .chain(std::iter::from_fn(|| panic!("injected iterator unwind")));
             let _ = ExcelArrayOutput::try_from_iter(1, 2, values);
         });
@@ -462,13 +464,20 @@ mod tests {
 
     #[test]
     fn miri_mixed_array_text_survives_arena_growth_and_owner_moves() {
-        let texts = [String::new(), "日本語💡".to_owned(), "a".repeat(1_200)];
-        let mut builder = ExcelArrayBuilder::new(1, 15).unwrap();
-        for index in 0..15 {
+        let texts = [
+            crate::text::XlString::new(),
+            crate::text::XlString::from("日本語💡"),
+            crate::text::XlString::repeat_unit(b'a' as u16, 1_200),
+            crate::text::XlString::from_utf16(vec![b'x' as u16, 0xd800]),
+        ];
+        let mut builder = ExcelArrayBuilder::new(1, 16).unwrap();
+        for index in 0..16 {
             if index % 4 == 0 {
                 builder.push_f64(index as f64).unwrap();
             } else {
-                builder.push(texts[index % texts.len()].as_str()).unwrap();
+                builder
+                    .push(texts[index % texts.len()].as_xl_str())
+                    .unwrap();
             }
         }
         let outputs = Box::new([builder.finish().unwrap()]);
@@ -477,10 +486,7 @@ mod tests {
             if index % 4 == 0 {
                 assert_eq!(value.as_f64().unwrap(), index as f64);
             } else {
-                assert_eq!(
-                    value.as_str().unwrap().try_to_string().unwrap(),
-                    texts[index % texts.len()]
-                );
+                assert_eq!(value.as_str().unwrap(), texts[index % texts.len()]);
             }
         }
     }
@@ -490,7 +496,7 @@ mod tests {
         let mut builder = ExcelArrayBuilder::new(1, 1).unwrap();
         builder.push(7.0).unwrap();
         let payload_bytes = builder.payload_bytes;
-        assert!(builder.push_str("extra cell").is_err());
+        assert!(builder.push_xl_str(crate::xl_str!("extra cell")).is_err());
         assert!(builder.storage.is_none());
         assert_eq!(builder.payload_bytes, payload_bytes);
         assert_eq!(builder.initialized, 1);
@@ -500,12 +506,13 @@ mod tests {
     #[test]
     fn repeated_rejected_strings_leave_arena_and_payload_unchanged() {
         let mut builder = ExcelArrayBuilder::new(1, 1).unwrap();
-        builder.push("first cell").unwrap();
+        builder.push(crate::xl_str!("first cell")).unwrap();
         let arena_bytes = builder.storage.as_ref().unwrap().arena.allocated_bytes();
         let payload_bytes = builder.payload_bytes;
-        let text = "x".repeat(crate::utf16::EXCEL_STRING_LIMIT);
+        let text =
+            crate::text::XlString::repeat_unit(b'x' as u16, crate::utf16::EXCEL_STRING_LIMIT);
         for _ in 0..8 {
-            assert!(builder.push_str(&text).is_err());
+            assert!(builder.push_xl_str(&text).is_err());
         }
         assert_eq!(
             builder.storage.as_ref().unwrap().arena.allocated_bytes(),

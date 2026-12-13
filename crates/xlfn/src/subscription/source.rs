@@ -478,15 +478,15 @@ where
 }
 
 #[cfg(feature = "rtd")]
-impl RtdSink<String> {
-    /// Publishes borrowed text without allocating for an exact resident duplicate.
+impl RtdSink<crate::text::XlString> {
+    /// Publishes borrowed WTF-16 text without allocating for an exact resident duplicate.
     ///
     /// The same Excel UTF-16 limit, notification behavior, and disconnection
     /// barrier as [`Self::publish`] apply. Changed values are copied into runtime
     /// storage; the runtime never retains the caller's borrow.
-    pub fn publish_str(&self, value: &str) -> XllResult<()> {
-        super::value::validate_rtd_string(value)?;
-        self.sink.publish_str(value)
+    pub fn publish_xl_str(&self, value: &crate::text::XlStr) -> XllResult<()> {
+        super::value::validate_rtd_xl_str(value)?;
+        self.sink.publish_xl_str(value)
     }
 }
 

@@ -28,7 +28,7 @@ impl<'call> FromExcel<'call> for Positive {
     }
 }
 #[derive(ExcelInputIdentity)]
-struct Shape<T> { values: Matrix<T>, label: String }
+struct Shape<T> { values: Matrix<T>, label: XlString }
 #[derive(ExcelInputIdentity)]
 enum Choice<T> { Empty, Value(T), Named { value: T } }
 #[derive(ExcelInputIdentity)]

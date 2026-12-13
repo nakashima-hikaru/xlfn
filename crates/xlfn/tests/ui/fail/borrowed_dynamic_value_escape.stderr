@@ -1,3 +1,11 @@
+warning: unused import: `xlfn::XllResult`
+ --> tests/ui/fail/borrowed_dynamic_value_escape.rs:4:5
+  |
+4 | use xlfn::XllResult;
+  |     ^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error: lifetime may not live long enough
  --> tests/ui/fail/borrowed_dynamic_value_escape.rs:7:5
   |
@@ -9,10 +17,10 @@ error: lifetime may not live long enough
 error: lifetime may not live long enough
   --> tests/ui/fail/borrowed_dynamic_value_escape.rs:11:5
    |
-10 | fn escape_cell<'call>(array: &ExcelArrayRef<'call>) -> XllResult<Option<ExcelCellRef<'static>>> {
+10 | fn escape_cell<'call>(array: &ExcelArrayRef<'call>) -> Option<ExcelCellRef<'static>> {
    |                ----- lifetime `'call` defined here
-11 |     array.try_get(0, 0)
-   |     ^^^^^^^^^^^^^^^^^^^ returning this value requires that `'call` must outlive `'static`
+11 |     array.get(0, 0)
+   |     ^^^^^^^^^^^^^^^ returning this value requires that `'call` must outlive `'static`
 
 error: lifetime may not live long enough
   --> tests/ui/fail/borrowed_dynamic_value_escape.rs:18:9

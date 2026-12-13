@@ -23,7 +23,12 @@ pub(crate) fn metric_source() -> impl RtdSource<Value = RtdValue> {
                 InputError::Malformed("unsupported metric topic"),
             ));
         }
-        let symbol = symbol.to_owned();
+        let symbol = symbol.try_to_string().map_err(|_| {
+            XllError::validation(
+                "RTD topic",
+                InputError::Malformed("metric symbol is not valid UTF-16"),
+            )
+        })?;
         // Each job owns its client; real integrations can open a connection here.
         let client = Client;
         Ok(move |sender: RtdSender<RtdValue>| {

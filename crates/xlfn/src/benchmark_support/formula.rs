@@ -20,6 +20,12 @@ impl BenchmarkInputIdentity for String {
     }
 }
 
+impl BenchmarkInputIdentity for crate::text::XlString {
+    fn encode_identity(&self, encoder: &mut crate::input_identity::InputIdentityEncoder) {
+        encoder.xl_str(self);
+    }
+}
+
 impl<T: BenchmarkInputIdentity> BenchmarkInputIdentity for Matrix<T> {
     fn encode_identity(&self, encoder: &mut crate::input_identity::InputIdentityEncoder) {
         encoder.u64(self.rows() as u64);
@@ -64,7 +70,8 @@ impl Utf16IdentityBenchmark {
         let mut builder = crate::input_identity::InputFingerprintBuilder::new(1);
         builder
             .with_argument(0, "benchmark", |encoder| {
-                encoder.semantic_utf16(std::hint::black_box(&self.units))
+                encoder.utf16(std::hint::black_box(&self.units));
+                Ok(())
             })
             .unwrap();
         *builder.finish().unwrap().as_bytes()

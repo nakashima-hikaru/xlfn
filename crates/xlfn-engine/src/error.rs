@@ -192,9 +192,6 @@ pub enum InputError {
     /// An input is outside its allowed range.
     #[error("value is outside the allowed range")]
     OutOfRange,
-    /// An Excel string contains unpaired UTF-16 surrogates.
-    #[error("string is not valid UTF-16")]
-    InvalidUtf16,
     /// An input violates an application or framework structural rule.
     #[error("malformed input: {0}")]
     Malformed(&'static str),
@@ -1247,7 +1244,7 @@ mod tests {
             "input exceeds limit 10: got 11"
         );
         fn accepts_standard_error(_: &dyn std::error::Error) {}
-        accepts_standard_error(&InputError::InvalidUtf16);
+        accepts_standard_error(&InputError::OutOfRange);
         accepts_standard_error(&ExcelError::NotAvailable);
     }
 

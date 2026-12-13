@@ -6,6 +6,7 @@ use std::ptr::NonNull;
 
 use super::{ReturnHeader, ReturnProducerGuard};
 use crate::error::InputError;
+use crate::text::XlStr;
 use crate::{XllError, XllResult};
 use xlfn_sys::{XLOPER12, XLOPER12Value, XLTYPE_STR};
 
@@ -40,28 +41,28 @@ impl ReturnStorage {
         }
     }
 
-    pub(crate) fn alloc_counted_utf16_with_length(
+    pub(crate) fn alloc_counted_xl_str(
         &self,
-        text: &str,
+        text: &XlStr,
         argument: &'static str,
         limit: usize,
-        length: usize,
     ) -> XllResult<*mut u16> {
-        let length = u16::try_from(length).map_err(|_| {
-            XllError::input(
+        let source = text.as_utf16();
+        let actual = source.len();
+        if actual > limit {
+            return Err(XllError::input(
                 argument,
-                InputError::TooLarge {
-                    limit,
-                    actual: length,
-                },
-            )
-        })?;
-        let total_units = usize::from(length) + 1;
+                InputError::TooLarge { limit, actual },
+            ));
+        }
+        let length = u16::try_from(actual)
+            .map_err(|_| XllError::input(argument, InputError::TooLarge { limit, actual }))?;
+        let total_units = actual + 1;
         let units = self
             .arena
             .try_alloc_slice_fill_copy(total_units, MaybeUninit::<u16>::uninit())
             .map_err(|_| XllError::OVERLOADED)?;
-        write_counted_utf16(text, length, units);
+        write_counted_utf16_units(source, length, units);
         Ok(units.as_mut_ptr().cast::<u16>())
     }
 }
@@ -101,20 +102,19 @@ std::thread_local! {
 }
 
 impl ScalarStringStorage {
-    pub(super) fn new(text: &str, length: usize) -> XllResult<Self> {
-        let count = u16::try_from(length)
-            .ok()
-            .and_then(|length| length.checked_add(1))
-            .and_then(NonZeroU16::new)
-            .ok_or_else(|| {
-                XllError::input(
-                    "<return>",
-                    InputError::TooLarge {
-                        limit: crate::utf16::EXCEL_STRING_LIMIT,
-                        actual: length,
-                    },
-                )
-            })?;
+    pub(super) fn new(text: &XlStr) -> XllResult<Self> {
+        let source = text.as_utf16();
+        let length = source.len();
+        if length > crate::utf16::EXCEL_STRING_LIMIT {
+            return Err(XllError::input(
+                "<return>",
+                InputError::TooLarge {
+                    limit: crate::utf16::EXCEL_STRING_LIMIT,
+                    actual: length,
+                },
+            ));
+        }
+        let count = NonZeroU16::new((length as u16) + 1).expect("length + 1 is non-zero");
         let (layout, offset) = scalar_string_layout(count)?;
         super::enforce_return_limit(layout.size())?;
         #[cfg(test)]
@@ -136,7 +136,7 @@ impl ScalarStringStorage {
         // stores the original raw pointer to those units.
         let units =
             unsafe { std::slice::from_raw_parts_mut(pointer.cast(), usize::from(count.get())) };
-        write_counted_utf16(text, count.get() - 1, units);
+        write_counted_utf16_units(source, length as u16, units);
         let header = ReturnHeader::new(
             XLOPER12 {
                 value: XLOPER12Value { string: pointer },
@@ -204,37 +204,18 @@ impl Drop for ScalarStringStorage {
     }
 }
 
-fn write_counted_utf16(text: &str, length: u16, units: &mut [MaybeUninit<u16>]) {
+fn write_counted_utf16_units(source: &[u16], length: u16, units: &mut [MaybeUninit<u16>]) {
+    debug_assert_eq!(source.len(), usize::from(length));
+    debug_assert_eq!(units.len(), source.len() + 1);
     units[0].write(length);
-    let payload = &mut units[1..];
-    let payload_len = payload.len();
-    debug_assert_eq!(payload_len, usize::from(length));
-    // The checked lengths select direct widening or three-byte BMP decoding
-    // without scanning the string again. Each branch fills every tail unit.
-    if text.len() == payload_len {
-        for (unit, &byte) in payload.iter_mut().zip(text.as_bytes()) {
-            unit.write(u16::from(byte));
+    if !source.is_empty() {
+        let destination = units[1..].as_mut_ptr().cast::<u16>();
+        // SAFETY: `source` and `units[1..]` are non-overlapping slices of
+        // identical length (`source.len()`). `MaybeUninit<u16>` has identical
+        // layout to `u16`.
+        unsafe {
+            std::ptr::copy_nonoverlapping(source.as_ptr(), destination, source.len());
         }
-    } else if text.len() == payload_len * 3 {
-        for (unit, &[first, second, third]) in
-            payload.iter_mut().zip(text.as_bytes().as_chunks::<3>().0)
-        {
-            unit.write(
-                (u16::from(first & 0x0f) << 12)
-                    | (u16::from(second & 0x3f) << 6)
-                    | u16::from(third & 0x3f),
-            );
-        }
-    } else {
-        let mut encoded = text.encode_utf16();
-        for unit in payload {
-            unit.write(
-                encoded
-                    .next()
-                    .expect("the UTF-16 length was counted before allocation"),
-            );
-        }
-        debug_assert!(encoded.next().is_none());
     }
 }
 
@@ -251,38 +232,48 @@ mod tests {
 
     proptest::proptest! {
         #[test]
-        fn counted_storage_matches_standard_utf16(text in ".{0,256}") {
-            let expected = text.encode_utf16().collect::<Vec<_>>();
+        fn counted_storage_preserves_arbitrary_wtf16(
+            units in proptest::collection::vec(proptest::prelude::any::<u16>(), 0..256)
+        ) {
+            let text = XlStr::from_utf16(&units);
             let storage = ReturnStorage::new();
-            let pointer = storage.alloc_counted_utf16_with_length(
-                &text,
+            let pointer = storage.alloc_counted_xl_str(
+                text,
                 "test",
                 crate::utf16::EXCEL_STRING_LIMIT,
-                expected.len(),
             ).unwrap();
             // SAFETY: storage owns this initialized allocation of length + 1
             // units and remains live for the whole comparison.
-            let actual = unsafe { std::slice::from_raw_parts(pointer, expected.len() + 1) };
-            proptest::prop_assert_eq!(usize::from(actual[0]), expected.len());
-            proptest::prop_assert_eq!(&actual[1..], &expected);
+            let actual = unsafe { std::slice::from_raw_parts(pointer, units.len() + 1) };
+            proptest::prop_assert_eq!(usize::from(actual[0]), units.len());
+            proptest::prop_assert_eq!(&actual[1..], &units);
 
-            let scalar = ScalarStringStorage::new(&text, expected.len()).unwrap();
+            let scalar = ScalarStringStorage::new(text).unwrap();
             // SAFETY: scalar retains every initialized unit through the read.
-            let actual = unsafe { std::slice::from_raw_parts(scalar.text_ptr(), expected.len() + 1) };
-            proptest::prop_assert_eq!(usize::from(actual[0]), expected.len());
-            proptest::prop_assert_eq!(&actual[1..], expected);
+            let actual = unsafe { std::slice::from_raw_parts(scalar.text_ptr(), units.len() + 1) };
+            proptest::prop_assert_eq!(usize::from(actual[0]), units.len());
+            proptest::prop_assert_eq!(&actual[1..], &units);
         }
     }
 
     #[test]
     fn miri_scalar_payload_pointer_survives_owner_moves() {
-        for text in ["", "a\0z", "日", "aé日💡", &"日💡".repeat(100)] {
-            let expected: Vec<_> = text.encode_utf16().collect();
-            let storage = ScalarStringStorage::new(text, expected.len()).unwrap();
+        let lone = crate::text::XlString::from_utf16(vec![b'a' as u16, 0xd800, b'z' as u16]);
+        let samples = [
+            crate::text::XlString::new(),
+            crate::text::XlString::from("a\0z"),
+            crate::text::XlString::from("日"),
+            crate::text::XlString::from("aé日💡"),
+            crate::text::XlString::from("日💡".repeat(100)),
+            lone,
+        ];
+        for text in &samples {
+            let expected = text.as_utf16();
+            let storage = ScalarStringStorage::new(text).unwrap();
             let pointer = storage.text_ptr();
             let mut owners = vec![storage];
             for _ in 0..64 {
-                owners.push(ScalarStringStorage::new("", 0).unwrap());
+                owners.push(ScalarStringStorage::new(XlStr::empty()).unwrap());
             }
             let original = owners.remove(0);
             owners.push(original);
@@ -296,76 +287,23 @@ mod tests {
     }
 
     #[test]
-    fn miri_scalar_initialization_does_not_trust_the_supplied_count() {
-        for text in ["", "abc", "é", "日", "aé日💡"] {
-            for length in 0..=text.len() + 1 {
-                let result = crate::panic_boundary::catch_no_unwind(|| {
-                    ScalarStringStorage::new(text, length)
-                });
-                // A malformed internal count may panic or encode incorrect
-                // text; it must never expose an uninitialized allocation.
-                if let Ok(Ok(owner)) = result {
-                    // SAFETY: a successful safe constructor promises all
-                    // units are initialized, even for these negative controls.
-                    let units = unsafe { std::slice::from_raw_parts(owner.text_ptr(), length + 1) };
-                    assert_eq!(usize::from(units[0]), length);
-                    let checksum: usize = units.iter().map(|&unit| usize::from(unit)).sum();
-                    assert!(checksum <= (length + 1) * usize::from(u16::MAX));
-                    drop(owner);
-                }
-            }
-        }
-    }
-    #[test]
-    fn miri_counted_storage_fixed_bmp_and_fallback_boundaries() {
-        for repetitions in [0, 1, 21, 22, 63, 64, 65, 128] {
-            for seed in ["\u{800}\u{d7ff}\u{e000}\u{ffff}", "aé日💡", "日a", "日💡"] {
-                let text = seed.repeat(repetitions);
-                let expected: Vec<_> = text.encode_utf16().collect();
-                let storage = ReturnStorage::new();
-                let pointer = storage
-                    .alloc_counted_utf16_with_length(
-                        &text,
-                        "test",
-                        crate::utf16::EXCEL_STRING_LIMIT,
-                        expected.len(),
-                    )
-                    .unwrap();
-                // SAFETY: this arena owns all initialized units for the read.
-                let actual = unsafe { std::slice::from_raw_parts(pointer, expected.len() + 1) };
-                assert_eq!(usize::from(actual[0]), expected.len());
-                assert_eq!(&actual[1..], expected);
-            }
-        }
-    }
-
-    #[test]
-    fn counted_storage_encodes_every_three_byte_bmp_scalar() {
-        let text: String = (0x800..=0xffff).filter_map(char::from_u32).collect();
-        // Keep each return within the Excel code-unit limit.
-        for bytes in text.as_bytes().chunks(3 * 1024) {
-            let text = std::str::from_utf8(bytes).unwrap();
-            let expected: Vec<_> = text.encode_utf16().collect();
+    fn miri_counted_storage_boundaries_and_surrogates() {
+        for units in [
+            vec![],
+            vec![0xd800],
+            vec![0xdc00, 0x41],
+            vec![0x65e5; 64],
+            vec![0xd83d, 0xdca1, 0x0000, 0xd800],
+        ] {
+            let text = XlStr::from_utf16(&units);
             let storage = ReturnStorage::new();
             let pointer = storage
-                .alloc_counted_utf16_with_length(
-                    text,
-                    "test",
-                    crate::utf16::EXCEL_STRING_LIMIT,
-                    expected.len(),
-                )
+                .alloc_counted_xl_str(text, "test", crate::utf16::EXCEL_STRING_LIMIT)
                 .unwrap();
-            // SAFETY: this arena owns the initialized counted allocation.
-            let actual = unsafe { std::slice::from_raw_parts(pointer, expected.len() + 1) };
-            assert_eq!(usize::from(actual[0]), expected.len());
-            assert_eq!(&actual[1..], expected);
-
-            let scalar = ScalarStringStorage::new(text, expected.len()).unwrap();
-            // SAFETY: this scalar owner retains the initialized allocation.
-            let actual =
-                unsafe { std::slice::from_raw_parts(scalar.text_ptr(), expected.len() + 1) };
-            assert_eq!(usize::from(actual[0]), expected.len());
-            assert_eq!(&actual[1..], expected);
+            // SAFETY: this arena owns all initialized units for the read.
+            let actual = unsafe { std::slice::from_raw_parts(pointer, units.len() + 1) };
+            assert_eq!(usize::from(actual[0]), units.len());
+            assert_eq!(&actual[1..], &units);
         }
     }
 }

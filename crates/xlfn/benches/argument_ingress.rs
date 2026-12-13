@@ -95,10 +95,10 @@ fn argument_ingress_benchmarks(c: &mut Criterion) {
     // 2. Short string
     let mut str_short = RawArgumentIngressBenchmark::string("short_str");
     group.bench_function("string_short/plain", |b| {
-        b.iter(|| str_short.run_plain::<String>());
+        b.iter(|| str_short.run_plain::<xlfn::XlString>());
     });
     group.bench_function("string_short/with_identity", |b| {
-        b.iter(|| str_short.run_with_identity::<String>());
+        b.iter(|| str_short.run_with_identity::<xlfn::XlString>());
     });
     group.bench_function("string_short/borrowed", |b| {
         b.iter(|| str_short.run_borrowed_str());
@@ -124,7 +124,7 @@ fn argument_ingress_benchmarks(c: &mut Criterion) {
     });
     let mut str_unicode = RawArgumentIngressBenchmark::string("日本語💡");
     group.bench_function("string_unicode/owned", |b| {
-        b.iter(|| str_unicode.run_plain::<String>());
+        b.iter(|| str_unicode.run_plain::<xlfn::XlString>());
     });
     group.bench_function("string_unicode/borrowed", |b| {
         b.iter(|| str_unicode.run_borrowed_str());
@@ -134,28 +134,28 @@ fn argument_ingress_benchmarks(c: &mut Criterion) {
     let long_text = "a".repeat(1000);
     let mut str_long = RawArgumentIngressBenchmark::string(&long_text);
     group.bench_function("string_1k/plain", |b| {
-        b.iter(|| str_long.run_plain::<String>());
+        b.iter(|| str_long.run_plain::<xlfn::XlString>());
     });
     group.bench_function("string_1k/with_identity", |b| {
-        b.iter(|| str_long.run_with_identity::<String>());
+        b.iter(|| str_long.run_with_identity::<xlfn::XlString>());
     });
     group.bench_function("string_1k/borrowed", |b| {
         b.iter(|| str_long.run_borrowed_str());
     });
     let mut unicode_long = RawArgumentIngressBenchmark::string(&"日本語💡".repeat(80));
     group.bench_function("string_unicode_1k/owned", |b| {
-        b.iter(|| unicode_long.run_plain::<String>());
+        b.iter(|| unicode_long.run_plain::<xlfn::XlString>());
     });
     group.bench_function("string_unicode_1k/borrowed", |b| {
         b.iter(|| unicode_long.run_borrowed_str());
     });
     let mut unicode_limit = RawArgumentIngressBenchmark::string(&"あ".repeat(32_767));
     group.bench_function("string_unicode_limit/owned", |b| {
-        b.iter(|| unicode_limit.run_plain::<String>());
+        b.iter(|| unicode_limit.run_plain::<xlfn::XlString>());
     });
     let mut japanese_4k = RawArgumentIngressBenchmark::string(&"日".repeat(4_096));
     group.bench_function("string_japanese_4k/owned", |b| {
-        b.iter(|| japanese_4k.run_plain::<String>());
+        b.iter(|| japanese_4k.run_plain::<xlfn::XlString>());
     });
     group.bench_function("string_japanese_4k/borrowed", |b| {
         b.iter(|| japanese_4k.run_borrowed_str());
@@ -168,7 +168,7 @@ fn argument_ingress_benchmarks(c: &mut Criterion) {
 
     let mut ascii_4k = RawArgumentIngressBenchmark::string(&"a".repeat(4096));
     group.bench_function("string_ascii_4k/owned", |b| {
-        b.iter(|| ascii_4k.run_plain::<String>())
+        b.iter(|| ascii_4k.run_plain::<xlfn::XlString>())
     });
 
     // 5. String matrices
@@ -176,7 +176,7 @@ fn argument_ingress_benchmarks(c: &mut Criterion) {
         let values = vec!["日本語💡"; size];
         let mut owned = RawArgumentIngressBenchmark::string_matrix(&values);
         group.bench_function(format!("matrix_string_{label}/owned"), |b| {
-            b.iter(|| owned.run_plain::<Matrix<String>>());
+            b.iter(|| owned.run_plain::<Matrix<xlfn::XlString>>());
         });
         let mut borrowed = RawArgumentIngressBenchmark::string_matrix(&values);
         group.bench_function(format!("matrix_string_{label}/borrowed"), |b| {

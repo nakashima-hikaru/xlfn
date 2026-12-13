@@ -141,11 +141,12 @@ owner, list the source's subscription type in `rtd_subscriptions!`; the
 compiler reports which subscription type is missing.
 
 `context.rtd().subscribe(&source, &topic)` accepts an existing `RtdTopic`
-directly. Arrays, slices, and vectors of `String` or string references are
-also accepted, so `Vec<String>` does not need a temporary `Vec<&str>`. These
-inputs borrow stable storage; an existing subscription reuses its canonical
-topic without allocating a new copy. Convert arbitrary iterators or custom
-string representations with `RtdTopic::new` before subscribing.
+directly. Arrays, slices, and vectors of `XlString`, `Box<XlStr>`, or `&XlStr`
+references are also accepted, so `Vec<XlString>` does not need a temporary
+`Vec<&XlStr>`. These inputs borrow stable storage; an existing subscription
+reuses its canonical topic without allocating a new copy. Convert arbitrary
+iterators or custom string representations with `RtdTopic::new` before
+subscribing.
 
 Formulas using the same source handle and topic share an active subscription.
 A failed new subscription attempt does not cancel an established subscriber. The complete compile-tested fixture,
@@ -171,8 +172,8 @@ producer starts. Later publications update the topic and notify Excel.
 A custom converter returns an owned `RtdValue`. The sender checks finite
 numbers and Excel's string-length limit before queueing it.
 
-A direct source with `RtdSink<String>` can call `sink.publish_str(text)` with a
-borrowed `&str`. It applies the same UTF-16 limit as `publish` and avoids copying
+A direct source with `RtdSink<XlString>` can call `sink.publish_xl_str(text)` with a
+borrowed `&XlStr`. It applies the same UTF-16 limit as `publish` and avoids copying
 text identical to the latest resident value. Keep using `publish` when you
 already own the string, or when each update is expected to change.
 
@@ -183,11 +184,11 @@ RTD does not transport arrays. Publish a handle or another scalar identity and e
 ```rust
 {{#include ../fixtures/app.md}}
 # use xlfn::rtd::{RtdSource, RtdSourceHandle};
-# fn example<S: RtdSource>(context: MainThreadContext<'_, AppTools>, source_handle: RtdSourceHandle<S>, topic: String, metric: String) -> XllResult<()> {
+# fn example<S: RtdSource>(context: MainThreadContext<'_, AppTools>, source_handle: RtdSourceHandle<S>, topic: XlString, metric: XlString) -> XllResult<()> {
 let parts = [
-    "events",
-    topic.as_str(),
-    metric.as_str(),
+    xl_str!("events"),
+    topic.as_xl_str(),
+    metric.as_xl_str(),
 ];
 context.rtd().subscribe(&source_handle, &parts)?;
 # Ok(())
@@ -200,7 +201,7 @@ For one part:
 {{#include ../fixtures/app.md}}
 # use xlfn::rtd::{RtdSource, RtdSourceHandle};
 # fn example<S: RtdSource>(context: MainThreadContext<'_, AppTools>, source_handle: RtdSourceHandle<S>) -> XllResult<()> {
-context.rtd().subscribe(&source_handle, &["service-health"])?;
+context.rtd().subscribe(&source_handle, &[xl_str!("service-health")])?;
 # Ok(())
 # }
 ```
@@ -217,7 +218,7 @@ and `topic.parts()` to iterate over all parts.
 A topic must contain at least one non-empty part. Each part must fit Excel's 32,767 UTF-16-unit counted-string representation.
 
 The runtime also applies bounded admission limits. The standard limits are
-253 topic parts, 1 MiB of UTF-8 text per topic, 64 MiB of pending-topic text
+253 topic parts, 1 MiB of UTF-16 text per topic, 64 MiB of pending-topic text
 in aggregate, 4,096 pending preparations, 4,096 active streams, 4,096 dirty
 topic updates awaiting refresh, and 4,096 distinct live source identities.
 Configure limits during `Addin::open` with
@@ -239,7 +240,7 @@ Adapter buffering and worker limits are separate from dirty refresh topics:
 
 Set source limits with `.with_limits(RtdSourceLimits::standard()...)`.
 Buffered values remain charged while a publication batch is in flight. Byte
-accounting covers each stored value representation and its owned UTF-8 string
+accounting covers each stored value representation and its owned WTF-16 string
 payload; it excludes spare queue capacity, allocator overhead, conversion
 temporaries, upstream buffers, and Excel-side storage. Each subscription has
 one additional fixed terminal-error slot. Worker admission counts a shared

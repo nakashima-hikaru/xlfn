@@ -9,5 +9,11 @@ repository.workspace = true
 description = "Shared platform-independent validation rules for xlfn"
 readme = "README.md"
 
+[features]
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { workspace = true, optional = true }
+
 [lints]
 workspace = true

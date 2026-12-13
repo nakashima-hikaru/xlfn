@@ -120,7 +120,7 @@ fn miri_source_ticket_survives_arena_and_runtime_moves() {
     let server = publish_runtime.register_test_server(1);
     let adapter = arena.resolve(handle.id).unwrap();
     let adapter_address = NonNull::from(arena.sources.as_ref().unwrap().sources[0].as_ref());
-    let topic = RtdTopic::single("move-source-owner").unwrap();
+    let topic = RtdTopic::single(crate::xl_str!("move-source-owner")).unwrap();
     let mut tickets = Vec::new();
     for _ in 0..65 {
         // SAFETY: the arena's boxed source allocation and independent publish
@@ -170,7 +170,7 @@ fn miri_source_ticket_cancel_panic_preserves_owner_and_next_owner_is_independent
     let runtime = Box::new(ProbeRuntime::with_sources_for_internal(arena));
     let server = runtime.register_test_server(1);
     let adapter = runtime.sources.resolve(handle.id).unwrap();
-    let topic = RtdTopic::single("cancel-restore").unwrap();
+    let topic = RtdTopic::single(crate::xl_str!("cancel-restore")).unwrap();
     // SAFETY: this fixed runtime and publish root remain alive until both
     // tickets have been consumed, including cancellation's unwind path.
     let mut ticket =
@@ -195,7 +195,7 @@ fn miri_source_ticket_cancel_reenters_same_source_without_a_storage_lock() {
     let (arena, handle) = source(RuntimeGeneration::ONE, &counts, &reentry, false);
     let runtime = Arc::new(ProbeRuntime::with_sources_for_internal(arena));
     let server = runtime.register_test_server(1);
-    let topic = RtdTopic::single("outer-cancel").unwrap();
+    let topic = RtdTopic::single(crate::xl_str!("outer-cancel")).unwrap();
     // SAFETY: the Arc below retains the runtime through this unique ticket's
     // consumption. No callback may outlive the synchronous test hook.
     let mut ticket = unsafe {
@@ -211,7 +211,9 @@ fn miri_source_ticket_cancel_reenters_same_source_without_a_storage_lock() {
         let prepared = reentrant_runtime
             .prepare(
                 &handle,
-                RtdTopic::single("reentrant-connect").unwrap().borrowed(),
+                RtdTopic::single(crate::xl_str!("reentrant-connect"))
+                    .unwrap()
+                    .borrowed(),
             )
             .unwrap();
         server
@@ -247,7 +249,9 @@ fn stale_source_handle_cannot_reach_a_new_generation_adapter() {
     assert!(matches!(
         runtime.prepare(
             &old_handle,
-            RtdTopic::single("stale-source").unwrap().borrowed()
+            RtdTopic::single(crate::xl_str!("stale-source"))
+                .unwrap()
+                .borrowed()
         ),
         Err(__err) if __err.is_stale_handle()
     ));
@@ -390,7 +394,7 @@ fn miri_static_catalog_subscription_retains_source_address_across_owner_moves() 
     let server = publish_runtime.register_test_server(1);
     let source = arena.resolve(handle.id).unwrap();
     let address = NonNull::from(&arena.sources.as_ref().unwrap().0.disconnected);
-    let topic = RtdTopic::single("static owner relocation").unwrap();
+    let topic = RtdTopic::single(crate::xl_str!("static owner relocation")).unwrap();
     // SAFETY: the boxed tuple allocation and independent publish root outlive
     // this owner even while their containing SourceArena and Runtime move.
     let subscription =
@@ -454,7 +458,9 @@ fn miri_static_catalog_conversion_panic_preserves_subscription_barrier() {
     let prepared = runtime
         .prepare(
             &handle,
-            RtdTopic::single("conversion panic").unwrap().borrowed(),
+            RtdTopic::single(crate::xl_str!("conversion panic"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     assert!(

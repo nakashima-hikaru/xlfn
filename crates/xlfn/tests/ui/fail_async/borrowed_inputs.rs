@@ -21,7 +21,7 @@ impl Addin for BorrowedAsyncInputsAddin {
 }
 
 #[excel_function(name = "TEST.BORROWED.TEXT.ASYNC")]
-async fn borrowed_text(value: &str) -> f64 {
+async fn borrowed_text(value: &XlStr) -> f64 {
     value.len() as f64
 }
 

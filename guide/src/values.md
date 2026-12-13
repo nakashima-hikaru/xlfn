@@ -13,7 +13,7 @@ an import or introducing a scalar type alias does not change that behavior.
 | `f64` | `Q`, finite numbers | `#[excel_arg(native)]`: `B` |
 | `bool` | `Q`, Boolean cells | `#[excel_arg(native)]`: `A` |
 | `i32` | `Q`, integral numbers in range | `#[excel_arg(native)]`: `J` |
-| `String`, `&str` | `Q`, text cells | `#[excel_arg(native)]`: `D%` |
+| `XlString`, `&XlStr` | `Q`, text cells (WTF-16) | `#[excel_arg(native)]`: `D%` |
 | Scalar aliases | `Q`, underlying conversion | `#[excel_arg(native = f64)]` etc. |
 | `NumericMatrixRef<'_>` | `K%`, Excel numeric coercion | Specialized numeric view |
 | `Matrix<T>`, `MatrixRef<'_, T>` | `Q` | Strict element conversion |
@@ -22,7 +22,7 @@ an import or introducing a scalar type alias does not change that behavior.
 | Custom `FromExcel` types | `Q` | Declared conversion contract |
 
 Native ABI selection is explicit. For a scalar alias, spell its ABI as
-`native = f64`, `i32`, `bool`, `string`, or `str`; the compiler verifies that
+`native = f64`, `i32`, `bool`, `XlString` (`xl_string`), or `XlStr` (`xl_str`); the compiler verifies that
 it matches the resolved type. Native policies cannot combine with defaults,
 blank/missing policies, `strict`, or specialized input views.
 `input_semantics = strict` rejects native opt-ins throughout a function.
@@ -55,23 +55,26 @@ behavior must be qualified on the target Excel version; the live comparison
 harness includes native/strict cases, and local Rust tests do not establish
 Excel's preprocessing behavior.
 
-`D%` strings contain a length followed by up to 32,767 UTF-16 code units.
-Empty text and embedded NUL are preserved; malformed UTF-16 is rejected on
-every call, including a handle cache hit. Handle producers validate and hash
-native strings before deferring owned-string materialization until needed.
-Equal Rust values retain the same input fingerprint through native and `Q`
-admission. Native ABI selection is a conversion contract, not a speed claim;
-measure both conversion cost and actual Excel recalculation time.
+`D%` and `Q` strings use WTF-16 (`XlStr` / `XlString`) with a length followed by
+up to 32,767 UTF-16 code units. Empty text, embedded NUL, and unpaired
+surrogates are preserved verbatim without UTF-8 transcoding; call
+`try_to_string()` or `to_string_lossy()` when an application boundary requires
+UTF-8. Use `xl_str!("...")` for compile-time `&'static XlStr` literals. Handle
+producers validate and hash native strings before deferring owned-string
+materialization until needed. Equal Excel values retain the same input
+fingerprint through native and `Q` admission. Native ABI selection is a
+conversion contract, not a speed claim; measure both conversion cost and actual
+Excel recalculation time.
 
 Input views such as `ExcelCellRef` and `XlArrayRef` are
 synchronous, call-scoped values; see [Borrow a range](#borrow-a-range-during-a-synchronous-call).
 
 Built-in scalar outputs are `f64`, `f32`, `bool`, `i8`, `i16`, `i32`, `u8`,
 `u16`, `u32`, exactly representable `i64`, `u64`, `isize`, and `usize`, plus
-`String`, `&str`, `Cow<'_, str>`, `ExcelSerialDate`, and `ExcelError`.
+`XlString`, `&XlStr`, `Cow<'_, XlStr>`, `ExcelSerialDate`, and `ExcelError`.
 `Cow::Owned` transfers its string during semantic conversion; `Cow::Borrowed`
 uses the borrowed text writer when encoding a return. Both obey the same
-UTF-16 limits as ordinary strings.
+32,767-unit UTF-16 limit as ordinary strings.
 Integer outputs wider than 32 bits are limited to the binary64 exact-integer
 range `-2^53..=2^53` (or `0..=2^53` for unsigned integers); larger values fail
 with overflow rather than silently rounding.
@@ -128,7 +131,8 @@ fn sum_borrowed(values: XlArrayRef<'_>) -> XllResult<f64> {
 ```
 
 `MatrixRef<'_, T>` materializes `Copy` elements in call-local scratch. For
-example, `MatrixRef<'_, &str>` avoids a separate owned string for each cell.
+example, `MatrixRef<'_, &XlStr>` borrows Excel's UTF-16 buffers directly without
+allocating an owned string for each cell.
 Neither borrowed view can escape the call or be an async argument.
 
 Use `MatrixRef<'_, ExcelCellRef<'_>>` to retain the distinctions between
@@ -144,9 +148,9 @@ fn count_strings(values: MatrixRef<'_, ExcelCellRef<'_>>) -> f64 {
 }
 ```
 
-This view still validates every cell and decodes UTF-16 text into call-local
-UTF-8 scratch. It avoids per-cell owned strings, rather than borrowing Excel's
-text buffer as UTF-8.
+This view validates every cell and stores borrowed `&XlStr` views pointing
+directly at Excel's UTF-16 cell buffers, avoiding both UTF-8 transcoding and
+per-cell string allocations.
 
 A synchronous handle producer accepting `MatrixRef<'_, f64>` validates and
 identifies the input on every recalculation, but creates the scratch slice only
@@ -165,29 +169,27 @@ owned. The borrowed type distinguishes `Missing` from
 use xlfn::prelude::*;
 
 #[excel_function(name = "VALUE.FIRST.IS.TEXT", thread_safe)]
-fn first_is_text(value: ExcelValueRef<'_>) -> XllResult<bool> {
+fn first_is_text(value: ExcelValueRef<'_>) -> bool {
     let cell = match value {
-        ExcelValueRef::Missing => return Ok(false),
+        ExcelValueRef::Missing => return false,
         ExcelValueRef::Scalar(cell) => cell,
-        ExcelValueRef::Array(array) => match array.try_get(0, 0)? {
+        ExcelValueRef::Array(array) => match array.get(0, 0) {
             Some(cell) => cell,
-            None => return Ok(false),
+            None => return false,
         },
     };
-    Ok(matches!(cell, ExcelCellRef::String(_)))
+    matches!(cell, ExcelCellRef::String(_))
 }
 ```
 
 `ExcelArrayRef` provides `rows()`, `columns()`, `shape()`, `len()`, and checked
-`try_get(row, column)`. Input validation always checks every cell, dimensions,
-size limits, and UTF-16, including cells the function never accesses. Text is
-decoded into call-local scratch only when accessed. Repeated access can decode
-the same cell again; use `MatrixRef<'_, ExcelCellRef<'_>>` when repeatedly
-traversing the whole array.
+`get(row, column)`. Input validation checks every cell, dimensions, and size
+limits, including cells the function never accesses. Accessing text cells
+borrows `&XlStr` directly from Excel's UTF-16 buffer with zero scratch
+allocation.
 
 Formula identity uses the same scalar/array semantics as `ExcelValue` and is
-computed before materialization. A cached handle hit therefore does not decode
-the dynamic input's strings. Borrowed dynamic values work in synchronous and
+computed before materialization. Borrowed dynamic values work in synchronous and
 main-thread functions and cannot outlive the call or become async inputs.
 
 ### Borrow a numeric range directly
@@ -567,9 +569,10 @@ received text, and expected choices. Long input and choice lists are shown as
 bounded prefixes with an explicit truncation marker. Integer codes require an
 application conversion type rather than `ExcelEnum`.
 
-All value types are exposed through `xlfn::value`; their implementation modules
-are private. Borrowed UTF-16 text can be decoded with the fallible
-`XlStrRef::try_to_string` method.
+All value types are exposed through `xlfn::value`, and WTF-16 text types are
+exposed through `xlfn::text` (and re-exported from `xlfn` and `xlfn::prelude`).
+Borrowed WTF-16 text can be decoded to strict UTF-8 with `XlStr::try_to_string`
+or lossily with `XlStr::to_string_lossy`.
 
 Next, see [Execution modes and contexts](execution-modes.md) to control how Excel runs your functions.
 
@@ -600,11 +603,13 @@ assert!(Matrix::try_from(vec![vec![1], vec![2, 3]]).is_err());
 # Ok::<(), xlfn::XllError>(())
 ```
 
-Enable the `serde` feature for `Serialize` and `Deserialize` on `ExcelError`,
-`ExcelCellValue`, `ExcelCellOutput`, `ExcelValue`, `OptionalExcelValue`, and the
-owned collection types. Cell and presence enums use Serde's externally tagged
-representation; matrices use `{rows, columns, data}` with row-major data, and
-rows, columns, and bounded varargs use sequences. Reading a matrix or bounded
-collection validates its dimensions or length through its constructor. Cell
-numbers must be finite during both serialization and deserialization. Borrowed
-call-scoped views do not acquire an owned serialization contract.
+Enable the `serde` feature for `Serialize` and `Deserialize` on `XlString`,
+`ExcelError`, `ExcelCellValue`, `ExcelCellOutput`, `ExcelValue`,
+`OptionalExcelValue`, and the owned collection types. Cell and presence enums
+use Serde's externally tagged representation; matrices use
+`{rows, columns, data}` with row-major data, and rows, columns, and bounded
+varargs use sequences. Reading a matrix or bounded collection validates its
+dimensions or length through its constructor. Cell numbers must be finite during
+both serialization and deserialization, and strings containing unpaired
+surrogates are rejected during serialization. Borrowed call-scoped views do not
+acquire an owned serialization contract.

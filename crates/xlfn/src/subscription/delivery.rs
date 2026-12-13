@@ -67,9 +67,9 @@ impl PublishSink {
 
     #[cfg(feature = "rtd")]
     #[inline]
-    pub(super) fn publish_str(&self, value: &str) -> XllResult<()> {
+    pub(super) fn publish_xl_str(&self, value: &crate::text::XlStr) -> XllResult<()> {
         self.core()
-            .publish_str(self.topic_id, self.connection_generation, value)
+            .publish_xl_str(self.topic_id, self.connection_generation, value)
     }
 
     #[cfg(feature = "rtd")]

@@ -147,14 +147,17 @@ fn miri_running_multiplex_worker_registers_without_relocking_worker_state() {
         }
     });
     let first = source
-        .subscribe(&RtdTopic::single("first").unwrap(), sink.clone())
+        .subscribe(
+            &RtdTopic::single(crate::xl_str!("first")).unwrap(),
+            sink.clone(),
+        )
         .unwrap();
     let second = std::thread::scope(|scope| {
         let guard = source.worker.state.lock();
         let (sent, received) = mpsc::sync_channel(1);
         let shared = &source;
         let worker = scope.spawn(move || {
-            sent.send(shared.subscribe(&RtdTopic::single("second").unwrap(), sink))
+            sent.send(shared.subscribe(&RtdTopic::single(crate::xl_str!("second")).unwrap(), sink))
                 .unwrap();
         });
         let result = received.recv_timeout(DEADLINE);
@@ -182,7 +185,7 @@ fn miri_disconnect_unwind_retries_the_sink_barrier_before_unsubscribing() {
         sink,
     )
     .unwrap();
-    let topic = RtdTopic::single("multiplex-disconnect").unwrap();
+    let topic = RtdTopic::single(crate::xl_str!("multiplex-disconnect")).unwrap();
     let mut subscription = source.register_channel(&topic, channel).unwrap();
     let pending = subscription.pending.as_mut().unwrap();
     let id = pending.id;
@@ -269,7 +272,10 @@ fn connect<S: RtdSource, E: RtdSubscription>(
 where
     S::Subscription: crate::IntoRtdSubscription<E>,
 {
-    let prepared = runtime.prepare(source, RtdTopic::single(topic)?.borrowed())?;
+    let prepared = runtime.prepare(
+        source,
+        RtdTopic::single(crate::text::XlString::from(topic))?.borrowed(),
+    )?;
     let id = prepared.id();
     prepared.commit();
     let connection = runtime.connect_transaction(server, TopicId(topic_id), id)?;
@@ -357,7 +363,10 @@ fn concurrent_shutdown_retains_worker_capacity_until_join_finishes() {
         Ok(())
     });
     let subscription = source
-        .subscribe(&RtdTopic::single("join-capacity").unwrap(), sink)
+        .subscribe(
+            &RtdTopic::single(crate::xl_str!("join-capacity")).unwrap(),
+            sink,
+        )
         .unwrap();
     std::thread::scope(|scope| {
         let first = scope.spawn(|| source.shutdown_and_wait());
@@ -481,7 +490,15 @@ fn one_source_worker_delivers_updates_to_2048_subscriptions() {
         loop {
             match context.recv_timeout(DEADLINE) {
                 Ok(Some(RtdSourceEvent::Subscribe { topic, sender, .. })) => sender
-                    .try_send(topic.part(0).unwrap().parse::<i32>().unwrap())
+                    .try_send(
+                        topic
+                            .part(0)
+                            .unwrap()
+                            .try_to_string()
+                            .unwrap()
+                            .parse::<i32>()
+                            .unwrap(),
+                    )
                     .map_err(RtdSendError::into_error)?,
                 Ok(_) => {}
                 Err(__err) if __err.is_closing() => return Ok(()),
@@ -671,8 +688,8 @@ fn rejected_topic_validation_does_not_start_worker_or_consume_source_slot() {
         RtdSourceLimits::standard().with_max_subscriptions(RtdCapacity::disabled_if_zero(1)),
     )
     .with_topic_validator(|topic| match topic.part(0) {
-        Some("reject") => Err(XllError::OVERLOADED),
-        Some("panic") => panic!("injected topic validator panic"),
+        Some(part) if part == "reject" => Err(XllError::OVERLOADED),
+        Some(part) if part == "panic" => panic!("injected topic validator panic"),
         _ => Ok(()),
     });
     let (runtime, source) = runtime_with_source(source, RtdLimits::standard());
@@ -917,7 +934,10 @@ fn first_registration_exists_before_an_immediately_completing_producer_runs() {
             crate::ExcelError::NotAvailable,
         ));
         let subscription = source
-            .subscribe(&RtdTopic::single("immediate").unwrap(), sink)
+            .subscribe(
+                &RtdTopic::single(crate::xl_str!("immediate")).unwrap(),
+                sink,
+            )
             .expect("a completed first producer must not race away its registration");
         let sender = subscription
             .pending
@@ -1032,7 +1052,10 @@ fn spawn_failure_preserves_capture_until_disposal_outside_source_mutexes() {
     let (_runtime, _server, sink) =
         crate::subscription::tests::connected_sink::<i32>(None, "spawn-failure");
     source.fail_spawn.store(true, Ordering::Release);
-    let result = source.subscribe(&RtdTopic::single("spawn-failure").unwrap(), sink);
+    let result = source.subscribe(
+        &RtdTopic::single(crate::xl_str!("spawn-failure")).unwrap(),
+        sink,
+    );
     assert!(matches!(
         (result).as_ref().map_err(crate::error::construct::view),
         Err(crate::error::construct::ErrorView::Native { .. })
@@ -1069,7 +1092,10 @@ fn miri_multiplex_spawn_failure_retries_the_same_job_without_a_stale_event() {
     let (_runtime, _server, sink) =
         crate::subscription::tests::connected_sink::<i32>(None, "multiplex-retry");
     source.fail_spawn.store(true, Ordering::Relaxed);
-    let first = source.subscribe(&RtdTopic::single("abandoned").unwrap(), sink.clone());
+    let first = source.subscribe(
+        &RtdTopic::single(crate::xl_str!("abandoned")).unwrap(),
+        sink.clone(),
+    );
     assert!(matches!(
         (first).as_ref().map_err(crate::error::construct::view),
         Err(crate::error::construct::ErrorView::Native { .. })
@@ -1081,7 +1107,7 @@ fn miri_multiplex_spawn_failure_retries_the_same_job_without_a_stale_event() {
         assert!(state.active.is_empty());
         assert_eq!(state.removals, 0);
     }
-    let retry = RtdTopic::single("retry").unwrap();
+    let retry = RtdTopic::single(crate::xl_str!("retry")).unwrap();
     let subscription = source.subscribe(&retry, sink).unwrap();
     assert_eq!(event_rx.recv_timeout(DEADLINE).unwrap(), retry);
     source.request_stop();

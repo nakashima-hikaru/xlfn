@@ -2572,12 +2572,28 @@ fn refresh_data_preserves_every_rtd_scalar_variant_by_column_and_row() {
         RtdUpdate::for_test(201, RtdValue::Number(12.5)),
         RtdUpdate::for_test(202, RtdValue::Integer(-17)),
         RtdUpdate::for_test(203, RtdValue::Boolean(true)),
-        RtdUpdate::for_test(204, RtdValue::String("stream value".to_owned())),
+        RtdUpdate::for_test(
+            204,
+            RtdValue::String(crate::text::XlString::from("stream value")),
+        ),
         RtdUpdate::for_test(205, RtdValue::Error(crate::ExcelError::NotAvailable)),
         RtdUpdate::for_test(206, RtdValue::Empty),
-        RtdUpdate::for_test(207, RtdValue::String(String::new())),
-        RtdUpdate::for_test(208, RtdValue::String("A\0B😀漢".to_owned())),
-        RtdUpdate::for_test(209, RtdValue::String("😀漢".repeat(512))),
+        RtdUpdate::for_test(207, RtdValue::String(crate::text::XlString::new())),
+        RtdUpdate::for_test(
+            208,
+            RtdValue::String(crate::text::XlString::from("A\0B😀漢")),
+        ),
+        RtdUpdate::for_test(
+            209,
+            RtdValue::String(crate::text::XlString::from("😀漢".repeat(512))),
+        ),
+        RtdUpdate::for_test(
+            210,
+            RtdValue::String(crate::text::XlString::from_utf16(vec![
+                u16::from(b'X'),
+                0xD800,
+            ])),
+        ),
     ];
     let mut topic_count = -1;
     let mut array = ptr::null_mut();
@@ -2637,8 +2653,8 @@ fn refresh_data_preserves_every_rtd_scalar_variant_by_column_and_row() {
                     let bstr = value.Anonymous.Anonymous.Anonymous.bstrVal;
                     assert!(!bstr.is_null());
                     let length = SysStringLen(bstr) as usize;
-                    let actual = String::from_utf16_lossy(std::slice::from_raw_parts(bstr, length));
-                    assert_eq!(actual, expected.as_ref());
+                    let actual = std::slice::from_raw_parts(bstr, length);
+                    assert_eq!(actual, expected.as_utf16());
                 }
                 StoredRtdValue::Error(expected) => {
                     assert_eq!(value.Anonymous.Anonymous.vt, VT_ERROR);
@@ -2698,12 +2714,13 @@ fn worksheet_errors_use_automation_scodes() {
 fn direct_bstr_encoding_preserves_exact_utf16_and_terminator() {
     let _apartment = TestComApartment::enter();
     for text in [
-        String::new(),
-        "ASCII\0text".to_owned(),
-        "A\0B😀漢".to_owned(),
-        "漢😀".repeat(1024),
-        "\u{0800}日本語\u{d7ff}\u{e000}\u{ffff}".repeat(147),
-        "漢".repeat(crate::utf16::EXCEL_STRING_LIMIT),
+        crate::text::XlString::new(),
+        crate::text::XlString::from("ASCII\0text"),
+        crate::text::XlString::from("A\0B😀漢"),
+        crate::text::XlString::from("漢😀".repeat(1024)),
+        crate::text::XlString::from("\u{0800}日本語\u{d7ff}\u{e000}\u{ffff}".repeat(147)),
+        crate::text::XlString::repeat_unit('漢' as u16, crate::utf16::EXCEL_STRING_LIMIT),
+        crate::text::XlString::from_utf16(vec![u16::from(b'A'), 0xD800, 0xDC00, 0xD800]),
     ] {
         let mut variant = VARIANT::default();
         // SAFETY: the output is initialized writable storage, owned by this test.
@@ -2714,10 +2731,7 @@ fn direct_bstr_encoding_preserves_exact_utf16_and_terminator() {
             assert_eq!(variant.Anonymous.Anonymous.vt, VT_BSTR);
             let bstr = variant.Anonymous.Anonymous.Anonymous.bstrVal;
             let length = SysStringLen(bstr) as usize;
-            assert_eq!(
-                std::slice::from_raw_parts(bstr, length),
-                text.encode_utf16().collect::<Vec<_>>()
-            );
+            assert_eq!(std::slice::from_raw_parts(bstr, length), text.as_utf16());
             assert_eq!(*bstr.add(length), 0);
             assert_eq!(VariantClear(&mut variant), S_OK);
         }
@@ -2727,11 +2741,14 @@ fn direct_bstr_encoding_preserves_exact_utf16_and_terminator() {
 #[test]
 fn direct_refresh_conversion_failure_keeps_outputs_empty_after_partial_fill() {
     let _apartment = TestComApartment::enter();
-    let valid = RtdUpdate::for_test(1, RtdValue::String("allocated first".to_owned()));
+    let valid = RtdUpdate::for_test(
+        1,
+        RtdValue::String(crate::text::XlString::from("allocated first")),
+    );
     let mut invalid = RtdUpdate::for_test(2, RtdValue::Empty);
     invalid.value = StoredRtdValue::String(
-        "a".repeat(crate::utf16::EXCEL_STRING_LIMIT + 1)
-            .into_boxed_str(),
+        crate::text::XlString::repeat_unit(u16::from(b'a'), crate::utf16::EXCEL_STRING_LIMIT + 1)
+            .into_boxed_xl_str(),
     );
     let mut topic_count = -1;
     let mut array = ptr::dangling_mut();
@@ -2840,7 +2857,7 @@ fn topic_key_from_safearray_preserves_bstr_ownership_and_text_errors() {
                         assert_eq!(key.unwrap(), "topic_日本語💡");
                         continue;
                     }
-                    1 => crate::error::InputError::InvalidUtf16,
+                    1 => crate::error::InputError::Malformed("RTD topic key is not valid UTF-16"),
                     2 => crate::error::InputError::TooLarge {
                         limit: crate::utf16::EXCEL_STRING_LIMIT,
                         actual: units.len(),
@@ -3546,8 +3563,8 @@ fn idispatch_validates_flags_counts_types_and_reversed_arguments() {
 
         let mut topic = VARIANT::default();
         assert_eq!(
-            // SAFETY: `topic` is writable and the string is valid UTF-8.
-            unsafe { write_bstr_variant(&mut topic, "invalid-topic") },
+            // SAFETY: `topic` is writable and the string is valid WTF-16.
+            unsafe { write_bstr_variant(&mut topic, crate::xl_str!("invalid-topic")) },
             S_OK
         );
         let index = 0;
@@ -3690,7 +3707,9 @@ fn idispatch_refresh_transfers_safearray_and_terminate_quiesces_subscription() {
     let prepared = subscriptions
         .prepare(
             &source_handle,
-            RtdTopic::single("dispatch-refresh").unwrap().borrowed(),
+            RtdTopic::single(crate::xl_str!("dispatch-refresh"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let mut initial = connect_subscription_backend(&ensured, 77, *prepared.key());
@@ -3884,7 +3903,9 @@ fn sta_disconnect_returns_before_notification_dispatch_and_termination_drains_cl
         let prepared = subscriptions
             .prepare(
                 &source,
-                RtdTopic::single("sta-disconnect").unwrap().borrowed(),
+                RtdTopic::single(crate::xl_str!("sta-disconnect"))
+                    .unwrap()
+                    .borrowed(),
             )
             .unwrap();
         let mut initial = connect_subscription_backend(&ensured, 1, *prepared.key());
@@ -4400,7 +4421,9 @@ fn sta_subscription_shutdown_dispatches_during_each_disconnect_barrier() {
         let prepared = subscriptions
             .prepare(
                 &source,
-                RtdTopic::single("sta-disconnect").unwrap().borrowed(),
+                RtdTopic::single(crate::xl_str!("sta-disconnect"))
+                    .unwrap()
+                    .borrowed(),
             )
             .unwrap();
         let mut initial = connect_subscription_backend(&ensured, 1, *prepared.key());
@@ -4564,7 +4587,9 @@ fn sta_failed_connect_dispatches_during_rollback_and_rejected_install() {
         let prepared = subscriptions
             .prepare(
                 &source,
-                RtdTopic::single("sta-connect-rollback").unwrap().borrowed(),
+                RtdTopic::single(crate::xl_str!("sta-connect-rollback"))
+                    .unwrap()
+                    .borrowed(),
             )
             .unwrap();
         let key = *prepared.key();
@@ -4630,7 +4655,9 @@ fn connect_dispatch_preflight_failure_never_starts_a_source() {
     let prepared = subscriptions
         .prepare(
             &source,
-            RtdTopic::single("connect-preflight").unwrap().borrowed(),
+            RtdTopic::single(crate::xl_str!("connect-preflight"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let key = *prepared.key();
@@ -4762,7 +4789,9 @@ fn sta_final_remove_dispatches_com_before_ingress_drain_and_coalesces_reentry() 
                 let prepared = subscriptions
                     .prepare(
                         &source,
-                        RtdTopic::single("final-remove").unwrap().borrowed(),
+                        RtdTopic::single(crate::xl_str!("final-remove"))
+                            .unwrap()
+                            .borrowed(),
                     )
                     .unwrap();
                 let mut initial = connect_subscription_backend(&ensured, 1, *prepared.key());
@@ -4943,7 +4972,12 @@ fn repeated_ensure_server_calls_do_not_rearm_subscription_notifications() {
         .unwrap();
 
     let prepared = subscriptions
-        .prepare(&source, RtdTopic::single("ensure-test").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(crate::xl_str!("ensure-test"))
+                .unwrap()
+                .borrowed(),
+        )
         .unwrap();
     let key = *prepared.key();
     prepared.commit();
@@ -5029,7 +5063,12 @@ fn typed_com_port_keeps_mixed_owners_and_rolls_back_failed_value_conversion() {
     assert_eq!(ensured.active.pointer, repeated.active.pointer);
 
     let prepared = subscriptions
-        .prepare(&first, RtdTopic::single("mixed-first").unwrap().borrowed())
+        .prepare(
+            &first,
+            RtdTopic::single(crate::xl_str!("mixed-first"))
+                .unwrap()
+                .borrowed(),
+        )
         .unwrap();
     let mut initial = connect_subscription_backend(&ensured, 81, *prepared.key());
     // SAFETY: the concrete port wrote this initialized numeric VARIANT.
@@ -5043,7 +5082,9 @@ fn typed_com_port_keeps_mixed_owners_and_rolls_back_failed_value_conversion() {
     let prepared = subscriptions
         .prepare(
             &second,
-            RtdTopic::single("mixed-second").unwrap().borrowed(),
+            RtdTopic::single(crate::xl_str!("mixed-second"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let key = *prepared.key();
@@ -5270,7 +5311,9 @@ fn subscription_shutdown_signals_sources_before_draining_deferred_com_disconnect
     let prepared = subscriptions
         .prepare(
             &source,
-            RtdTopic::single("stop-before-drain").unwrap().borrowed(),
+            RtdTopic::single(crate::xl_str!("stop-before-drain"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     let mut initial = connect_subscription_backend(&ensured, 1, *prepared.key());
@@ -5831,7 +5874,9 @@ fn failed_excel_rtd_invocation_rolls_back_subscription_observation() {
     let prepared = subscriptions
         .prepare(
             &source_handle,
-            RtdTopic::single("failed-excel-rtd").unwrap().borrowed(),
+            RtdTopic::single(crate::xl_str!("failed-excel-rtd"))
+                .unwrap()
+                .borrowed(),
         )
         .unwrap();
     static MODULE: [u16; 9] = [8, 67, 58, 92, 116, 46, 120, 108, 108];

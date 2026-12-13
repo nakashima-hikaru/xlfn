@@ -25,7 +25,7 @@ fn explicit(#[excel_arg(default = 1.0, missing = error, blank = default)] value:
 }
 
 #[excel_function]
-fn borrowed(#[excel_arg(default = "fallback", blank = "error")] value: &str) -> String {
+fn borrowed(#[excel_arg(default = xl_str!("fallback"), blank = "error")] value: &XlStr) -> XlString {
     value.to_owned()
 }
 

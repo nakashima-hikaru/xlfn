@@ -1,5 +1,6 @@
 use crate::ExcelError;
 use crate::error::InputError;
+use crate::text::{XlStr, XlString};
 use crate::value::FromExcel;
 use crate::value::raw::{XlValueRef, XlValueType};
 use crate::{XllError, XllResult};
@@ -19,8 +20,8 @@ pub enum RtdValue {
     Boolean(bool),
     /// A signed integer scalar.
     Integer(i32),
-    /// An owned string subject to Excel's UTF-16 limit at publication.
-    String(String),
+    /// An owned WTF-16 string subject to Excel's UTF-16 limit at publication.
+    String(XlString),
     /// An intentional Excel error value.
     Error(ExcelError),
     /// No current RTD value.
@@ -32,7 +33,7 @@ pub(crate) enum StoredRtdValue {
     Number(f64),
     Boolean(bool),
     Integer(i32),
-    String(Box<str>),
+    String(Box<XlStr>),
     Error(ExcelError),
     Empty,
 }
@@ -48,7 +49,7 @@ impl RtdValue {
                 f64::from_excel(value, ARGUMENT.into()).map(Self::Number)
             }
             XlValueType::Boolean => bool::from_excel(value, ARGUMENT.into()).map(Self::Boolean),
-            XlValueType::String => String::from_excel(value, ARGUMENT.into()).map(Self::String),
+            XlValueType::String => XlString::from_excel(value, ARGUMENT.into()).map(Self::String),
             XlValueType::Error => ExcelError::from_excel(value, ARGUMENT.into()).map(Self::Error),
             XlValueType::Missing | XlValueType::Nil => Ok(Self::Empty),
             XlValueType::Multi => return Ok(None),
@@ -69,7 +70,7 @@ impl RtdValue {
             Self::Number(value) if !value.is_finite() => Err(XllError::domain(
                 crate::error::DomainErrorCode::InvalidInput,
             )),
-            Self::String(value) => validate_rtd_string(value),
+            Self::String(value) => validate_rtd_xl_str(value.as_xl_str()),
             _ => Ok(()),
         }
     }
@@ -80,7 +81,7 @@ impl RtdValue {
             Self::Number(value) => StoredRtdValue::Number(value),
             Self::Boolean(value) => StoredRtdValue::Boolean(value),
             Self::Integer(value) => StoredRtdValue::Integer(value),
-            Self::String(value) => StoredRtdValue::String(value.into_boxed_str()),
+            Self::String(value) => StoredRtdValue::String(value.into_boxed_xl_str()),
             Self::Error(value) => StoredRtdValue::Error(value),
             Self::Empty => StoredRtdValue::Empty,
         })
@@ -93,15 +94,15 @@ impl From<StoredRtdValue> for RtdValue {
             StoredRtdValue::Number(value) => Self::Number(value),
             StoredRtdValue::Boolean(value) => Self::Boolean(value),
             StoredRtdValue::Integer(value) => Self::Integer(value),
-            StoredRtdValue::String(value) => Self::String(value.into_string()),
+            StoredRtdValue::String(value) => Self::String(XlString::from(value)),
             StoredRtdValue::Error(value) => Self::Error(value),
             StoredRtdValue::Empty => Self::Empty,
         }
     }
 }
 
-pub(super) fn validate_rtd_string(value: &str) -> XllResult<()> {
-    crate::utf16::validate_utf16_limit(value, "RTD value", crate::utf16::EXCEL_STRING_LIMIT)
+pub(super) fn validate_rtd_xl_str(value: &XlStr) -> XllResult<()> {
+    crate::utf16::validate_xl_str_limit(value, "RTD value", crate::utf16::EXCEL_STRING_LIMIT)
 }
 
 impl TryFrom<crate::value::ExcelValue> for RtdValue {
@@ -191,15 +192,21 @@ impl IntoRtdValue for crate::value::ExcelSerialDate {
     }
 }
 
-impl IntoRtdValue for String {
+impl IntoRtdValue for XlString {
     fn into_rtd_value(self) -> XllResult<RtdValue> {
         Ok(RtdValue::String(self))
     }
 }
 
-impl IntoRtdValue for &str {
+impl IntoRtdValue for &XlStr {
     fn into_rtd_value(self) -> XllResult<RtdValue> {
         Ok(RtdValue::String(self.to_owned()))
+    }
+}
+
+impl IntoRtdValue for std::borrow::Cow<'_, XlStr> {
+    fn into_rtd_value(self) -> XllResult<RtdValue> {
+        Ok(RtdValue::String(self.into_owned()))
     }
 }
 
@@ -277,7 +284,7 @@ mod tests {
                     },
                     xltype: XLTYPE_STR,
                 },
-                RtdValue::String("日💡".to_owned()),
+                RtdValue::String(XlString::from("日💡")),
             ),
             (
                 XLOPER12::error(ExcelError::NotAvailable.code()),
@@ -296,6 +303,17 @@ mod tests {
         let mut surrogate = [1, 0xd800];
         let mut oversized = vec![0_u16; crate::utf16::EXCEL_STRING_LIMIT + 2];
         oversized[0] = crate::utf16::EXCEL_STRING_LIMIT as u16 + 1;
+        // Unpaired surrogates are preserved verbatim as WTF-16.
+        let surrogate_raw = XLOPER12 {
+            value: XLOPER12Value {
+                string: surrogate.as_mut_ptr(),
+            },
+            xltype: XLTYPE_STR,
+        };
+        assert_eq!(
+            decode(&surrogate_raw).unwrap(),
+            Some(RtdValue::String(XlString::from_utf16(vec![0xd800])))
+        );
         let cases = [
             (XLOPER12::number(f64::INFINITY), InputError::NonFinite),
             (
@@ -311,15 +329,6 @@ mod tests {
                     expected: "worksheet value",
                     actual: XlValueType::Flow,
                 },
-            ),
-            (
-                XLOPER12 {
-                    value: XLOPER12Value {
-                        string: surrogate.as_mut_ptr(),
-                    },
-                    xltype: XLTYPE_STR,
-                },
-                InputError::InvalidUtf16,
             ),
             (
                 XLOPER12 {
@@ -468,10 +477,10 @@ mod tests {
             RtdValue::Boolean(true)
         );
         assert_eq!(
-            ExcelCellOutput::String("px".to_owned())
+            ExcelCellOutput::String(XlString::from("px"))
                 .into_rtd_value()
                 .unwrap(),
-            RtdValue::String("px".to_owned())
+            RtdValue::String(XlString::from("px"))
         );
         assert_eq!(
             ExcelCellOutput::Error(ExcelError::Value)
@@ -484,8 +493,8 @@ mod tests {
             RtdValue::Empty
         );
         assert_eq!(
-            RtdValue::from(ExcelCellValue::String("ok".to_owned())),
-            RtdValue::String("ok".to_owned())
+            RtdValue::from(ExcelCellValue::String(XlString::from("ok"))),
+            RtdValue::String(XlString::from("ok"))
         );
         assert!(
             ExcelCellOutput::Number(f64::NAN)
@@ -494,7 +503,7 @@ mod tests {
                 .into_stored()
                 .is_err()
         );
-        let too_long = "a".repeat(crate::utf16::EXCEL_STRING_LIMIT + 1);
+        let too_long = XlString::repeat_unit(b'a' as u16, crate::utf16::EXCEL_STRING_LIMIT + 1);
         assert!(
             ExcelCellValue::String(too_long)
                 .into_rtd_value()

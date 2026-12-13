@@ -181,6 +181,10 @@ pub(crate) fn observe_handle<E: crate::RtdSubscription, C: crate::RtdSourceCatal
 }
 
 #[cfg(all(not(target_os = "windows"), feature = "handles"))]
+#[allow(
+    clippy::extra_unused_type_parameters,
+    reason = "matches the Windows observe_handle signature"
+)]
 pub(crate) fn observe_handle<E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>>(
     _: &FormulaLifetimeBackend,
     _: &'static ExportIngress,

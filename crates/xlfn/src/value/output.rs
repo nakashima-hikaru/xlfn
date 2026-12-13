@@ -32,8 +32,7 @@ pub trait ExcelCellSink {
         Ok(())
     }
     fn push_bool(&mut self, value: bool) -> XllResult<()>;
-    fn push_str(&mut self, value: &str) -> XllResult<()>;
-    fn push_string(&mut self, value: String) -> XllResult<()>;
+    fn push_xl_str(&mut self, value: &crate::text::XlStr) -> XllResult<()>;
     fn push_error(&mut self, value: crate::ExcelError) -> XllResult<()>;
 }
 
@@ -51,7 +50,7 @@ impl<T> DetachedNumeric<T> {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be converted into an Excel return value",
     label = "`{Self}` does not implement `IntoExcel`",
-    note = "implement `IntoExcel` for `{Self}` or return a supported type (e.g. `f64`, `bool`, `String`, `ExcelError`, or a custom handle)"
+    note = "implement `IntoExcel` for `{Self}` or return a supported type (e.g. `f64`, `bool`, `XlString`, `&XlStr`, `ExcelError`, or a custom handle)"
 )]
 pub trait IntoExcel {
     /// Converts one value, rejecting invalid numbers and application inputs.

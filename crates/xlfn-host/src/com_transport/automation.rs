@@ -2,9 +2,10 @@ use crate::refresh_array::ArrayApi;
 use crate::win32::{
     E_FAIL, E_INVALIDARG, E_OUTOFMEMORY, E_POINTER, S_OK, SAFEARRAY, SAFEARRAYBOUND,
     SafeArrayAccessData, SafeArrayCreate, SafeArrayDestroy, SafeArrayUnaccessData,
-    SysAllocStringLen, SysFreeString, VARIANT,
+    SysAllocStringLen, VARIANT,
 };
 use std::ptr::{self, NonNull};
+use xlfn_common::XlStr;
 
 const VT_BOOL: u16 = crate::win32::VT_BOOL as u16;
 const VT_BSTR: u16 = crate::win32::VT_BSTR as u16;
@@ -19,50 +20,28 @@ const VT_VARIANT: u16 = crate::win32::VT_VARIANT as u16;
 /// # Safety
 /// A non-null `result` must be writable and must not own a resource; the
 /// caller receives ownership of the resulting VARIANT only on success.
-pub unsafe fn write_bstr_variant(result: *mut VARIANT, value: &str) -> i32 {
+pub unsafe fn write_bstr_variant(result: *mut VARIANT, value: &XlStr) -> i32 {
     if result.is_null() {
         return E_POINTER;
     }
-    let length = xlfn_common::utf16_code_units(value);
-    if length > xlfn_common::EXCEL_STRING_LIMIT {
+    let units = value.as_utf16();
+    if units.len() > xlfn_common::EXCEL_STRING_LIMIT {
         return E_INVALIDARG;
     }
 
-    // SAFETY: a null source requests an uninitialized BSTR with exactly this
-    // many code units plus its terminator. The validated Excel limit fits u32.
-    let bstr = unsafe { SysAllocStringLen(ptr::null(), length as u32) };
+    let source = if units.is_empty() {
+        ptr::null()
+    } else {
+        units.as_ptr()
+    };
+    // SAFETY: `source` is null for empty strings or points to `units.len()`
+    // readable UTF-16 code units. The validated Excel limit fits u32.
+    let bstr = unsafe { SysAllocStringLen(source, units.len() as u32) };
     // The generated BSTR alias is const-qualified, but this allocation is new
     // writable storage exclusively owned by this function.
     let Some(bstr) = NonNull::new(bstr.cast_mut()) else {
         return E_OUTOFMEMORY;
     };
-    let owner = std::mem::DropGuard::new(bstr, |bstr| {
-        // SAFETY: this guard owns the allocation until the completed VARIANT
-        // receives it; unwind before transfer frees it exactly once.
-        unsafe { SysFreeString(bstr.as_ptr()) };
-    });
-    if value.len() == length {
-        // Equal UTF-8 and UTF-16 lengths prove ASCII for a valid Rust str.
-        for (index, &byte) in value.as_bytes().iter().enumerate() {
-            // SAFETY: the byte count equals the allocated code-unit count.
-            // Write directly without borrowing uninitialized BSTR contents.
-            unsafe { bstr.as_ptr().wrapping_add(index).write(u16::from(byte)) };
-        }
-    } else if value.len() == length * 3 {
-        // Equality with three UTF-8 bytes per UTF-16 unit proves that every
-        // scalar is one three-byte BMP code point.
-        for (index, unit) in xlfn_common::fixed_bmp_units(value).enumerate() {
-            // SAFETY: this iterator yields the exact allocated unit count,
-            // leaving the allocator's trailing terminator untouched.
-            unsafe { bstr.as_ptr().wrapping_add(index).write(unit) };
-        }
-    } else {
-        for (index, unit) in value.encode_utf16().enumerate() {
-            // SAFETY: checked_utf16_len counted this same immutable string, so
-            // every write is in bounds. The allocator's terminator is retained.
-            unsafe { bstr.as_ptr().wrapping_add(index).write(unit) };
-        }
-    }
 
     let mut variant = VARIANT::default();
     variant.Anonymous.Anonymous.vt = VT_BSTR;
@@ -71,7 +50,6 @@ pub unsafe fn write_bstr_variant(result: *mut VARIANT, value: &str) -> i32 {
     // SAFETY: the caller guarantees that `result` points to writable VARIANT
     // output storage. Ownership of `bstr` transfers into the written VARIANT.
     unsafe { *result = variant };
-    let _ = std::mem::DropGuard::dismiss(owner);
 
     S_OK
 }
@@ -82,7 +60,7 @@ pub enum VariantValue<'a> {
     Number(f64),
     Boolean(bool),
     Integer(i32),
-    Text(&'a str),
+    Text(&'a XlStr),
     ErrorCode(i32),
     Empty,
 }

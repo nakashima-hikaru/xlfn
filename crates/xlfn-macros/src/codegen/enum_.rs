@@ -150,7 +150,13 @@ pub(crate) fn expand_excel_enum(input: DeriveInput) -> syn::Result<proc_macro2::
     };
     let outputs = variants
         .iter()
-        .map(|(variant, name)| quote!(Self::#variant => #name))
+        .map(|(variant, name)| {
+            let units = name
+                .encode_utf16()
+                .map(|unit| quote!(#unit))
+                .collect::<Vec<_>>();
+            quote!(Self::#variant => #krate::text::XlStr::from_utf16(&[#(#units),*]))
+        })
         .collect::<Vec<_>>();
     let identities = variants
         .iter()
@@ -165,7 +171,7 @@ pub(crate) fn expand_excel_enum(input: DeriveInput) -> syn::Result<proc_macro2::
                 __value: #krate::value::raw::XlValueRef<'__xlfn_call>,
                 __argument: #krate::value::ArgumentName,
             ) -> #krate::error::XllResult<Self> {
-                let __text = __value.as_str().map_err(|error| error.with_argument(__argument))?.with_argument(__argument);
+                let __text = __value.as_str().map_err(|error| error.with_argument(__argument))?;
                 #matcher
                 ::core::result::Result::Err(#krate::__private::v1::unknown_enum_error(
                     __text,
@@ -207,7 +213,7 @@ pub(crate) fn expand_excel_enum(input: DeriveInput) -> syn::Result<proc_macro2::
                 let __text = match self {
                     #(#outputs,)*
                 };
-                __sink.push_str(__text)
+                __sink.push_xl_str(__text)
             }
         }
 

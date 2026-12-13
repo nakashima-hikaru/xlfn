@@ -129,7 +129,7 @@ fn miri_failed_runtime_server_owner_keeps_publish_core_through_fallback_disconne
     let prepared = runtime
         .prepare(
             &source,
-            crate::subscription::RtdTopic::single("abandoned-runtime")
+            crate::subscription::RtdTopic::single(crate::xl_str!("abandoned-runtime"))
                 .unwrap()
                 .borrowed(),
         )
@@ -256,7 +256,7 @@ fn production_disconnect_releases_export_admission_after_source_stop() {
     let prepared = runtime
         .prepare(
             &source,
-            crate::subscription::RtdTopic::single("stop-before-export-drain")
+            crate::subscription::RtdTopic::single(crate::xl_str!("stop-before-export-drain"))
                 .unwrap()
                 .borrowed(),
         )
@@ -319,7 +319,7 @@ fn miri_publisher_panic_preserves_the_joined_runtime_and_reports_cleanup_failure
         SubscriptionRuntime::<crate::excel_rtd::RtdSubscriptionHost, _>::with_sources_for_internal(
             fixture.finish(),
         );
-    let topic = crate::subscription::RtdTopic::single("publisher-panic").unwrap();
+    let topic = crate::subscription::RtdTopic::single(crate::xl_str!("publisher-panic")).unwrap();
     runtime.prepare(&source, topic.borrowed()).unwrap().commit();
     assert!(!runtime.catalog.lock().entries.is_empty());
     runtime.panic_publisher_for_test();

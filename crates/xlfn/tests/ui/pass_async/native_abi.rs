@@ -19,7 +19,7 @@ impl Addin for TestAddin {
 }
 
 #[excel_function]
-async fn native(#[excel_arg(native)] number: f64, #[excel_arg(native)] enabled: bool, #[excel_arg(native)] count: i32, #[excel_arg(native)] text: String) -> f64 {
+async fn native(#[excel_arg(native)] number: f64, #[excel_arg(native)] enabled: bool, #[excel_arg(native)] count: i32, #[excel_arg(native)] text: XlString) -> f64 {
     std::future::ready(()).await;
     number + f64::from(count) + if enabled { text.len() as f64 } else { 0.0 }
 }
@@ -29,7 +29,7 @@ async fn strict(
     #[excel_arg(strict)] number: f64,
     #[excel_arg(strict)] enabled: bool,
     #[excel_arg(strict)] count: i32,
-    #[excel_arg(strict)] text: String,
+    #[excel_arg(strict)] text: XlString,
 ) -> f64 {
     native(number, enabled, count, text).await
 }

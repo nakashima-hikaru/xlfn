@@ -57,7 +57,7 @@ impl SubscriptionCatalog {
         self.entries.clear();
     }
 
-    pub(crate) fn find_identity<Part: AsRef<str>>(
+    pub(crate) fn find_identity<Part: AsRef<crate::text::XlStr>>(
         &self,
         source_id: SourceId,
         topic: &BorrowedTopicParts<'_, Part>,
@@ -78,7 +78,7 @@ impl SubscriptionCatalog {
         Ok(None)
     }
 
-    pub(super) fn insert_pending<Part: AsRef<str>>(
+    pub(super) fn insert_pending<Part: AsRef<crate::text::XlStr>>(
         &mut self,
         runtime_id: u64,
         source_id: SourceHandleId,

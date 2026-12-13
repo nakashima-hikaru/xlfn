@@ -173,19 +173,16 @@ impl<'call> XlValueRef<'call> {
         <bool as FromExcel>::from_excel(self, "<array cell>".into())
     }
 
-    /// Borrows the Excel UTF-16 string without decoding its payload.
+    /// Borrows the Excel WTF-16 string without scanning or copying its payload.
     #[inline]
-    pub fn as_str(self) -> XllResult<XlStrRef<'call>> {
-        self.as_str_with_argument("<array cell>")
+    pub fn as_str(self) -> XllResult<&'call crate::text::XlStr> {
+        self.xl_str("<array cell>")
     }
 
-    /// Borrows a string and uses `argument` in subsequent decode errors.
+    /// Borrows a WTF-16 string using `argument` for type or pointer diagnostics.
     #[inline]
-    pub(crate) fn as_str_with_argument(self, argument: &'static str) -> XllResult<XlStrRef<'call>> {
-        Ok(XlStrRef {
-            utf16: self.utf16(argument)?,
-            argument,
-        })
+    pub(crate) fn xl_str(&self, argument: &'static str) -> XllResult<&'call crate::text::XlStr> {
+        self.utf16(argument).map(crate::text::XlStr::from_utf16)
     }
 
     /// Returns whether this is a blank cell rather than an omitted argument.
@@ -262,49 +259,6 @@ impl<'call> XlValueRef<'call> {
             ));
         }
         Ok(array)
-    }
-}
-
-/// A borrowed Excel string. Equality compares its UTF-16 code units;
-/// the originating argument name is retained only for conversion diagnostics.
-#[derive(Clone, Copy, Debug)]
-pub struct XlStrRef<'call> {
-    utf16: &'call [u16],
-    argument: &'static str,
-}
-
-impl PartialEq for XlStrRef<'_> {
-    #[inline]
-    fn eq(&self, other: &Self) -> bool {
-        self.utf16 == other.utf16
-    }
-}
-
-impl Eq for XlStrRef<'_> {}
-
-impl<'call> XlStrRef<'call> {
-    /// Attaches diagnostic context for later UTF-16 decoding.
-    /// Equality and the borrowed code units are unchanged.
-    pub const fn with_argument(mut self, argument: crate::value::ArgumentName) -> Self {
-        self.argument = argument.as_str();
-        self
-    }
-
-    /// Returns the borrowed UTF-16 code units without the Excel length prefix.
-    #[must_use]
-    #[inline]
-    pub const fn as_utf16(self) -> &'call [u16] {
-        self.utf16
-    }
-
-    /// Decodes each Unicode character, preserving malformed surrogate errors.
-    pub fn chars(self) -> impl Iterator<Item = Result<char, std::char::DecodeUtf16Error>> + 'call {
-        char::decode_utf16(self.utf16.iter().copied())
-    }
-
-    /// Decodes into owned UTF-8, rejecting malformed UTF-16.
-    pub fn try_to_string(self) -> XllResult<String> {
-        crate::utf16::decode_owned(self.utf16, self.argument)
     }
 }
 
@@ -721,17 +675,14 @@ mod tests {
             .map(|value| XlValueRef::from_array_cell(value).unwrap());
         let left = left
             .as_str()
-            .map(|text| text.with_argument("left".into()))
             .map_err(|error| error.with_argument("left"))
             .unwrap();
         let same = same
             .as_str()
-            .map(|text| text.with_argument("right".into()))
             .map_err(|error| error.with_argument("right"))
             .unwrap();
         let different = different
             .as_str()
-            .map(|text| text.with_argument("left".into()))
             .map_err(|error| error.with_argument("left"))
             .unwrap();
 
@@ -740,7 +691,7 @@ mod tests {
     }
 
     #[test]
-    fn borrowed_string_equality_preserves_conversion_diagnostics() {
+    fn borrowed_string_equality_preserves_unpaired_surrogates() {
         let mut invalid_utf16 = [1_u16, 0xd800];
         let raw = XLOPER12 {
             value: XLOPER12Value {
@@ -751,24 +702,19 @@ mod tests {
         let value = XlValueRef::from_array_cell(&raw).unwrap();
         let left = value
             .as_str()
-            .map(|text| text.with_argument("left".into()))
             .map_err(|error| error.with_argument("left"))
             .unwrap();
         let right = value
             .as_str()
-            .map(|text| text.with_argument("right".into()))
             .map_err(|error| error.with_argument("right"))
             .unwrap();
 
         assert_eq!(left, right);
-        for (value, expected) in [(left, "left"), (right, "right")] {
-            assert!(
-                matches!((value.try_to_string()).as_ref().map_err(crate::error::construct::view),
-                    Err(crate::error::construct::ErrorView::Input {
-                        argument,
-                        reason: InputError::InvalidUtf16,
-                    }) if argument == expected
-                )
+        for value in [left, right] {
+            assert_eq!(value.as_utf16(), &[0xd800]);
+            assert_eq!(
+                value.try_to_string().unwrap_err().unpaired_surrogate(),
+                0xd800
             );
         }
     }
@@ -970,14 +916,11 @@ mod tests {
             array.cells().next().unwrap().value_type(),
             XlValueType::String
         );
-        assert!(matches!(
-            (array.get(0, 0).unwrap().as_str().unwrap().try_to_string())
-                .as_ref()
-                .map_err(crate::error::construct::view),
-            Err(crate::error::construct::ErrorView::Input {
-                reason: InputError::InvalidUtf16,
-                ..
-            })
-        ));
+        let text = array.get(0, 0).unwrap().as_str().unwrap();
+        assert_eq!(text.as_utf16(), &[0xd800]);
+        assert_eq!(
+            text.try_to_string().unwrap_err().unpaired_surrogate(),
+            0xd800
+        );
     }
 }

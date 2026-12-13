@@ -25,7 +25,7 @@ fn multiplexed_source_accepts_an_owned_non_sync_job_without_starting_it() {
         serve(context, state.get())
     })
     .with_topic_validator(|topic| {
-        if topic.part(0) == Some("metric") {
+        if topic.part(0).is_some_and(|part| part == "metric") {
             Ok(())
         } else {
             Err(XllError::OVERLOADED)

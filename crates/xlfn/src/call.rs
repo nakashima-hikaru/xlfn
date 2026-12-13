@@ -3,33 +3,24 @@
 //! Invocation storage owns permits and the scratch scope borrowed by
 //! synchronous input conversion. Its call lifetime is generative, so values
 //! containing that lifetime cannot escape the generated Excel call. The scratch
-//! allocator deliberately exposes only operations whose results are either
-//! borrowed strings or `Copy` slices; arbitrary destructor-bearing values do
-//! not belong in this call-local storage.
+//! allocator deliberately exposes only operations whose results are `Copy`
+//! slices; arbitrary destructor-bearing values do not belong in this call-local
+//! storage.
 
 use crate::XllResult;
 #[cfg(feature = "handles")]
 use ghost_cell::GhostCell;
 use ghost_cell::GhostToken;
-use std::cell::{Cell, OnceCell};
+use std::cell::Cell;
 use std::marker::PhantomData;
-use std::mem::ManuallyDrop;
 use std::panic::AssertUnwindSafe;
 
-const LARGE_TYPED_COLLECTION_BYTES: usize = 64 * 1024;
-const LARGE_COLLECTION_TEXT_CAPACITY: usize = 64 * 1024;
-const INLINE_TEXT_CAPACITY: usize = 23;
 const MAX_CALL_SCRATCH_BYTES: usize = crate::value::MAX_ARRAY_BYTES;
 
 pub(crate) struct CallScratch {
     arena: AssertUnwindSafe<bumpalo::Bump>,
     // A panic may leave a conservative charge, but cannot invalidate a borrow.
     requested_bytes: AssertUnwindSafe<Cell<usize>>,
-    strings: AssertUnwindSafe<OnceCell<Box<bumpalo::Bump>>>,
-    large_collection: AssertUnwindSafe<Cell<bool>>,
-    // Only new_inline initializes this slot: it never owns a heap allocation.
-    // ManuallyDrop avoids adding a destructor to every call, including numbers.
-    inline_text: AssertUnwindSafe<OnceCell<ManuallyDrop<smol_str::SmolStr>>>,
 }
 
 impl CallScratch {
@@ -37,9 +28,6 @@ impl CallScratch {
         Self {
             arena: AssertUnwindSafe(bumpalo::Bump::new()),
             requested_bytes: AssertUnwindSafe(Cell::new(0)),
-            strings: AssertUnwindSafe(OnceCell::new()),
-            large_collection: AssertUnwindSafe(Cell::new(false)),
-            inline_text: AssertUnwindSafe(OnceCell::new()),
         }
     }
 
@@ -57,56 +45,6 @@ impl CallScratch {
     #[cfg(test)]
     pub(crate) fn allocated_bytes(&self) -> usize {
         self.arena.allocated_bytes()
-            + self
-                .strings
-                .get()
-                .map_or(0, |strings| strings.allocated_bytes())
-    }
-
-    pub(crate) fn decode_utf16<'call>(
-        &'call self,
-        units: &[u16],
-        argument: &'static str,
-    ) -> XllResult<&'call str> {
-        if units.is_empty() {
-            return Ok("");
-        }
-        let decoder = crate::utf16::Utf16Decoder::new(units);
-        if decoder.utf8_len() <= INLINE_TEXT_CAPACITY && self.inline_text.get().is_none() {
-            let mut buffer = [std::mem::MaybeUninit::uninit(); INLINE_TEXT_CAPACITY];
-            let text = decoder.decode_into(&mut buffer, argument)?;
-            // Decode is pure and this call-local cell is non-Sync. Retain the
-            // inserted borrow directly rather than discarding initialization
-            // and reconstructing its success with another get/unwrap.
-            let stored = self
-                .inline_text
-                .get_or_init(|| ManuallyDrop::new(smol_str::SmolStr::new_inline(text)));
-            return Ok(stored.as_str());
-        }
-        self.charge(decoder.utf8_len())?;
-        // Scalar and small collection text share the primary arena. A large
-        // typed collection can fill a matrix-sized chunk before its first
-        // string, so text that cannot use the inline slot gets a separate
-        // arena in that case. Its bounded initial capacity avoids a chain of
-        // tiny growing chunks; numeric-only collections never create it.
-        // Both arenas live until scope teardown.
-        let strings = if self.large_collection.get() {
-            if self.strings.get().is_none() {
-                let arena = bumpalo::Bump::try_with_capacity(LARGE_COLLECTION_TEXT_CAPACITY)
-                    .map_err(|_| crate::XllError::OVERLOADED)?;
-                let _ = self.strings.set(Box::new(arena));
-            }
-            self.strings
-                .get()
-                .expect("initialized string arena")
-                .as_ref()
-        } else {
-            &self.arena.0
-        };
-        let output = strings
-            .try_alloc_slice_fill_with(decoder.utf8_len(), |_| std::mem::MaybeUninit::uninit())
-            .map_err(|_| crate::XllError::OVERLOADED)?;
-        decoder.decode_into(output, argument)
     }
 
     pub(crate) fn collect_copy<T: Copy>(
@@ -118,9 +56,6 @@ impl CallScratch {
             len.checked_mul(std::mem::size_of::<T>())
                 .ok_or(crate::XllError::OVERLOADED)?,
         )?;
-        if len.saturating_mul(std::mem::size_of::<T>()) >= LARGE_TYPED_COLLECTION_BYTES {
-            self.large_collection.set(true);
-        }
         let mut values = std::vec::Vec::new_in(BumpAllocator(&self.arena.0));
         values
             .try_reserve_exact(len)
@@ -384,8 +319,6 @@ pub(crate) fn with_excel_callback_scope_and_call<A: crate::Addin, R>(
 
 #[cfg(test)]
 mod scratch_tests {
-    use super::{CallScratch, LARGE_TYPED_COLLECTION_BYTES};
-
     #[cfg(feature = "handles")]
     #[test]
     fn miri_ghostcell_repeated_domain_registration_retains_one_permit() {
@@ -405,9 +338,8 @@ mod scratch_tests {
     #[test]
     fn ghostcell_storage_preserves_layout_budget() {
         use std::mem::size_of;
-        // The scope includes the service read and cached error. The decode
-        // context now borrows that storage instead of carrying a second owner.
-        assert_eq!(size_of::<super::CallStorage<'_, '_>>(), 136);
+        // Removing UTF-8 scratch decoding shrinks invocation storage further.
+        assert!(size_of::<super::CallStorage<'_, '_>>() <= 96);
         assert_eq!(size_of::<ghost_cell::GhostToken<'_>>(), 0);
         assert_eq!(size_of::<super::HandleDomainWitness<'_>>(), 16);
         assert!(size_of::<crate::value::DecodeCallContext<'_, '_>>() <= 80);
@@ -416,113 +348,6 @@ mod scratch_tests {
         );
         static_assertions::assert_not_impl_any!(super::CallStorage<'static, 'static>: Send, Sync);
         static_assertions::assert_not_impl_any!(crate::value::DecodeCallContext<'static, 'static>: Send, Sync);
-    }
-
-    #[test]
-    fn miri_inline_text_preserves_earlier_borrows_across_later_decodes() {
-        let scratch = CallScratch::new();
-        let first = scratch
-            .decode_utf16(&[0x65e5, 0xd83d, 0xdca1], "first")
-            .unwrap();
-        assert!(!scratch.inline_text.get().unwrap().is_heap_allocated());
-        assert_eq!(scratch.arena.allocated_bytes(), 0);
-        let second = scratch.decode_utf16(&[b'x' as u16; 23], "second").unwrap();
-        let long = scratch.decode_utf16(&[b'y' as u16; 24], "long").unwrap();
-        let length = LARGE_TYPED_COLLECTION_BYTES / std::mem::size_of::<u64>();
-        scratch
-            .collect_copy(length, |index| Ok(index as u64))
-            .unwrap();
-        let later = scratch.decode_utf16(&[b'z' as u16; 23], "later").unwrap();
-        assert_eq!(first, "日💡");
-        assert_eq!(second, "x".repeat(23));
-        assert_eq!(long, "y".repeat(24));
-        assert_eq!(later, "z".repeat(23));
-    }
-
-    #[test]
-    fn inline_text_uses_utf8_bytes_and_does_not_publish_invalid_utf16() {
-        for text in ["", "a", "aé日💡", "éééééééééééx", "日".repeat(8).as_str()] {
-            let scratch = CallScratch::new();
-            let units = text.encode_utf16().collect::<Vec<_>>();
-            assert_eq!(scratch.decode_utf16(&units, "text").unwrap(), text);
-            assert_eq!(
-                scratch.inline_text.get().is_some(),
-                !text.is_empty() && text.len() <= 23
-            );
-        }
-        let scratch = CallScratch::new();
-        assert_eq!(scratch.decode_utf16(&[], "empty").unwrap(), "");
-        assert!(scratch.inline_text.get().is_none());
-        assert!(scratch.decode_utf16(&[0xd800], "bad").is_err());
-        assert!(scratch.inline_text.get().is_none());
-        assert_eq!(scratch.decode_utf16(&[0x41], "valid").unwrap(), "A");
-    }
-
-    #[test]
-    fn miri_large_numeric_collection_keeps_first_short_text_inline() {
-        let scratch = CallScratch::new();
-        let length = LARGE_TYPED_COLLECTION_BYTES / std::mem::size_of::<u64>();
-        let values = scratch
-            .collect_copy(length, |index| Ok(index as u64))
-            .unwrap();
-        assert_eq!(values.last(), Some(&((length - 1) as u64)));
-        assert!(scratch.strings.get().is_none());
-        assert!(scratch.decode_utf16(&[0xd800], "invalid").is_err());
-        assert!(scratch.inline_text.get().is_none());
-        assert!(scratch.strings.get().is_none());
-        let first = scratch
-            .decode_utf16(&[0x65e5, 0xd83d, 0xdca1], "first")
-            .unwrap();
-        assert!(scratch.inline_text.get().is_some());
-        assert!(scratch.strings.get().is_none());
-        let later = scratch.decode_utf16(&[b'x' as u16; 24], "later").unwrap();
-        assert!(scratch.strings.get().is_some());
-        assert_eq!(first, "日💡");
-        assert_eq!(later, "x".repeat(24));
-        assert_eq!(values[length - 1], (length - 1) as u64);
-    }
-
-    #[test]
-    fn strings_stay_borrowable_when_large_collection_changes_text_storage() {
-        let scratch = CallScratch::new();
-        let small = scratch
-            .decode_utf16(&[b'o' as u16, b'k' as u16], "small")
-            .unwrap();
-        assert!(scratch.strings.get().is_none());
-        let length = LARGE_TYPED_COLLECTION_BYTES / std::mem::size_of::<u64>();
-        let values = scratch
-            .collect_copy(length, |index| Ok(index as u64))
-            .unwrap();
-        let large = scratch
-            .decode_utf16(&[0x65e5, 0xd83d, 0xdca1], "large")
-            .unwrap();
-        assert!(scratch.strings.get().is_some());
-        assert_eq!(small, "ok");
-        assert_eq!(large, "日💡");
-        assert_eq!(values[length - 1], (length - 1) as u64);
-    }
-
-    proptest::proptest! {
-        #[test]
-        fn scratch_decoding_matches_standard_utf16(
-            units in proptest::collection::vec(proptest::prelude::any::<u16>(), 0..256),
-        ) {
-            let scratch = CallScratch::new();
-            let actual = scratch.decode_utf16(&units, "text");
-            match String::from_utf16(&units) {
-                Ok(expected) => proptest::prop_assert_eq!(actual.unwrap(), expected),
-                Err(_) => proptest::prop_assert!(matches!((actual).as_ref().map_err(crate::error::construct::view), Err(crate::error::construct::ErrorView::Input {
-                    argument: "text", reason: crate::error::InputError::InvalidUtf16,
-                })), "invalid UTF-16 must retain its argument and error kind"),
-            }
-        }
-
-        #[test]
-        fn scratch_decoding_round_trips_valid_unicode(text in ".{0,256}") {
-            let units = text.encode_utf16().collect::<Vec<_>>();
-            let scratch = CallScratch::new();
-            proptest::prop_assert_eq!(scratch.decode_utf16(&units, "text").unwrap(), text);
-        }
     }
 }
 

@@ -1,7 +1,6 @@
 use xlfn::prelude::*;
 use xlfn::value::{Column, ExcelInputIdentity, FromExcel, InputIdentityEncoder, PrepareExcel, Row, convert};
-use xlfn::value::raw::{XlStrRef};
-use xlfn::value::raw::{XlValueRef};
+use xlfn::value::raw::XlValueRef;
 
 struct CollectionConversionAddin;
 
@@ -89,11 +88,11 @@ impl<'call> FromExcel<'call> for NumericColumn {
     }
 }
 
-struct TextRow<'call>(Row<XlStrRef<'call>>);
+struct TextRow<'call>(Row<&'call XlStr>);
 
 impl<'call> FromExcel<'call> for TextRow<'call> {
     fn from_excel(value: XlValueRef<'call>, argument: xlfn::value::ArgumentName) -> XllResult<Self> {
-        convert::row(value, argument, |value, argument| value.as_str().map(|text| text.with_argument(argument)).map_err(|error| error.with_argument(argument))).map(Self)
+        convert::row(value, argument, |value, argument| value.as_str().map_err(|error| error.with_argument(argument))).map(Self)
     }
 }
 

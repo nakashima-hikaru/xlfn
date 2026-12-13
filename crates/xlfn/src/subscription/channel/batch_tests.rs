@@ -127,7 +127,7 @@ fn miri_batch_budget_rejection_rolls_back_the_source_and_preserves_every_value()
     second.close();
     third.close();
 
-    let bytes = value_bytes(&StoredRtdValue::String("x".into()));
+    let bytes = value_bytes(&StoredRtdValue::String(crate::xl_str!("x").into()));
     let limited = Arc::new(Channel::with_budgets(
         RtdFifo::new(NonZeroUsize::new(2).unwrap()),
         BudgetPair::new(
@@ -137,7 +137,7 @@ fn miri_batch_budget_rejection_rolls_back_the_source_and_preserves_every_value()
             Arc::new(ChannelBudget::runtime(RtdLimits::standard())),
         ),
     ));
-    let sender = Channel::sender::<String>(&limited);
+    let sender = Channel::sender::<crate::text::XlString>(&limited);
     assert!(matches!(
         sender.try_send_batch(["x".into(), "y".into()]),
         Err(RtdBatchSendError::Full(_))
@@ -154,13 +154,13 @@ fn batch_latest_coalesces_atomically_and_returns_its_full_input_on_rejection() {
         BudgetPair::new(
             Arc::new(ChannelBudget::source(
                 RtdSourceLimits::standard().with_max_buffered_bytes(bounded(value_bytes(
-                    &StoredRtdValue::String("old".into()),
+                    &StoredRtdValue::String(crate::xl_str!("old").into()),
                 ))),
             )),
             Arc::new(ChannelBudget::runtime(RtdLimits::standard())),
         ),
     ));
-    let sender = Channel::sender_with_policy::<String>(&channel, RtdLatest);
+    let sender = Channel::sender_with_policy::<crate::text::XlString>(&channel, RtdLatest);
     sender.try_send("old".into()).unwrap();
     sender
         .try_send_batch(["discarded-large-prefix".into(), "xy".into()])
@@ -171,15 +171,21 @@ fn batch_latest_coalesces_atomically_and_returns_its_full_input_on_rejection() {
         .into_pending()
         .unwrap();
     assert_eq!(pending.len(), 2);
-    assert_eq!(channel.receive(), Some(StoredRtdValue::String("xy".into())));
+    assert_eq!(
+        channel.receive(),
+        Some(StoredRtdValue::String(crate::xl_str!("xy").into()))
+    );
     let other = fifo(2);
-    Channel::sender::<String>(&other)
+    Channel::sender::<crate::text::XlString>(&other)
         .try_send_pending_batch(pending)
         .unwrap();
-    assert_eq!(other.receive(), Some(StoredRtdValue::String("a".into())));
     assert_eq!(
         other.receive(),
-        Some(StoredRtdValue::String("too-long".into()))
+        Some(StoredRtdValue::String(crate::xl_str!("a").into()))
+    );
+    assert_eq!(
+        other.receive(),
+        Some(StoredRtdValue::String(crate::xl_str!("too-long").into()))
     );
 }
 

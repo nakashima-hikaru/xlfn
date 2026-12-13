@@ -135,14 +135,12 @@ fn main() {
                         })
                     );
                     if (warm || adapter_only) && !report_only {
-                        // Runtime connection takes one owned canonical-topic
-                        // snapshot per connection; source storage adds none.
-                        assert_eq!(allocations, if adapter_only { 0 } else { count });
+                        // Canonical topics share Arc storage across runtime
+                        // connections, so warm connections allocate zero bytes.
+                        assert_eq!(allocations, 0);
                         assert_eq!(reallocations, 0);
-                        if adapter_only {
-                            assert_eq!(BYTES.load(Ordering::Relaxed), 0);
-                            assert_eq!(retained_bytes_delta(), 0);
-                        }
+                        assert_eq!(BYTES.load(Ordering::Relaxed), 0);
+                        assert_eq!(retained_bytes_delta(), 0);
                     }
                 });
             }

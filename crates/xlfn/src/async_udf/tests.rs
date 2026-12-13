@@ -2001,7 +2001,11 @@ fn cancellation_after_evaluation_does_not_leak_the_return_block() {
             "test_async_cancel_after_evaluation",
             "TEST.ASYNC.CANCEL.AFTER.EVALUATION",
             &mut handle,
-            |_, _, _| Ok(async { Ok::<_, XllError>("allocated return payload".to_owned()) }),
+            |_, _, _| {
+                Ok(async {
+                    Ok::<_, XllError>(crate::text::XlString::from("allocated return payload"))
+                })
+            },
         );
     }
 

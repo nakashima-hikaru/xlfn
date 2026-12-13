@@ -128,9 +128,9 @@ impl NativeArgumentIngressBenchmark {
                                 }
                                 if native {
                                     // SAFETY: text owns a valid counted UTF-16 buffer for this call.
-                                    consume(unsafe { arguments.prepare_native_string(index, "arg", std::hint::black_box(self.text.as_ptr())) }.unwrap(), materialize);
+                                    consume(unsafe { arguments.prepare_native_xl_string(index, "arg", std::hint::black_box(self.text.as_ptr())) }.unwrap(), materialize);
                                 } else {
-                                    consume(prepare_q!(String), materialize);
+                                    consume(prepare_q!(crate::text::XlString), materialize);
                                 }
                             }
                         }

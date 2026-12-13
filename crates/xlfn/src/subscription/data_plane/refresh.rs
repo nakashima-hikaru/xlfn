@@ -505,7 +505,9 @@ mod tests {
         let prepared = runtime
             .prepare(
                 &source,
-                RtdTopic::single("ticket-recovery").unwrap().borrowed(),
+                RtdTopic::single(crate::xl_str!("ticket-recovery"))
+                    .unwrap()
+                    .borrowed(),
             )
             .unwrap();
         let id = prepared.id();
@@ -554,7 +556,7 @@ mod tests {
             let prepared = runtime
                 .prepare(
                     source,
-                    RtdTopic::single(format!("batched-{}", topic.0))
+                    RtdTopic::single(crate::text::XlString::from(format!("batched-{}", topic.0)))
                         .unwrap()
                         .borrowed(),
                 )
@@ -650,7 +652,7 @@ mod tests {
             let prepared = runtime
                 .prepare(
                     source,
-                    RtdTopic::single(format!("partial-{index}"))
+                    RtdTopic::single(crate::text::XlString::from(format!("partial-{index}")))
                         .unwrap()
                         .borrowed(),
                 )

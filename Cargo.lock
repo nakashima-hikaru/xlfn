@@ -1571,6 +1571,9 @@ dependencies = [
 [[package]]
 name = "xlfn-common"
 version = "0.2.2"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "xlfn-engine"

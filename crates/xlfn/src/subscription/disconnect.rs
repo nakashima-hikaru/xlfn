@@ -633,7 +633,12 @@ mod tests {
         ));
         let server = runtime.register_test_server(1);
         let prepared = runtime
-            .prepare(&source, RtdTopic::single("deferred").unwrap().borrowed())
+            .prepare(
+                &source,
+                RtdTopic::single(crate::xl_str!("deferred"))
+                    .unwrap()
+                    .borrowed(),
+            )
             .unwrap();
         server
             .connect_transaction(TopicId(1), prepared.id())
@@ -824,7 +829,10 @@ mod tests {
             registration.finish(),
         );
         let server = runtime.register_test_server(1);
-        for (id, source, name) in [(1, slow, "slow-cleanup"), (2, fast, "fast-cleanup")] {
+        for (id, source, name) in [
+            (1, slow, crate::xl_str!("slow-cleanup")),
+            (2, fast, crate::xl_str!("fast-cleanup")),
+        ] {
             let topic = RtdTopic::single(name).unwrap();
             let prepared = runtime.prepare(&source, topic.borrowed()).unwrap();
             let subscription = prepared.id();
@@ -927,7 +935,12 @@ mod tests {
             );
             let server = runtime.register_test_server(1);
             let prepared = runtime
-                .prepare(&source, RtdTopic::single("prepared").unwrap().borrowed())
+                .prepare(
+                    &source,
+                    RtdTopic::single(crate::xl_str!("prepared"))
+                        .unwrap()
+                        .borrowed(),
+                )
                 .unwrap();
             let reservation = match failure {
                 "spawn" => {
@@ -1030,7 +1043,12 @@ mod tests {
         );
         let server = runtime.register_test_server(1);
         let first = runtime
-            .prepare(&source, RtdTopic::single("first").unwrap().borrowed())
+            .prepare(
+                &source,
+                RtdTopic::single(crate::xl_str!("first"))
+                    .unwrap()
+                    .borrowed(),
+            )
             .unwrap();
         server
             .connect_transaction(TopicId(1), first.id())
@@ -1049,7 +1067,12 @@ mod tests {
         assert_eq!(runtime.disconnects.retained_source_count(), 1);
 
         let second = runtime
-            .prepare(&source, RtdTopic::single("second").unwrap().borrowed())
+            .prepare(
+                &source,
+                RtdTopic::single(crate::xl_str!("second"))
+                    .unwrap()
+                    .borrowed(),
+            )
             .unwrap();
         assert!(matches!(
             server.connect_transaction(TopicId(2), second.id()),
@@ -1129,7 +1152,12 @@ mod tests {
             ));
             let server = runtime.register_test_server(1);
             let prepared = runtime
-                .prepare(&source, RtdTopic::single("synchronous").unwrap().borrowed())
+                .prepare(
+                    &source,
+                    RtdTopic::single(crate::xl_str!("synchronous"))
+                        .unwrap()
+                        .borrowed(),
+                )
                 .unwrap();
             let connection = server
                 .connect_transaction(TopicId(1), prepared.id())
@@ -1232,7 +1260,12 @@ mod tests {
             );
             let server = runtime.register_test_server(1);
             let prepared = runtime
-                .prepare(&source, RtdTopic::single("retry").unwrap().borrowed())
+                .prepare(
+                    &source,
+                    RtdTopic::single(crate::xl_str!("retry"))
+                        .unwrap()
+                        .borrowed(),
+                )
                 .unwrap();
             let result = catch_no_unwind(AssertUnwindSafe(|| {
                 server.connect_transaction(TopicId(1), prepared.id())
@@ -1446,7 +1479,12 @@ mod tests {
             );
             let server = runtime.register_test_server(1);
             let prepared = runtime
-                .prepare(&source, RtdTopic::single("failure").unwrap().borrowed())
+                .prepare(
+                    &source,
+                    RtdTopic::single(crate::xl_str!("failure"))
+                        .unwrap()
+                        .borrowed(),
+                )
                 .unwrap();
             server
                 .connect_transaction(TopicId(1), prepared.id())

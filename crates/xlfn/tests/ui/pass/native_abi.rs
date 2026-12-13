@@ -15,7 +15,7 @@ impl Addin for TestAddin {
 }
 
 #[excel_function(thread_safe)]
-fn native(#[excel_arg(native)] number: f64, #[excel_arg(native)] enabled: bool, #[excel_arg(native)] count: i32, #[excel_arg(native)] text: String, #[excel_arg(native)] borrowed: &str) -> f64 {
+fn native(#[excel_arg(native)] number: f64, #[excel_arg(native)] enabled: bool, #[excel_arg(native)] count: i32, #[excel_arg(native)] text: XlString, #[excel_arg(native)] borrowed: &XlStr) -> f64 {
     number + f64::from(count) + if enabled { (text.len() + borrowed.len()) as f64 } else { 0.0 }
 }
 
@@ -24,8 +24,8 @@ fn strict(
     #[excel_arg(strict)] number: f64,
     #[excel_arg(strict)] enabled: bool,
     #[excel_arg(strict)] count: i32,
-    #[excel_arg(strict)] text: String,
-    #[excel_arg(strict)] borrowed: &str,
+    #[excel_arg(strict)] text: XlString,
+    #[excel_arg(strict)] borrowed: &XlStr,
 ) -> f64 {
     native(number, enabled, count, text, borrowed)
 }
@@ -35,12 +35,14 @@ fn presence(
     #[excel_arg(default = 1.0)] number: f64,
     #[excel_arg(blank = convert)] enabled: bool,
     #[excel_arg(missing = error)] count: i32,
-    #[excel_arg(missing = "convert")] text: String,
+    #[excel_arg(missing = "convert")] text: XlString,
 ) -> f64 {
     number + f64::from(count) + if enabled { text.len() as f64 } else { 0.0 }
 }
 
 type NumberAlias = f64;
+type TextAlias = XlString;
+type BorrowedTextAlias<'a> = &'a XlStr;
 
 #[excel_function]
 fn fallback(number: NumberAlias, count: i64, optional: Option<f64>) -> f64 {
@@ -56,7 +58,7 @@ macro_rules! forward_type {
 forward_type!(::core::primitive::f64);
 
 #[excel_function(input_semantics = strict)]
-fn strict_function(number: NumberAlias, scalar: f64, text: String, values: NumericMatrixRef<'_>) -> f64 {
+fn strict_function(number: NumberAlias, scalar: f64, text: XlString, values: NumericMatrixRef<'_>) -> f64 {
     number + scalar + text.len() as f64 + values.iter().sum::<f64>()
 }
 
@@ -72,4 +74,10 @@ fn main() {
 }
 
 #[excel_function]
-fn explicit_alias(#[excel_arg(native = f64)] number: NumberAlias) -> f64 { number }
+fn explicit_alias(
+    #[excel_arg(native = f64)] number: NumberAlias,
+    #[excel_arg(native = XlString)] owned: TextAlias,
+    #[excel_arg(native = XlStr)] borrowed: BorrowedTextAlias<'_>,
+) -> f64 {
+    number + (owned.len() + borrowed.len()) as f64
+}

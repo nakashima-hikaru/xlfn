@@ -195,7 +195,6 @@ impl core::marker::UnsafeUnpin for xlfn_engine::error::ExcelError
 impl core::panic::unwind_safe::RefUnwindSafe for xlfn_engine::error::ExcelError
 impl core::panic::unwind_safe::UnwindSafe for xlfn_engine::error::ExcelError
 #[non_exhaustive] pub enum xlfn_engine::error::InputError
-pub xlfn_engine::error::InputError::InvalidUtf16
 pub xlfn_engine::error::InputError::Malformed(&'static str)
 pub xlfn_engine::error::InputError::NonFinite
 pub xlfn_engine::error::InputError::NotInteger

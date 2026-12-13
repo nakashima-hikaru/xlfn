@@ -292,9 +292,9 @@ unsafe impl RtdSource for BenchRtdSource {
     fn subscribe(&self, topic: &RtdTopic, sink: RtdSink<RtdValue>) -> XllResult<BenchSubscription> {
         let period_ms: f64 = topic
             .part(1)
-            .ok_or_else(|| XllError::input("period_ms", InputError::OutOfRange))?
-            .parse()
-            .map_err(|_| XllError::input("period_ms", InputError::OutOfRange))?;
+            .and_then(|part| part.try_to_string().ok())
+            .and_then(|text| text.parse().ok())
+            .ok_or_else(|| XllError::input("period_ms", InputError::OutOfRange))?;
         if !period_ms.is_finite() || period_ms < 0.0 {
             return Err(XllError::input("period_ms", InputError::OutOfRange));
         }

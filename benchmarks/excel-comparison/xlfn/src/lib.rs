@@ -190,18 +190,18 @@ pub fn matrix_mixed(values: MatrixRef<'_, ExcelCellRef<'_>>) -> f64 {
 }
 
 #[excel_function(name = "BENCH.STR.IN", thread_safe)]
-pub fn string_input(#[excel_arg(native)] value: String) -> f64 {
+pub fn string_input(#[excel_arg(native)] value: &XlStr) -> f64 {
     value.chars().count() as f64
 }
 
 #[excel_function(name = "BENCH.STR.OUT", thread_safe)]
-pub fn string_output(#[excel_arg(native)] length: i32, #[excel_arg(native)] japanese: bool) -> String {
-    let unit = if japanese { "日" } else { "a" };
-    unit.repeat(length.max(0) as usize)
+pub fn string_output(#[excel_arg(native)] length: i32, #[excel_arg(native)] japanese: bool) -> XlString {
+    let unit = if japanese { '日' as u16 } else { u16::from(b'a') };
+    XlString::repeat_unit(unit, length.max(0) as usize)
 }
 
 #[excel_function(name = "BENCH.STR.COPY", thread_safe)]
-pub fn string_copy(#[excel_arg(native)] value: String) -> String {
+pub fn string_copy<'a>(#[excel_arg(native)] value: &'a XlStr) -> &'a XlStr {
     value
 }
 
@@ -258,9 +258,12 @@ pub async fn async_value(
 #[excel_function(name = "BENCH.ASYNC.ARM")]
 pub fn async_arm(
     context: MainThreadContext<'_, BenchAddin>,
-    #[excel_arg(native)] directory: String,
+    #[excel_arg(native)] directory: &XlStr,
     #[excel_arg(native)] expected: i32,
 ) -> XllResult<f64> {
+    let directory = directory.try_to_string().map_err(|_| {
+        XllError::input("directory", InputError::Malformed("directory is not valid UTF-16"))
+    })?;
     context
         .state()
         .async_control
@@ -293,13 +296,13 @@ pub fn async_finished(context: ThreadSafeContext<'_, BenchAddin>) -> f64 {
 #[excel_function(name = "BENCH.RTD")]
 pub fn rtd_value(
     context: MainThreadContext<'_, BenchAddin>,
-    #[excel_arg(native)] topic: String,
+    #[excel_arg(native)] topic: &XlStr,
     #[excel_arg(native)] period_ms: f64,
 ) -> XllResult<RtdValue> {
-    let period = period_ms.to_string();
+    let period = XlString::from(period_ms.to_string());
     context
         .rtd()
-        .subscribe(&context.state().rtd, &[topic.as_str(), period.as_str()])
+        .subscribe(&context.state().rtd, &[topic, period.as_xl_str()])
 }
 
 #[excel_function(name = "BENCH.RTD.EMITTED")]

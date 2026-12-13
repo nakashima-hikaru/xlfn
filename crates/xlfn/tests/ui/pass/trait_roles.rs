@@ -100,7 +100,7 @@ fn choose_alias<'call>(
 }
 
 #[excel_function]
-fn alias_with_text<'call>(text: &str, value: Handle<'call, Dataset>) -> HandleAlias<'call, Dataset> {
+fn alias_with_text<'call>(text: &XlStr, value: Handle<'call, Dataset>) -> HandleAlias<'call, Dataset> {
     let _ = text.len();
     value.alias()
 }

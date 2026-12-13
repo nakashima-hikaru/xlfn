@@ -308,6 +308,25 @@ macro_rules! __xlfn_private_excel_rtd_exports {
     ($runtime:expr) => {};
 }
 
+/// WTF-16 Excel string types and UTF-8 conversion errors.
+pub mod text {
+    pub use xlfn_common::text::{Utf16DecodeError, XlStr, XlString};
+}
+pub use text::{Utf16DecodeError, XlStr, XlString};
+
+/// Encodes a UTF-8 string literal or constant into a compile-time `&'static XlStr`.
+#[macro_export]
+macro_rules! xl_str {
+    ($text:expr) => {{
+        const __TEXT: &::core::primitive::str = $text;
+        const __LEN: ::core::primitive::usize = $crate::__private::v1::utf16_len_const(__TEXT);
+        const __UNITS: [::core::primitive::u16; __LEN] =
+            $crate::__private::v1::encode_utf16_const::<__LEN>(__TEXT);
+        const __XL_STR: &'static $crate::text::XlStr = $crate::text::XlStr::from_utf16(&__UNITS);
+        __XL_STR
+    }};
+}
+
 /// Add-in state, lifecycle and execution contexts.
 pub mod addin {
     pub use crate::addin_impl::{
@@ -364,9 +383,12 @@ pub mod prelude {
     pub use crate::task::{AsyncExecutor, AsyncTask};
     #[cfg(feature = "async-builtin")]
     pub use crate::task::{AsyncPollerCount, BuiltinAsyncExecutor, BuiltinExecutorConfig};
+    pub use crate::text::{Utf16DecodeError, XlStr, XlString};
     pub use crate::value::{
         Column, ExcelArrayRef, ExcelCellRef, ExcelSerialDate, ExcelValueRef, Matrix, MatrixRef,
         NumericMatrixRef, OptionalExcelValue, Row,
     };
-    pub use crate::{ExcelEnum, ExcelInputIdentity, ExcelPrepare, excel_addin, excel_function};
+    pub use crate::{
+        ExcelEnum, ExcelInputIdentity, ExcelPrepare, excel_addin, excel_function, xl_str,
+    };
 }

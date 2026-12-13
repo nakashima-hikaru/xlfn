@@ -10,14 +10,14 @@ help: the trait `PrepareExcel<'_>` is not implemented for `CustomRate`
  5 | struct CustomRate(f64);
    | ^^^^^^^^^^^^^^^^^
    = help: the following other types implement trait `PrepareExcel<'call>`:
+             &'call XlStr
+             ExcelCellRef<'call>
              ExcelCellValue
              ExcelError
              ExcelSerialDate
              XlArrayRef<'call>
+             XlString
              bool
-             f64
-             i32
-             i64
            and $N others
    = note: required for `CustomRate` to implement `xlfn::__private::v1::ExcelParameter<'_, xlfn::__private::v1::FormulaInputMode>`
 note: required by a bound in `xlfn::__private::v1::assert_excel_parameter`
@@ -40,14 +40,14 @@ help: the trait `PrepareExcel<'_>` is not implemented for `CustomRate`
  5 | struct CustomRate(f64);
    | ^^^^^^^^^^^^^^^^^
    = help: the following other types implement trait `PrepareExcel<'call>`:
+             &'call XlStr
+             ExcelCellRef<'call>
              ExcelCellValue
              ExcelError
              ExcelSerialDate
              XlArrayRef<'call>
+             XlString
              bool
-             f64
-             i32
-             i64
            and $N others
    = note: required for `CustomRate` to implement `xlfn::__private::v1::ExcelParameter<'_, xlfn::__private::v1::FormulaInputMode>`
    = note: this error originates in the attribute macro `excel_function` (in Nightly builds, run with -Z macro-backtrace for more info)

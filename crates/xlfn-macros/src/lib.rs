@@ -41,7 +41,7 @@ use validation::validate_addin_metadata;
 /// Ordinary arguments use XLOPER12 and their strict conversion traits, including
 /// type aliases. `#[excel_arg(native)]` explicitly selects Excel coercion for
 /// a standard scalar spelling. For aliases, specify `native = f64`, `i32`,
-/// `bool`, `string`, or `str`; the compiler checks the resolved Rust type.
+/// `bool`, `XlString`, or `XlStr`; the compiler checks the resolved Rust type.
 /// `NumericMatrixRef` and `#[excel_arg(reference)]` retain specialized ABIs.
 ///
 /// | Argument option | Meaning |
@@ -874,13 +874,14 @@ mod tests {
             (quote!(bool), ArgumentAbi::Boolean16),
             (quote!(std::primitive::bool), ArgumentAbi::Boolean16),
             (quote!(i32), ArgumentAbi::Integer32),
-            (quote!(String), ArgumentAbi::CountedUtf16),
-            (quote!(::std::string::String), ArgumentAbi::CountedUtf16),
-            (quote!(alloc::string::String), ArgumentAbi::CountedUtf16),
-            (quote!(&str), ArgumentAbi::CountedUtf16),
+            (quote!(XlString), ArgumentAbi::CountedUtf16),
+            (quote!(::xlfn::text::XlString), ArgumentAbi::CountedUtf16),
+            (quote!(xlfn::prelude::XlString), ArgumentAbi::CountedUtf16),
+            (quote!(&XlStr), ArgumentAbi::CountedUtf16),
+            (quote!(&xlfn::text::XlStr), ArgumentAbi::CountedUtf16),
             (quote!(i64), ArgumentAbi::Value12),
             (quote!(NumericAlias), ArgumentAbi::Value12),
-            (quote!(custom::String), ArgumentAbi::Value12),
+            (quote!(custom::XlString), ArgumentAbi::Value12),
             (quote!(custom::f64), ArgumentAbi::Value12),
             (quote!(Option<f64>), ArgumentAbi::Value12),
             (quote!(OptionalExcelValue<f64>), ArgumentAbi::Value12),
@@ -915,16 +916,20 @@ mod tests {
     fn async_native_borrowed_strings_are_rejected_for_inference_and_aliases() {
         for (argument, expected) in [
             (
-                quote!(#[excel_arg(native)] value: &str),
-                "&str borrows the current Excel call and is only supported by synchronous functions; use String for async arguments",
+                quote!(#[excel_arg(native)] value: &XlStr),
+                "&XlStr borrows the current Excel call and is only supported by synchronous functions; use XlString for async arguments",
             ),
             (
-                quote!(#[excel_arg(native)] value: &core::primitive::str),
-                "&str borrows the current Excel call and is only supported by synchronous functions; use String for async arguments",
+                quote!(#[excel_arg(native)] value: &xlfn::text::XlStr),
+                "&XlStr borrows the current Excel call and is only supported by synchronous functions; use XlString for async arguments",
             ),
             (
-                quote!(#[excel_arg(native = str)] value: TextAlias),
-                "native str requires a synchronous function",
+                quote!(#[excel_arg(native = XlStr)] value: TextAlias),
+                "native XlStr requires a synchronous function",
+            ),
+            (
+                quote!(#[excel_arg(native = xl_str)] value: TextAlias),
+                "native XlStr requires a synchronous function",
             ),
         ] {
             let error = expand_excel_function(
@@ -1063,7 +1068,7 @@ mod tests {
     fn native_abi_drives_ffi_types_and_both_execution_conversions() {
         for asynchronous in [false, true] {
             let qualifier = asynchronous.then(|| quote!(async));
-            let borrowed = (!asynchronous).then(|| quote!(#[excel_arg(native)] borrowed: &str,));
+            let borrowed = (!asynchronous).then(|| quote!(#[excel_arg(native)] borrowed: &XlStr,));
             let expanded = expand_excel_function(
                 quote!(),
                 function(quote!(
@@ -1071,7 +1076,7 @@ mod tests {
                         #[excel_arg(native)] number: f64,
                         #[excel_arg(native)] enabled: bool,
                         #[excel_arg(native)] count: i32,
-                        #[excel_arg(native)] text: String,
+                        #[excel_arg(native)] text: XlString,
                         #[excel_arg(strict)] strict_number: f64,
                         #borrowed
                     ) -> f64 { number }
@@ -1128,9 +1133,9 @@ mod tests {
                 if asynchronous { 1 } else { 2 },
             );
             if !asynchronous {
-                assert!(expanded.contains("prepare_native_str ("));
+                assert!(expanded.contains("prepare_native_xl_str ("));
             }
-            for suffix in ["f64", "bool", "i32", "string"] {
+            for suffix in ["f64", "bool", "i32", "xl_string"] {
                 let prefix = if asynchronous { "" } else { "prepare_" };
                 assert!(expanded.contains(&format!("{prefix}native_{suffix}")));
             }
@@ -1159,7 +1164,7 @@ mod tests {
         let error = expand_excel_function(
             quote!(),
             function(quote!(
-                async fn typed(value: &str) -> f64 {
+                async fn typed(value: &XlStr) -> f64 {
                     0.0
                 }
             )),
@@ -2606,13 +2611,13 @@ mod tests {
     #[test]
     fn strict_function_semantics_preserve_special_abis() {
         let text = expand_excel_function(quote!(input_semantics = strict, macro_sheet), function(quote! {
-            fn strict(a: f64, b: i32, c: bool, d: String, e: Spot,
+            fn strict(a: f64, b: i32, c: bool, d: XlString, e: Spot,
                 values: NumericMatrixRef<'_>, #[excel_arg(reference)] r: ExcelReference<'_>) -> f64 { a }
         })).unwrap().to_string();
         assert!(!text.contains("prepare_native_f64"));
         assert!(!text.contains("prepare_native_i32"));
         assert!(!text.contains("prepare_native_bool"));
-        assert!(!text.contains("prepare_native_string"));
+        assert!(!text.contains("prepare_native_xl_string"));
         assert!(text.contains("NumericMatrixRef"));
         assert!(text.contains("FP12"));
         assert!(text.contains("ArgumentAbi :: Reference12"));

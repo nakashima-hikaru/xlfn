@@ -28,7 +28,7 @@ impl Addin for ErasedAddin {
         let label = "captured source".to_owned();
         let shared = context.rtd().register(RtdMultiplexedSource::new(
             RtdLatest,
-            move |_context: RtdSourceContext<String, RtdLatest>| {
+            move |_context: RtdSourceContext<XlString, RtdLatest>| {
                 drop(label);
                 Ok(())
             },
@@ -41,5 +41,5 @@ impl Addin for ErasedAddin {
 fn value(context: MainThreadContext<'_, ErasedAddin>, shared: bool) -> XllResult<RtdValue> {
     let state = context.state();
     let handle = if shared { &state.shared } else { &state.blocking };
-    context.rtd().subscribe(handle, &["value"])
+    context.rtd().subscribe(handle, &[xl_str!("value")])
 }

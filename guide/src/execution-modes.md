@@ -59,7 +59,7 @@ The examples below assume `use xlfn::prelude::*;` and an add-in named
 #[excel_function(name = "APP.ENVIRONMENT")]
 fn environment(
     context: MainThreadContext<'_, AppTools>,
-) -> String {
+) -> XlString {
     context.state().environment.clone()
 }
 ```
@@ -73,7 +73,7 @@ fn environment(
 #[excel_function(name = "APP.VERSION")]
 fn version(
     context: ThreadSafeContext<'_, AppTools>,
-) -> String {
+) -> XlString {
     context.state().version.clone()
 }
 ```
@@ -97,7 +97,7 @@ use xlfn::reference::ExcelReference;
 fn range_name(
     context: MacroSheetContext<'_, AppTools>,
     #[excel_arg(reference)] reference: ExcelReference<'_>,
-) -> XllResult<String> {
+) -> XllResult<XlString> {
     context.sheet_name(&reference)
 }
 ```
@@ -120,8 +120,8 @@ functions.
 #[excel_function(name = "APP.SLOW")]
 async fn slow(
     context: AsyncContext<'_, AppTools>,
-    input: String,
-) -> XllResult<String> {
+    input: XlString,
+) -> XllResult<XlString> {
     context.check_cancelled()?;
     Ok(input)
 }

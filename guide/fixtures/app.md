@@ -1,6 +1,6 @@
 # use xlfn::prelude::*;
 # pub struct AppTools;
-# pub struct State { environment: String, version: String }
+# pub struct State { environment: XlString, version: XlString }
 # #[excel_addin(name = "Guide app", id = "guide-app", category = "Guide")]
 # impl Addin for AppTools {
 #     type SharedState = State;

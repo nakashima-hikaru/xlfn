@@ -232,29 +232,27 @@ impl TokenCodec {
 
 pub(crate) const HANDLE_TOKEN_LENGTH: usize = 82;
 
-/// Resolves an Excel token while its decoded text is local to this operation.
-/// Canonical wire tokens are fixed-width ASCII, so the ordinary lookup needs
-/// no call-arena allocation. Other text still passes through strict UTF-16
-/// decoding before lookup, preserving malformed-input and lookup error order.
+/// Resolves an Excel token while its ASCII bytes stay on the stack.
+/// Canonical wire tokens are fixed-width ASCII, so lookup needs no heap
+/// allocation; non-canonical lengths or non-ASCII code units are immediately
+/// rejected as invalid handles.
 pub(crate) fn with_utf16_handle_token<R>(
     units: &[u16],
-    argument: &'static str,
+    _argument: &'static str,
     operation: impl FnOnce(&str) -> XllResult<R>,
 ) -> XllResult<R> {
     if units.len() == HANDLE_TOKEN_LENGTH {
         let mut bytes = [0; HANDLE_TOKEN_LENGTH];
         for (byte, &unit) in bytes.iter_mut().zip(units) {
             if unit > 0x7f {
-                let token = crate::utf16::decode_owned(units, argument)?;
-                return operation(&token);
+                return Err(XllError::INVALID_HANDLE);
             }
             *byte = unit as u8;
         }
         let token = std::str::from_utf8(&bytes).map_err(|_| XllError::INVALID_HANDLE)?;
         return operation(token);
     }
-    let token = crate::utf16::decode_owned(units, argument)?;
-    operation(&token)
+    Err(XllError::INVALID_HANDLE)
 }
 
 const VERIFIED_TOKEN_CACHE_SETS: usize = 16;
@@ -379,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn utf16_token_decode_precedes_lookup_even_for_invalid_wire_lengths() {
+    fn non_canonical_utf16_tokens_reject_as_invalid_handle_without_lookup() {
         for units in [
             vec![],
             vec![u16::from(b'x'); HANDLE_TOKEN_LENGTH - 1],
@@ -391,27 +389,12 @@ mod tests {
             [vec![u16::from(b'x'); HANDLE_TOKEN_LENGTH], vec![0xdc00]].concat(),
         ] {
             let mut looked_up = false;
-            let result = with_utf16_handle_token(&units, "handle", |decoded| {
+            let result = with_utf16_handle_token(&units, "handle", |_| {
                 looked_up = true;
-                assert_eq!(decoded, String::from_utf16(&units).unwrap());
                 Err::<(), _>(XllError::INVALID_HANDLE)
             });
-            match String::from_utf16(&units) {
-                Ok(_) => {
-                    assert!(looked_up);
-                    assert!(matches!(result, Err(__err) if __err.is_invalid_handle()));
-                }
-                Err(_) => {
-                    assert!(!looked_up);
-                    assert!(matches!(
-                        (result).as_ref().map_err(crate::error::construct::view),
-                        Err(crate::error::construct::ErrorView::Input {
-                            argument: "handle",
-                            reason: crate::error::InputError::InvalidUtf16,
-                        })
-                    ));
-                }
-            }
+            assert!(!looked_up);
+            assert!(matches!(result, Err(__err) if __err.is_invalid_handle()));
         }
     }
 

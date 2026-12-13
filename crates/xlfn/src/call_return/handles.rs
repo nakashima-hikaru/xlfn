@@ -18,7 +18,7 @@ impl<'call, T: ExcelHandleObject> super::ExcelReturn for crate::handle::HandleAl
     ) -> XllResult<Self::Payload> {
         context
             .publish_existing_alias(|| Ok(self))
-            .and_then(crate::return_abi::XlScalarOutput::encode)
+            .and_then(|token| crate::return_abi::XlScalarOutput::from_token(&token))
     }
 
     fn invoke<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
@@ -27,7 +27,7 @@ impl<'call, T: ExcelHandleObject> super::ExcelReturn for crate::handle::HandleAl
     ) -> XllResult<Self::Payload> {
         context
             .publish_existing_alias(operation)
-            .and_then(crate::return_abi::XlScalarOutput::encode)
+            .and_then(|token| crate::return_abi::XlScalarOutput::from_token(&token))
     }
 }
 

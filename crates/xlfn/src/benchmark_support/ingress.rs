@@ -6,7 +6,7 @@ fn observe_dynamic_value(value: crate::value::ExcelValueRef<'_>, accessed_cells:
         for index in 0..accessed_cells.min(array.len()) {
             std::hint::black_box(
                 array
-                    .try_get(index / array.columns(), index % array.columns())
+                    .get(index / array.columns(), index % array.columns())
                     .unwrap(),
             );
         }
@@ -389,14 +389,13 @@ impl RawArgumentIngressBenchmark {
                 call, scope, token, 1,
             );
             // SAFETY: self.raw points to valid benchmark storage that remains live.
-            let value =
-                unsafe {
-                    crate::value::argument_from_raw_with_arguments::<
-                        crate::value::PlainInputMode,
-                        &str,
-                    >(&mut arguments, 0, "arg", &mut self.raw)
-                }
-                .expect("benchmark borrowed string ingress must succeed");
+            let value = unsafe {
+                crate::value::argument_from_raw_with_arguments::<
+                    crate::value::PlainInputMode,
+                    &crate::text::XlStr,
+                >(&mut arguments, 0, "arg", &mut self.raw)
+            }
+            .expect("benchmark borrowed string ingress must succeed");
             std::hint::black_box(value);
             let _ = arguments.finish();
         })
@@ -414,23 +413,21 @@ impl RawArgumentIngressBenchmark {
                 call, scope, token, 2,
             );
             // SAFETY: both fixtures own live, distinct raw string arguments.
-            let first =
-                unsafe {
-                    crate::value::argument_from_raw_with_arguments::<
-                        crate::value::PlainInputMode,
-                        &str,
-                    >(&mut arguments, 0, "first", &mut self.raw)
-                }
-                .expect("first string is valid");
+            let first = unsafe {
+                crate::value::argument_from_raw_with_arguments::<
+                    crate::value::PlainInputMode,
+                    &crate::text::XlStr,
+                >(&mut arguments, 0, "first", &mut self.raw)
+            }
+            .expect("first string is valid");
             // SAFETY: the other fixture remains live during the same call.
-            let second =
-                unsafe {
-                    crate::value::argument_from_raw_with_arguments::<
-                        crate::value::PlainInputMode,
-                        &str,
-                    >(&mut arguments, 1, "second", &mut other.raw)
-                }
-                .expect("second string is valid");
+            let second = unsafe {
+                crate::value::argument_from_raw_with_arguments::<
+                    crate::value::PlainInputMode,
+                    &crate::text::XlStr,
+                >(&mut arguments, 1, "second", &mut other.raw)
+            }
+            .expect("second string is valid");
             std::hint::black_box((first, second));
             let _ = arguments.finish();
         });
@@ -507,7 +504,7 @@ impl RawArgumentIngressBenchmark {
             let raw = unsafe { crate::value::XlValueRef::from_raw(&mut self.raw) }
                 .expect("benchmark prepared text input must be well formed");
             let prepared = arguments
-                .prepare::<crate::value::MatrixRef<'_, &str>>(0, "arg", raw)
+                .prepare::<crate::value::MatrixRef<'_, &crate::text::XlStr>>(0, "arg", raw)
                 .expect("benchmark borrowed text matrix preparation must succeed");
             std::hint::black_box(prepared);
             arguments.finish().unwrap().unwrap()
@@ -552,7 +549,7 @@ impl RawArgumentIngressBenchmark {
             let value = unsafe {
                 crate::value::argument_from_raw_with_arguments::<
                     crate::value::PlainInputMode,
-                    crate::value::MatrixRef<'_, &str>,
+                    crate::value::MatrixRef<'_, &crate::text::XlStr>,
                 >(&mut arguments, 0, "arg", &mut self.raw)
             }
             .expect("benchmark borrowed string matrix ingress must succeed");

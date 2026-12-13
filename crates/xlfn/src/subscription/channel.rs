@@ -896,7 +896,7 @@ std::thread_local! {
 fn value_bytes(value: &StoredRtdValue) -> usize {
     std::mem::size_of::<StoredRtdValue>()
         + match value {
-            StoredRtdValue::String(text) => text.len(),
+            StoredRtdValue::String(text) => text.utf16_byte_len(),
             _ => 0,
         }
 }
@@ -1637,21 +1637,29 @@ mod tests {
 
     #[test]
     fn latest_replaces_pending_value_and_preserves_old_value_when_growth_is_full() {
-        let channel = latest_with_bytes(std::mem::size_of::<StoredRtdValue>() + 3);
-        let sender = Channel::sender_with_policy::<String>(&channel, RtdLatest);
-        sender.try_send("abc".to_owned()).unwrap();
-        sender.try_send("xy".to_owned()).unwrap();
+        let channel = latest_with_bytes(std::mem::size_of::<StoredRtdValue>() + 6);
+        let sender = Channel::sender_with_policy::<crate::text::XlString>(&channel, RtdLatest);
+        sender.try_send(crate::text::XlString::from("abc")).unwrap();
+        sender.try_send(crate::text::XlString::from("xy")).unwrap();
         assert_eq!(channel.state.lock().values.len(), 1);
-        let rejected = sender.try_send("long".to_owned()).unwrap_err();
+        let rejected = sender
+            .try_send(crate::text::XlString::from("long"))
+            .unwrap_err();
         assert!(matches!(rejected, RtdSendError::Full(_)));
-        assert_eq!(channel.receive(), Some(StoredRtdValue::String("xy".into())));
+        assert_eq!(
+            channel.receive(),
+            Some(StoredRtdValue::String(crate::xl_str!("xy").into()))
+        );
         let pending = rejected.into_pending().unwrap();
         assert!(matches!(
             sender.try_send_pending(pending),
             Err(RtdSendError::Full(_))
         ));
-        sender.try_send("z".to_owned()).unwrap();
-        assert_eq!(channel.receive(), Some(StoredRtdValue::String("z".into())));
+        sender.try_send(crate::text::XlString::from("z")).unwrap();
+        assert_eq!(
+            channel.receive(),
+            Some(StoredRtdValue::String(crate::xl_str!("z").into()))
+        );
     }
 
     #[test]
@@ -1689,9 +1697,9 @@ mod tests {
             RtdLatest,
             BudgetPair::new(source, runtime),
         ));
-        let sender = Channel::sender_with_policy::<String>(&channel, RtdLatest);
+        let sender = Channel::sender_with_policy::<crate::text::XlString>(&channel, RtdLatest);
         sender
-            .try_send("retained until the last owner".to_owned())
+            .try_send(crate::text::XlString::from("retained until the last owner"))
             .unwrap();
         drop(channel);
         assert!(observer.try_value(1).is_none());
@@ -1709,7 +1717,7 @@ mod tests {
         sender.try_send(2).unwrap();
         Channel::producer_completed(
             &channel,
-            &RtdTopic::single("latest-terminal").unwrap(),
+            &RtdTopic::single(crate::xl_str!("latest-terminal")).unwrap(),
             Err(XllError::OVERLOADED),
             RtdProducerErrorPolicy::PublishError(ExcelError::NotAvailable),
         );
@@ -1752,7 +1760,9 @@ mod tests {
         let prepared = runtime
             .prepare(
                 &source,
-                RtdTopic::single("channel-test").unwrap().borrowed(),
+                RtdTopic::single(crate::xl_str!("channel-test"))
+                    .unwrap()
+                    .borrowed(),
             )
             .unwrap();
         let id = prepared.id();
@@ -1782,7 +1792,7 @@ mod tests {
             calls.fetch_add(1, Ordering::Relaxed);
             Ok(|_: RtdSender<i32>| Ok(()))
         });
-        let topic = RtdTopic::single("worker-budget").unwrap();
+        let topic = RtdTopic::single(crate::xl_str!("worker-budget")).unwrap();
         let mut first_subscription = first.subscribe(&topic, sink.clone()).unwrap();
         assert!(Channel::sender::<i32>(first_subscription.channel.fifo()).wait_closed(DEADLINE));
         assert!(matches!(
@@ -1814,7 +1824,7 @@ mod tests {
             RtdSourceLimits::standard()
                 .with_max_subscriptions(super::super::topic::RtdCapacity::disabled_if_zero(1)),
         );
-        let topic = RtdTopic::single("factory-error-budget").unwrap();
+        let topic = RtdTopic::single(crate::xl_str!("factory-error-budget")).unwrap();
         assert!(matches!(
             source.subscribe(&topic, sink.clone()),
             Err(__err) if __err.is_overloaded()
@@ -1957,7 +1967,11 @@ mod tests {
                             })
                         })
                         .with_error_policy(policy);
-                    let topic = RtdTopic::new(["diagnostic-channel-policy", "引用\"\n"]).unwrap();
+                    let topic = RtdTopic::new([
+                        crate::xl_str!("diagnostic-channel-policy"),
+                        crate::xl_str!("引用\"\n"),
+                    ])
+                    .unwrap();
                     let subscription = source.subscribe(&topic, sink).unwrap();
                     let sender = sender_rx.recv_timeout(DEADLINE).unwrap();
                     assert!(sender.wait_closed(DEADLINE));
@@ -2010,7 +2024,7 @@ mod tests {
         }
         Channel::producer_completed(
             &channel,
-            &RtdTopic::single("full-queue-failure").unwrap(),
+            &RtdTopic::single(crate::xl_str!("full-queue-failure")).unwrap(),
             Err(XllError::OVERLOADED),
             RtdProducerErrorPolicy::PublishError(ExcelError::NotAvailable),
         );
@@ -2049,7 +2063,7 @@ mod tests {
             ));
             let subscription = source
                 .subscribe(
-                    &RtdTopic::single("diagnostic-channel-cancel").unwrap(),
+                    &RtdTopic::single(crate::xl_str!("diagnostic-channel-cancel")).unwrap(),
                     sink.clone(),
                 )
                 .unwrap();
@@ -2067,7 +2081,8 @@ mod tests {
             ));
             let subscription = source
                 .subscribe(
-                    &RtdTopic::single("diagnostic-channel-unexpected-close").unwrap(),
+                    &RtdTopic::single(crate::xl_str!("diagnostic-channel-unexpected-close"))
+                        .unwrap(),
                     sink,
                 )
                 .unwrap();
@@ -2108,7 +2123,7 @@ mod tests {
             })
         })
         .with_max_producers(NonZeroUsize::new(1).unwrap());
-        let topic = RtdTopic::single("bounded-producer").unwrap();
+        let topic = RtdTopic::single(crate::xl_str!("bounded-producer")).unwrap();
         let first = source.subscribe(&topic, sink.clone()).unwrap();
         assert!(
             sender_rx
@@ -2294,7 +2309,7 @@ mod tests {
         sender.try_send_batch([40, 41, 42]).unwrap();
         Channel::producer_completed(
             &latest,
-            &RtdTopic::single("mixed-policy").unwrap(),
+            &RtdTopic::single(crate::xl_str!("mixed-policy")).unwrap(),
             Err(XllError::OVERLOADED),
             RtdProducerErrorPolicy::PublishError(ExcelError::Number),
         );
@@ -2490,8 +2505,8 @@ mod tests {
             RtdValue::Number(f64::NAN),
             RtdValue::Number(f64::INFINITY),
             RtdValue::Number(f64::NEG_INFINITY),
-            RtdValue::String("a".repeat(32_768)),
-            RtdValue::String("😀".repeat(16_384)),
+            RtdValue::String(crate::text::XlString::repeat_unit(u16::from(b'a'), 32_768)),
+            RtdValue::String(crate::text::XlString::from("😀".repeat(16_384))),
         ] {
             assert!(
                 sender
@@ -2507,7 +2522,7 @@ mod tests {
 
         // The boundary counts UTF-16 units rather than UTF-8 bytes, and a
         // rejected candidate must not prevent the next valid publication.
-        let valid = format!("{}a", "😀".repeat(16_383));
+        let valid = crate::text::XlString::from(format!("{}a", "😀".repeat(16_383)));
         sender
             .try_send(UnvalidatedCandidate(RtdValue::String(valid.clone())))
             .unwrap();
@@ -2515,13 +2530,13 @@ mod tests {
             .unwrap();
         assert_eq!(
             channel.receive(),
-            Some(StoredRtdValue::String(valid.clone().into_boxed_str())),
+            Some(StoredRtdValue::String(valid.clone().into_boxed_xl_str())),
         );
         let accepted = server.begin_refresh().unwrap();
         assert_eq!(accepted.updates().len(), 1);
         assert_eq!(
             accepted.updates()[0].value,
-            StoredRtdValue::String(valid.into_boxed_str()),
+            StoredRtdValue::String(valid.into_boxed_xl_str()),
         );
         accepted.complete(RefreshOutcome::Delivered).unwrap();
     }
@@ -2681,7 +2696,10 @@ mod tests {
         });
         assert_eq!(source.delivery(), RtdDelivery::Latest);
         let subscription = source
-            .subscribe(&RtdTopic::single("typed-latest").unwrap(), sink)
+            .subscribe(
+                &RtdTopic::single(crate::xl_str!("typed-latest")).unwrap(),
+                sink,
+            )
             .unwrap();
         wait_drained_shared(&subscription.channel);
         let batch = server.begin_refresh().unwrap();
@@ -2702,7 +2720,7 @@ mod tests {
             })
         });
         let subscription = source
-            .subscribe(&RtdTopic::single("finite").unwrap(), sink)
+            .subscribe(&RtdTopic::single(crate::xl_str!("finite")).unwrap(), sink)
             .unwrap();
         {
             let mut state = subscription.channel.fifo().state.lock();
@@ -2763,7 +2781,10 @@ mod tests {
             })
         });
         let subscription = source
-            .subscribe(&RtdTopic::single("owned-job").unwrap(), sink)
+            .subscribe(
+                &RtdTopic::single(crate::xl_str!("owned-job")).unwrap(),
+                sink,
+            )
             .unwrap();
         let sender = sender_rx.recv_timeout(DEADLINE).unwrap();
 
@@ -2801,7 +2822,10 @@ mod tests {
             )
             .with_max_producers(NonZeroUsize::new(1).unwrap());
             let result = crate::panic_boundary::catch_no_unwind(AssertUnwindSafe(|| {
-                source.subscribe(&RtdTopic::single("invalid").unwrap(), sink.clone())
+                source.subscribe(
+                    &RtdTopic::single(crate::xl_str!("invalid")).unwrap(),
+                    sink.clone(),
+                )
             }));
             if panic {
                 assert!(result.is_err());
@@ -2810,7 +2834,7 @@ mod tests {
             }
             // Error and unwind must release their pre-factory reservation.
             let retry = source
-                .subscribe(&RtdTopic::single("invalid").unwrap(), sink)
+                .subscribe(&RtdTopic::single(crate::xl_str!("invalid")).unwrap(), sink)
                 .unwrap();
             retry.disconnect_and_wait().unwrap();
         }
@@ -2847,7 +2871,12 @@ mod tests {
         let runtime = Arc::new(SubscriptionRuntime::with_sources_for_internal(arena));
         let server = runtime.register_test_server(1);
         let prepared = runtime
-            .prepare(&source, RtdTopic::single("disconnect").unwrap().borrowed())
+            .prepare(
+                &source,
+                RtdTopic::single(crate::xl_str!("disconnect"))
+                    .unwrap()
+                    .borrowed(),
+            )
             .unwrap();
         let id = prepared.id();
         prepared.commit();
@@ -2905,7 +2934,10 @@ mod tests {
                 .with_max_buffered_values(super::super::topic::RtdCapacity::disabled_if_zero(1)),
         );
         let subscription = source
-            .subscribe(&RtdTopic::single("blocked-publisher").unwrap(), sink)
+            .subscribe(
+                &RtdTopic::single(crate::xl_str!("blocked-publisher")).unwrap(),
+                sink,
+            )
             .unwrap();
         let sender = sender_rx.recv_timeout(DEADLINE).unwrap();
         entered_rx.recv_timeout(DEADLINE).unwrap();
@@ -2936,7 +2968,7 @@ mod tests {
             })
         });
         let subscription = source
-            .subscribe(&RtdTopic::single("panic").unwrap(), sink)
+            .subscribe(&RtdTopic::single(crate::xl_str!("panic")).unwrap(), sink)
             .unwrap();
         let sender = sender_rx.recv_timeout(DEADLINE).unwrap();
         assert!(sender.wait_closed(DEADLINE));
@@ -2956,7 +2988,7 @@ mod tests {
             })
         });
         let subscription = source
-            .subscribe(&RtdTopic::single("error").unwrap(), sink)
+            .subscribe(&RtdTopic::single(crate::xl_str!("error")).unwrap(), sink)
             .unwrap();
         let sender = sender_rx.recv_timeout(DEADLINE).unwrap();
         assert!(sender.wait_closed(DEADLINE));
@@ -2978,7 +3010,10 @@ mod tests {
                 })
             });
             let subscription = source
-                .subscribe(&RtdTopic::single("custom-payload").unwrap(), sink)
+                .subscribe(
+                    &RtdTopic::single(crate::xl_str!("custom-payload")).unwrap(),
+                    sink,
+                )
                 .unwrap();
             if explicit_disconnect {
                 subscription.disconnect_and_wait().unwrap();
@@ -3006,7 +3041,7 @@ mod tests {
             })
         });
         let subscription = source
-            .subscribe(&RtdTopic::single("unwind").unwrap(), sink)
+            .subscribe(&RtdTopic::single(crate::xl_str!("unwind")).unwrap(), sink)
             .unwrap();
         let sender = sender_rx.recv_timeout(DEADLINE).unwrap();
         assert!(
@@ -3052,28 +3087,31 @@ mod tests {
     #[test]
     fn pending_value_and_batch_recover_converted_rtd_values() {
         let channel = Arc::new(Channel::new(NonZeroUsize::new(1).unwrap()));
-        let sender = Channel::sender::<String>(&channel);
+        let sender = Channel::sender::<crate::text::XlString>(&channel);
         channel.close();
 
-        let Err(RtdSendError::Closed(pending_value)) = sender.try_send("tick".to_owned()) else {
+        let Err(RtdSendError::Closed(pending_value)) =
+            sender.try_send(crate::text::XlString::from("tick"))
+        else {
             panic!("expected closed error carrying pending value");
         };
         assert_eq!(
             pending_value.into_value(),
-            crate::rtd::RtdValue::String("tick".to_owned())
+            crate::rtd::RtdValue::String(crate::text::XlString::from("tick"))
         );
 
-        let Err(RtdBatchSendError::Closed(pending_batch)) =
-            sender.try_send_batch(["first".to_owned(), "second".to_owned()])
-        else {
+        let Err(RtdBatchSendError::Closed(pending_batch)) = sender.try_send_batch([
+            crate::text::XlString::from("first"),
+            crate::text::XlString::from("second"),
+        ]) else {
             panic!("expected closed error carrying pending batch");
         };
         assert_eq!(pending_batch.len(), 2);
         assert_eq!(
             pending_batch.into_values(),
             vec![
-                crate::rtd::RtdValue::String("first".to_owned()),
-                crate::rtd::RtdValue::String("second".to_owned()),
+                crate::rtd::RtdValue::String(crate::text::XlString::from("first")),
+                crate::rtd::RtdValue::String(crate::text::XlString::from("second")),
             ]
         );
     }

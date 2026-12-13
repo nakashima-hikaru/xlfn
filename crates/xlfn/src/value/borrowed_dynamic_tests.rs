@@ -31,10 +31,10 @@ fn array_raw(cells: &mut [XLOPER12], rows: i32, columns: i32) -> XLOPER12 {
 }
 
 #[test]
-fn borrowed_dynamic_array_decodes_only_accessed_cells_and_retains_prior_borrows() {
-    let expected = "日本語💡".repeat(100);
-    let mut text = std::iter::once(expected.encode_utf16().count() as u16)
-        .chain(expected.encode_utf16())
+fn borrowed_dynamic_array_views_cells_zero_copy_and_retains_prior_borrows() {
+    let expected = XlString::from("日本語💡".repeat(100));
+    let mut text = std::iter::once(expected.len() as u16)
+        .chain(expected.as_utf16().iter().copied())
         .collect::<Vec<_>>();
     let mut cells = [
         XLOPER12::number(7.0),
@@ -62,27 +62,24 @@ fn borrowed_dynamic_array_decodes_only_accessed_cells_and_retains_prior_borrows(
         assert_eq!((array.rows(), array.columns(), array.len()), (2, 2, 4));
         assert!(!array.is_empty());
         assert_eq!(scope.scratch().allocated_bytes(), 0);
-        assert_eq!(
-            array.try_get(0, 0).unwrap(),
-            Some(ExcelCellRef::Number(7.0))
-        );
-        assert_eq!(array.try_get(1, 0).unwrap(), Some(ExcelCellRef::Blank));
+        assert_eq!(array.get(0, 0), Some(ExcelCellRef::Number(7.0)));
+        assert_eq!(array.get(1, 0), Some(ExcelCellRef::Blank));
         for (row, column) in [(2, 0), (0, 2), (usize::MAX, usize::MAX)] {
-            assert_eq!(array.try_get(row, column).unwrap(), None);
+            assert_eq!(array.get(row, column), None);
         }
         assert_eq!(scope.scratch().allocated_bytes(), 0);
-        let Some(ExcelCellRef::String(first)) = array.try_get(0, 1).unwrap() else {
+        let Some(ExcelCellRef::String(first)) = array.get(0, 1) else {
             panic!("expected text cell");
         };
-        assert!(scope.scratch().allocated_bytes() > 0);
-        // Exercise arena growth and repeated decoding while retaining first.
+        assert_eq!(scope.scratch().allocated_bytes(), 0);
         for _ in 0..20 {
             assert_eq!(
-                array.try_get(1, 1).unwrap(),
-                Some(ExcelCellRef::String(&expected))
+                array.get(1, 1),
+                Some(ExcelCellRef::String(expected.as_xl_str()))
             );
         }
-        assert_eq!(first, expected);
+        assert_eq!(first, expected.as_xl_str());
+        assert_eq!(scope.scratch().allocated_bytes(), 0);
     });
 }
 
@@ -149,7 +146,10 @@ fn borrowed_dynamic_scalar_preserves_missing_blank_and_empty_text() {
     for (raw, expected) in [
         (XLOPER12::missing(), None),
         (XLOPER12::nil(), Some(ExcelCellRef::Blank)),
-        (text_raw(&mut empty), Some(ExcelCellRef::String(""))),
+        (
+            text_raw(&mut empty),
+            Some(ExcelCellRef::String(XlStr::empty())),
+        ),
     ] {
         with_excel_call_scope_and_state(&raw, |raw, scope| {
             let value = XlValueRef::from_array_cell(raw).unwrap();
@@ -167,8 +167,30 @@ fn borrowed_dynamic_scalar_preserves_missing_blank_and_empty_text() {
 }
 
 #[test]
-fn borrowed_dynamic_rejects_unaccessed_bad_cells_during_decode_and_prepare() {
-    let mut malformed_text = [1_u16, 0xd800];
+fn borrowed_dynamic_preserves_unpaired_surrogates_and_rejects_unaccessed_bad_cells() {
+    let mut surrogate_text = [1_u16, 0xd800];
+    let mut surrogate_cells = [XLOPER12::number(1.0), text_raw(&mut surrogate_text)];
+    let surrogate_raw = array_raw(&mut surrogate_cells, 1, 2);
+    with_excel_call_scope_and_state(&surrogate_raw, |raw, scope| {
+        let value = XlValueRef::from_array_cell(raw).unwrap();
+        let mut plain = ArgumentContext::<PlainInputMode>::from_scope(scope, 1);
+        let ExcelValueRef::Array(array) = plain
+            .decode::<ExcelValueRef<'_>>(0, "values", value)
+            .unwrap()
+        else {
+            panic!("expected dynamic array");
+        };
+        assert_eq!(
+            array.get(0, 1),
+            Some(ExcelCellRef::String(XlStr::from_utf16(&[0xd800])))
+        );
+        let owned = array.try_to_matrix().unwrap();
+        assert_eq!(
+            owned[(0, 1)],
+            ExcelCellValue::String(XlString::from_utf16(vec![0xd800]))
+        );
+    });
+
     let mut null_text = XLOPER12 {
         value: XLOPER12Value {
             string: std::ptr::null_mut(),
@@ -179,9 +201,7 @@ fn borrowed_dynamic_rejects_unaccessed_bad_cells_during_decode_and_prepare() {
         value: XLOPER12Value { integer: 0 },
         xltype: 0x0003,
     };
-    let malformed_string = text_raw(&mut malformed_text);
     let bad_cells = [
-        text_raw(&mut malformed_text),
         null_text,
         XLOPER12::number(f64::NAN),
         XLOPER12::error(i32::MAX),
@@ -193,9 +213,9 @@ fn borrowed_dynamic_rejects_unaccessed_bad_cells_during_decode_and_prepare() {
         .map(|bad| [XLOPER12::number(1.0), bad])
         .into_iter()
         .chain([
-            [malformed_string, XLOPER12::number(f64::NAN)],
-            [XLOPER12::number(f64::INFINITY), malformed_string],
-            [malformed_string, malformed_header],
+            [null_text, XLOPER12::number(f64::NAN)],
+            [XLOPER12::number(f64::INFINITY), null_text],
+            [null_text, malformed_header],
         ])
     {
         let raw = array_raw(&mut cells, 1, 2);
@@ -226,7 +246,7 @@ fn borrowed_dynamic_preserves_shape_and_aggregate_text_admission_limits() {
     text[0] = crate::utf16::EXCEL_STRING_LIMIT as u16;
     let per_cell = std::mem::size_of::<XLOPER12>()
         + std::mem::size_of::<ExcelCellValue>()
-        + crate::utf16::EXCEL_STRING_LIMIT * 5;
+        + crate::utf16::EXCEL_STRING_LIMIT * 4;
     let count = MAX_ARRAY_BYTES / per_cell + 1;
     let mut cells = vec![text_raw(&mut text); count];
     for raw in [
@@ -266,8 +286,8 @@ fn borrowed_dynamic_conversions_materialize_owned_values_without_scratch() {
         ExcelCellOutput::Boolean(true)
     );
     assert_eq!(
-        ExcelCellValue::String("ok".to_owned()).into_output(fallback.clone()),
-        ExcelCellOutput::String("ok".to_owned())
+        ExcelCellValue::String(XlString::from("ok")).into_output(fallback.clone()),
+        ExcelCellOutput::String(XlString::from("ok"))
     );
     assert_eq!(
         ExcelCellValue::Error(ExcelError::Value).into_output(fallback.clone()),
@@ -278,16 +298,16 @@ fn borrowed_dynamic_conversions_materialize_owned_values_without_scratch() {
         fallback
     );
     assert_eq!(
-        ExcelCellValue::from(ExcelCellOutput::String("out".to_owned())),
-        ExcelCellValue::String("out".to_owned())
+        ExcelCellValue::from(ExcelCellOutput::String(XlString::from("out"))),
+        ExcelCellValue::String(XlString::from("out"))
     );
     assert_eq!(
         ExcelValue::from(ExcelCellValue::Boolean(false)),
         ExcelValue::Scalar(ExcelCellValue::Boolean(false))
     );
     assert_eq!(
-        ExcelCellRef::String("borrowed").to_value(),
-        ExcelCellValue::String("borrowed".to_owned())
+        ExcelCellRef::String(crate::xl_str!("borrowed")).to_value(),
+        ExcelCellValue::String(XlString::from("borrowed"))
     );
     assert_eq!(ExcelCellRef::Blank.to_output(fallback.clone()), fallback);
 
@@ -312,7 +332,7 @@ fn borrowed_dynamic_conversions_materialize_owned_values_without_scratch() {
             2,
             vec![
                 ExcelCellValue::Number(3.5),
-                ExcelCellValue::String("hello".to_owned()),
+                ExcelCellValue::String(XlString::from("hello")),
                 ExcelCellValue::Blank,
                 ExcelCellValue::Error(ExcelError::Number),
             ],

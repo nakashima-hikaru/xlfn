@@ -101,7 +101,12 @@ fn runtime_cancels_all_sources_and_disconnects_before_joining_shared_workers() {
     let server = runtime.register_test_server(1);
     for (index, source) in handles.iter().enumerate() {
         let prepared = runtime
-            .prepare(source, RtdTopic::single("shared").unwrap().borrowed())
+            .prepare(
+                source,
+                RtdTopic::single(crate::xl_str!("shared"))
+                    .unwrap()
+                    .borrowed(),
+            )
             .unwrap();
         let id = prepared.id();
         prepared.commit();
@@ -246,7 +251,12 @@ fn source_cancellation_precedes_waiting_for_deferred_disconnect_admission() {
         crate::subscription::SubscriptionRuntime::with_sources_for_internal(registration.finish());
     let server = runtime.register_test_server(1);
     let prepared = runtime
-        .prepare(&source, RtdTopic::single("shared").unwrap().borrowed())
+        .prepare(
+            &source,
+            RtdTopic::single(crate::xl_str!("shared"))
+                .unwrap()
+                .borrowed(),
+        )
         .unwrap();
     let id = prepared.id();
     prepared.commit();
@@ -306,7 +316,9 @@ fn miri_static_catalog_stops_every_source_before_join_despite_each_failure() {
             let prepared = runtime
                 .prepare(
                     source,
-                    RtdTopic::single("static lifecycle").unwrap().borrowed(),
+                    RtdTopic::single(crate::xl_str!("static lifecycle"))
+                        .unwrap()
+                        .borrowed(),
                 )
                 .unwrap();
             let id = prepared.id();
@@ -411,7 +423,7 @@ fn erased_sources_share_identity_without_weakening_generation_or_shutdown_barrie
     let runtime =
         crate::subscription::SubscriptionRuntime::with_sources_for_internal(registration.finish());
     let server = runtime.register_test_server(1);
-    let topic = RtdTopic::single("erased").unwrap();
+    let topic = RtdTopic::single(crate::xl_str!("erased")).unwrap();
     let prepared = runtime.prepare(&handle, topic.borrowed()).unwrap();
     let id = prepared.id();
     let alias = handle.erase();
@@ -460,7 +472,7 @@ fn typed_source_handle_erasure_preserves_catalog_identity() {
     assert_eq!(typed.id, erased.id);
     let runtime =
         crate::subscription::SubscriptionRuntime::with_sources_for_internal(registration.finish());
-    let topic = RtdTopic::single("typed-erased").unwrap();
+    let topic = RtdTopic::single(crate::xl_str!("typed-erased")).unwrap();
     let typed_prepared = runtime.prepare(&typed, topic.borrowed()).unwrap();
     let erased_prepared = runtime.prepare(&erased, topic.borrowed()).unwrap();
     assert_eq!(typed_prepared.id(), erased_prepared.id());

@@ -17,23 +17,24 @@ impl Addin for BorrowedInputsAddin {
 }
 
 #[excel_function(name = "TEST.BORROWED.TEXT", thread_safe)]
-fn borrowed_text(value: &str) -> f64 {
-    value.chars().count() as f64
-}
-
-#[excel_function(thread_safe)]
-fn named_text<'call>(value: &'call str) -> f64 {
+fn borrowed_text(value: &XlStr) -> f64 {
     value.len() as f64
 }
 
 #[excel_function(thread_safe)]
-fn named_native_text<'call>(#[excel_arg(native)] value: &'call str) -> f64 {
+fn named_text<'call>(value: &'call XlStr) -> f64 {
+    value.len() as f64
+}
+
+#[excel_function(thread_safe)]
+fn named_native_text<'call>(#[excel_arg(native)] value: &'call XlStr) -> f64 {
     value.len() as f64
 }
 
 #[excel_function(thread_safe)]
 fn named_text_default<'call>(
-    #[excel_arg(default = std::convert::identity::<&'call str>("fallback"))] value: &'call str,
+    #[excel_arg(default = std::convert::identity::<&'call XlStr>(xl_str!("fallback")))]
+    value: &'call XlStr,
 ) -> f64 {
     value.len() as f64
 }

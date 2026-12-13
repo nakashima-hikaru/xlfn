@@ -7,8 +7,8 @@ fn escape_array<'call>(array: ExcelArrayRef<'call>) -> ExcelArrayRef<'static> {
     array
 }
 
-fn escape_cell<'call>(array: &ExcelArrayRef<'call>) -> XllResult<Option<ExcelCellRef<'static>>> {
-    array.try_get(0, 0)
+fn escape_cell<'call>(array: &ExcelArrayRef<'call>) -> Option<ExcelCellRef<'static>> {
+    array.get(0, 0)
 }
 
 fn main() {

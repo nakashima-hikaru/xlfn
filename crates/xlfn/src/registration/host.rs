@@ -544,10 +544,12 @@ impl ModuleName {
             PathBuf::from(OsString::from_wide(&units))
         };
         #[cfg(not(target_os = "windows"))]
-        let path = PathBuf::from(
-            String::from_utf16(&units)
-                .map_err(|_| XllError::input(argument, crate::error::InputError::InvalidUtf16))?,
-        );
+        let path = PathBuf::from(String::from_utf16(&units).map_err(|_| {
+            XllError::input(
+                argument,
+                crate::error::InputError::Malformed("module path is not valid UTF-16"),
+            )
+        })?);
         Ok(Self { path, units })
     }
 }

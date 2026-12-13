@@ -232,7 +232,7 @@ impl<H: SubscriptionHost, E: RtdSubscription, C: crate::RtdSourceCatalog<E>>
         Some(unsafe { pointer.as_ref() })
     }
 
-    pub(crate) fn prepare<S, Part: AsRef<str>>(
+    pub(crate) fn prepare<S, Part: AsRef<crate::text::XlStr>>(
         &self,
         source: &RtdSourceHandle<S>,
         topic: BorrowedTopicParts<'_, Part>,
@@ -1088,7 +1088,9 @@ mod typestate_tests {
             let prepared = runtime
                 .prepare(
                     &source,
-                    RtdTopic::single("early-stage-drop").unwrap().borrowed(),
+                    RtdTopic::single(crate::xl_str!("early-stage-drop"))
+                        .unwrap()
+                        .borrowed(),
                 )
                 .unwrap();
             let id = prepared.id();

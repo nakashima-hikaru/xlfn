@@ -228,8 +228,9 @@ fn main() {
         if !cfg!(feature = "refinement") {
             assert!(
                 all.allocations < owned.allocations,
-                "scratch text must avoid per-cell owned Strings"
+                "borrowed dynamic views must avoid per-cell owned XlStrings"
             );
+            assert_runtime_allocation_free("dynamic value reading all text cells", all);
             assert!(prepared_borrowed.allocations < prepared_owned.allocations);
             assert!(
                 prepared_borrowed.allocations + prepared_borrowed.reallocations <= 2 * calls,
@@ -268,9 +269,7 @@ fn main() {
         let mut input = RawArgumentIngressBenchmark::string(text);
         let case = format!("argument_ingress/string_{label}/borrowed");
         let counts = measure(&case, || input.run_borrowed_str());
-        if text.len() <= 23 {
-            assert_runtime_allocation_free(&case, counts);
-        }
+        assert_runtime_allocation_free(&case, counts);
     }
     for (label, payload) in [
         ("ascii_short", "Ready".to_owned()),
@@ -285,7 +284,8 @@ fn main() {
         ("unicode_limit", "日".repeat(32_767)),
         ("empty", String::new()),
     ] {
-        let length = payload.len();
+        let utf16_units = payload.encode_utf16().count();
+        let utf16_bytes = utf16_units * std::mem::size_of::<u16>();
         let benchmark = ScalarOutputBenchmark::new(payload);
         let borrowed = measure_calls(
             &format!("scalar_output/{label}/borrowed"),
@@ -321,17 +321,17 @@ fn main() {
             assert_eq!(borrowed.deallocations, ARRAY_OUTPUT_CALLS);
             assert_eq!(borrowed.reallocations, 0);
             assert_eq!(
-                copied, owned,
-                "strict UTF-16 copy must allocate only its owned UTF-8 input and the return"
+                copied, borrowed,
+                "borrowed UTF-16 copy must allocate only the Excel return block"
             );
-            let clones = usize::from(length != 0) * ARRAY_OUTPUT_CALLS;
+            let clones = usize::from(utf16_units != 0) * ARRAY_OUTPUT_CALLS;
             assert_eq!(owned.allocations, borrowed.allocations + clones);
             assert_eq!(owned.deallocations, borrowed.deallocations + clones);
             assert_eq!(owned.reallocations, borrowed.reallocations);
             assert_eq!(
                 owned.requested_bytes,
-                borrowed.requested_bytes + ARRAY_OUTPUT_CALLS * length,
-                "borrowed scalar output must avoid an intermediate UTF-8 allocation"
+                borrowed.requested_bytes + ARRAY_OUTPUT_CALLS * utf16_bytes,
+                "borrowed scalar output must avoid an intermediate owned XlString allocation"
             );
         }
     }
@@ -383,7 +383,7 @@ fn main() {
     for cells in [1, 1_000] {
         measure(&format!("array{cells}/one_string_rest_numbers"), || {
             let mut builder = ExcelArrayBuilder::new(1, cells).unwrap();
-            builder.push("Ready").unwrap();
+            builder.push(xlfn::xl_str!("Ready")).unwrap();
             for _ in 1..cells {
                 builder.push_f64(1.0).unwrap();
             }
@@ -393,7 +393,7 @@ fn main() {
     let strings = measure("array1000/str", || {
         let mut builder = ExcelArrayBuilder::new(1, ARRAY_CELLS).unwrap();
         for _ in 0..ARRAY_CELLS {
-            builder.push(black_box("Ready")).unwrap();
+            builder.push(black_box(xlfn::xl_str!("Ready"))).unwrap();
         }
         black_box(builder.finish().unwrap());
     });

@@ -271,7 +271,9 @@ mod tests {
                     finish_connect_data(
                         (),
                         &mut result,
-                        |_, result| write_bstr_variant(result, "rollback-owned-bstr"),
+                        |_, result| {
+                            write_bstr_variant(result, crate::xl_str!("rollback-owned-bstr"))
+                        },
                         |()| {
                             assert!(!panics, "injected commit panic");
                             Err(crate::XllError::OVERLOADED)

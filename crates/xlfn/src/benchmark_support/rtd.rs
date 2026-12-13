@@ -169,7 +169,12 @@ where
             .unwrap()
     };
     let topics: Vec<_> = (0..count)
-        .map(|index| crate::subscription::RtdTopic::single(format!("connection-{index}")).unwrap())
+        .map(|index| {
+            crate::subscription::RtdTopic::single(crate::text::XlString::from(format!(
+                "connection-{index}"
+            )))
+            .unwrap()
+        })
         .collect();
 
     if adapter_only {
@@ -283,13 +288,13 @@ impl RtdPrepareBenchmark {
     /// Inputs and initial quota occupancy are prepared outside measurement.
     pub fn new_admission(case: &str, topic_bytes: usize) -> Self {
         let mut benchmark = Self::new(0, 1, false);
-        assert!(topic_bytes > 0 && topic_bytes <= 1024 * 1024);
-        let mut remaining = topic_bytes;
+        assert!(topic_bytes > 0 && topic_bytes <= 1024 * 1024 && topic_bytes.is_multiple_of(2));
+        let mut remaining_units = topic_bytes / 2;
         let mut parts = Vec::new();
-        while remaining != 0 {
-            let length = remaining.min(16 * 1024);
-            parts.push("x".repeat(length));
-            remaining -= length;
+        while remaining_units != 0 {
+            let units = remaining_units.min(16 * 1024);
+            parts.push(crate::text::XlString::repeat_unit(u16::from(b'x'), units));
+            remaining_units -= units;
         }
         let topic = crate::subscription::RtdTopic::new(&parts).expect("valid probe topic");
         benchmark.runtime.limits = match case {
@@ -306,7 +311,8 @@ impl RtdPrepareBenchmark {
             _ => panic!("unknown quota probe case"),
         };
         if case == "pending_full" {
-            let seed = crate::subscription::RtdTopic::single("seed").expect("valid seed topic");
+            let seed = crate::subscription::RtdTopic::single(crate::xl_str!("seed"))
+                .expect("valid seed topic");
             benchmark
                 .runtime
                 .prepare(&benchmark.source, seed.borrowed())
@@ -355,9 +361,9 @@ impl RtdPrepareBenchmark {
         );
         let topics: Vec<_> = (0..count)
             .map(|index| {
-                crate::subscription::RtdTopic::new(
-                    (0..parts).map(|part| format!("market-{index:06}-field-{part:02}")),
-                )
+                crate::subscription::RtdTopic::new((0..parts).map(|part| {
+                    crate::text::XlString::from(format!("market-{index:06}-field-{part:02}"))
+                }))
                 .expect("valid benchmark topic")
             })
             .collect();
@@ -408,7 +414,7 @@ impl RtdPrepareBenchmark {
     /// Include input validation, hashing, and canonical topic materialization.
     pub fn run_subscribe_input(&self, churn: bool) {
         let prepare = |topic: &crate::subscription::RtdTopic| {
-            let parts: smallvec::SmallVec<[&str; 16]> = topic.parts().collect();
+            let parts: smallvec::SmallVec<[&crate::text::XlStr; 16]> = topic.parts().collect();
             self.runtime
                 .prepare(
                     &self.source,
@@ -467,8 +473,9 @@ impl RtdPublishNumberBenchmark {
                 .register_server(crate::subscription::ServerGeneration::ONE)
                 .expect("server registration must succeed")
         };
-        let topic = crate::subscription::RtdTopic::new(["BENCH", "NUMBER"])
-            .expect("benchmark RTD topic must be valid");
+        let topic =
+            crate::subscription::RtdTopic::new([crate::xl_str!("BENCH"), crate::xl_str!("NUMBER")])
+                .expect("benchmark RTD topic must be valid");
         let prepared = runtime
             .prepare(&source, topic.borrowed())
             .expect("prepare must succeed");
@@ -506,9 +513,9 @@ impl RtdPublishNumberBenchmark {
 pub struct RtdPublishStringBenchmark {
     _runtime: PublishedOwner<crate::subscription::SubscriptionRuntime<BenchmarkSubscription>>,
     _server: crate::subscription::SubscriptionServerHandle<BenchmarkSubscription>,
-    sink: crate::subscription::RtdSink<String>,
-    first_value: String,
-    second_value: String,
+    sink: crate::subscription::RtdSink<crate::text::XlString>,
+    first_value: crate::text::XlString,
+    second_value: crate::text::XlString,
 }
 
 impl Default for RtdPublishStringBenchmark {
@@ -520,8 +527,8 @@ impl Default for RtdPublishStringBenchmark {
 impl RtdPublishStringBenchmark {
     pub fn new() -> Self {
         Self::with_values(
-            "stream_market_data_update_payload_a".to_owned(),
-            "stream_market_data_update_payload_b".to_owned(),
+            crate::text::XlString::from("stream_market_data_update_payload_a"),
+            crate::text::XlString::from("stream_market_data_update_payload_b"),
         )
     }
 
@@ -533,7 +540,10 @@ impl RtdPublishStringBenchmark {
         )
     }
 
-    fn with_values(first_value: String, second_value: String) -> Self {
+    fn with_values(
+        first_value: crate::text::XlString,
+        second_value: crate::text::XlString,
+    ) -> Self {
         let generation = crate::generation::RuntimeGeneration::ONE;
         let registration = crate::subscription::SourceRegistration::new(generation);
         let sink_slot = Arc::new(crate::sync::Mutex::new(None));
@@ -554,8 +564,9 @@ impl RtdPublishStringBenchmark {
                 .register_server(crate::subscription::ServerGeneration::ONE)
                 .expect("server registration must succeed")
         };
-        let topic = crate::subscription::RtdTopic::new(["BENCH", "STRING"])
-            .expect("benchmark RTD topic must be valid");
+        let topic =
+            crate::subscription::RtdTopic::new([crate::xl_str!("BENCH"), crate::xl_str!("STRING")])
+                .expect("benchmark RTD topic must be valid");
         let prepared = runtime
             .prepare(&source, topic.borrowed())
             .expect("prepare must succeed");
@@ -595,7 +606,7 @@ impl RtdPublishStringBenchmark {
                 &self.second_value
             };
             self.sink
-                .publish(String::clone(value))
+                .publish(value.clone())
                 .expect("publish must succeed");
         }
     }
@@ -603,7 +614,7 @@ impl RtdPublishStringBenchmark {
     pub fn run_borrowed_repeated_same(&self, iterations: usize) {
         for _ in 0..iterations {
             self.sink
-                .publish_str(&self.first_value)
+                .publish_xl_str(&self.first_value)
                 .expect("publish must succeed");
         }
     }
@@ -616,41 +627,49 @@ impl RtdPublishStringBenchmark {
             } else {
                 &self.second_value
             };
-            self.sink.publish_str(value).expect("publish must succeed");
+            self.sink
+                .publish_xl_str(value)
+                .expect("publish must succeed");
         }
     }
     /// Builds an exact duplicate mix relative to the first payload.
     ///
     /// Seed with `run_borrowed_repeated_same(1)` before measuring each run.
-    pub fn mixed_payloads(&self, duplicate_percent: usize, iterations: usize) -> Vec<&str> {
+    pub fn mixed_payloads(
+        &self,
+        duplicate_percent: usize,
+        iterations: usize,
+    ) -> Vec<&crate::text::XlStr> {
         assert!(iterations.is_multiple_of(100));
         let change_every = match duplicate_percent {
             0 => 1,
             50 => 2,
             99 => 100,
-            100 => return vec![self.first_value.as_str(); iterations],
+            100 => return vec![self.first_value.as_xl_str(); iterations],
             _ => panic!("unsupported duplicate ratio"),
         };
         (0..iterations)
             .map(|index| {
                 if (index / change_every).is_multiple_of(2) {
-                    self.second_value.as_str()
+                    self.second_value.as_xl_str()
                 } else {
-                    self.first_value.as_str()
+                    self.first_value.as_xl_str()
                 }
             })
             .collect()
     }
 
-    pub fn run_owned_payloads(&self, values: impl IntoIterator<Item = String>) {
+    pub fn run_owned_payloads(&self, values: impl IntoIterator<Item = crate::text::XlString>) {
         for value in values {
             self.sink.publish(value).expect("publish must succeed");
         }
     }
 
-    pub fn run_borrowed_payloads(&self, values: &[&str]) {
+    pub fn run_borrowed_payloads(&self, values: &[&crate::text::XlStr]) {
         for &value in values {
-            self.sink.publish_str(value).expect("publish must succeed");
+            self.sink
+                .publish_xl_str(value)
+                .expect("publish must succeed");
         }
     }
 }
@@ -695,22 +714,22 @@ pub const RTD_REFRESH_SCALING_CASES: [RtdRefreshScalingCase; 3] = [
 enum RtdRefreshSinks {
     Number(Vec<crate::subscription::RtdSink<f64>>),
     String {
-        sinks: Vec<crate::subscription::RtdSink<String>>,
-        first_value: String,
-        second_value: String,
+        sinks: Vec<crate::subscription::RtdSink<crate::text::XlString>>,
+        first_value: crate::text::XlString,
+        second_value: crate::text::XlString,
     },
 }
 
 fn string_refresh_sinks(
     topic_ids: &[crate::subscription::TopicId],
-    first_value: String,
-    second_value: String,
+    first_value: crate::text::XlString,
+    second_value: crate::text::XlString,
 ) -> (
     PublishedOwner<crate::subscription::SubscriptionRuntime<BenchmarkSubscription>>,
     crate::subscription::SubscriptionServerHandle<BenchmarkSubscription>,
     RtdRefreshSinks,
 ) {
-    let (runtime, server, sinks) = build_refresh_topics::<String>(topic_ids);
+    let (runtime, server, sinks) = build_refresh_topics::<crate::text::XlString>(topic_ids);
     (
         runtime,
         server,
@@ -764,8 +783,8 @@ impl RtdRefreshScalingBenchmark {
             }
             RtdRefreshValueKind::ShortString => string_refresh_sinks(
                 &topic_ids,
-                "market-update-a".to_owned(),
-                "market-update-b".to_owned(),
+                crate::text::XlString::from("market-update-a"),
+                crate::text::XlString::from("market-update-b"),
             ),
             RtdRefreshValueKind::String1KiB => string_refresh_sinks(
                 &topic_ids,
@@ -913,7 +932,7 @@ impl RtdRefreshScalingBenchmark {
                 };
                 for &index in &self.updated_indices {
                     sinks[index]
-                        .publish(value.as_str().to_owned())
+                        .publish(value.clone())
                         .expect("string publish must succeed");
                 }
             }
@@ -921,11 +940,11 @@ impl RtdRefreshScalingBenchmark {
     }
 }
 
-fn benchmark_string_payload(payload_len: usize, suffix: u8) -> String {
+fn benchmark_string_payload(payload_len: usize, suffix: u8) -> crate::text::XlString {
     debug_assert!(matches!(suffix, b'a' | b'b'));
-    let mut bytes = vec![b'x'; payload_len];
-    bytes[payload_len - 1] = suffix;
-    String::from_utf8(bytes).expect("benchmark payload is valid ASCII")
+    let mut units = vec![u16::from(b'x'); payload_len];
+    units[payload_len - 1] = u16::from(suffix);
+    crate::text::XlString::from_utf16(units)
 }
 
 fn build_refresh_topics<T>(
@@ -967,8 +986,10 @@ where
         .zip(topic_ids.iter().copied())
         .enumerate()
         .map(|(index, ((source, sink_slot), topic_id))| {
-            let topic = crate::subscription::RtdTopic::single(format!("refresh-{index}"))
-                .expect("benchmark RTD topic must be valid");
+            let topic = crate::subscription::RtdTopic::single(crate::text::XlString::from(
+                format!("refresh-{index}"),
+            ))
+            .expect("benchmark RTD topic must be valid");
             let prepared = runtime
                 .prepare(&source, topic.borrowed())
                 .expect("prepare must succeed");
@@ -1054,7 +1075,7 @@ impl RtdChannelPipelineBenchmark {
         let prepared = runtime
             .prepare(
                 &source,
-                crate::subscription::RtdTopic::single("pipeline")
+                crate::subscription::RtdTopic::single(crate::xl_str!("pipeline"))
                     .unwrap()
                     .borrowed(),
             )

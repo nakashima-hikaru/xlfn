@@ -284,10 +284,18 @@ fn prepared_matrix_ref_preserves_eager_policy_for_borrowed_text_and_custom_copy(
     crate::call::with_excel_call_scope_and_state(&root, |root, scope| {
         let mut arguments = input::ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
         let prepared = arguments
-            .prepare::<MatrixRef<'_, &str>>(0, "values", XlValueRef::from_array_cell(root).unwrap())
+            .prepare::<MatrixRef<'_, &XlStr>>(
+                0,
+                "values",
+                XlValueRef::from_array_cell(root).unwrap(),
+            )
             .unwrap();
-        assert!(matches!(&prepared, PreparedArgument::Ready(_)));
-        assert_eq!(prepared.materialize().unwrap().as_slice(), &["AB"]);
+        assert!(matches!(&prepared, PreparedArgument::Prepared { .. }));
+        assert_eq!(scope.scratch().allocated_bytes(), 0);
+        assert_eq!(
+            prepared.materialize().unwrap().as_slice(),
+            &[crate::xl_str!("AB")]
+        );
         arguments.finish().unwrap();
     });
 }
@@ -523,7 +531,7 @@ fn prepared_matrix_preserves_shape_integer_conversion_and_signed_zero() {
 }
 
 #[test]
-fn streamed_string_identity_matches_owned_utf8_across_buffer_boundaries() {
+fn streamed_utf16_identity_matches_xl_str_across_buffer_boundaries() {
     for text in [
         String::new(),
         "a".repeat(1000),
@@ -531,16 +539,20 @@ fn streamed_string_identity_matches_owned_utf8_across_buffer_boundaries() {
         format!("{}é", "a".repeat(255)),
     ] {
         let units: Vec<_> = text.encode_utf16().collect();
+        let xl = crate::text::XlString::from_utf16(units.clone());
         let mut eager = crate::input_identity::InputFingerprintBuilder::new(1);
         eager
             .with_argument(0, "arg", |identity| {
-                identity.string(&text);
+                identity.xl_str(&xl);
                 Ok(())
             })
             .unwrap();
         let mut candidate = crate::input_identity::InputFingerprintBuilder::new(1);
         candidate
-            .with_argument(0, "arg", |identity| identity.semantic_utf16(&units))
+            .with_argument(0, "arg", |identity| {
+                identity.utf16(&units);
+                Ok(())
+            })
             .unwrap();
         assert_eq!(eager.finish().unwrap(), candidate.finish().unwrap());
     }

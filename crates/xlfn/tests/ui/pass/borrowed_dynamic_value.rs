@@ -16,15 +16,15 @@ impl Addin for App {
     }
 }
 
-fn first_cell<'call>(array: &ExcelArrayRef<'call>) -> XllResult<Option<ExcelCellRef<'call>>> {
-    array.try_get(0, 0)
+fn first_cell<'call>(array: &ExcelArrayRef<'call>) -> Option<ExcelCellRef<'call>> {
+    array.get(0, 0)
 }
 
-fn text_for_call<'call>(array: &ExcelArrayRef<'call>) -> XllResult<Option<&'call str>> {
-    Ok(match first_cell(array)? {
+fn text_for_call<'call>(array: &ExcelArrayRef<'call>) -> Option<&'call XlStr> {
+    match first_cell(array) {
         Some(ExcelCellRef::String(text)) => Some(text),
         _ => None,
-    })
+    }
 }
 
 #[excel_function(name = "TEST.DYNAMIC.THREAD", thread_safe)]
@@ -32,7 +32,7 @@ fn borrowed_dynamic(value: ExcelValueRef<'_>) -> XllResult<f64> {
     Ok(match value {
         ExcelValueRef::Scalar(ExcelCellRef::Number(number)) => number,
         ExcelValueRef::Scalar(_) | ExcelValueRef::Missing => 0.0,
-        ExcelValueRef::Array(array) => text_for_call(&array)?.map_or(0.0, |text| text.len() as f64),
+        ExcelValueRef::Array(array) => text_for_call(&array).map_or(0.0, |text| text.len() as f64),
     })
 }
 

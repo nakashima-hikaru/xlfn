@@ -653,7 +653,7 @@ pub(super) use xlfn_host::com_transport::automation::write_bstr_variant;
 /// Bench the actual Windows BSTR writer, including allocation and release
 /// but not the separate SAFEARRAY and transport stages.
 #[cfg(all(feature = "bench-internals", feature = "rtd"))]
-pub fn benchmark_rtd_bstr(value: &str) {
+pub fn benchmark_rtd_bstr(value: &crate::text::XlStr) {
     let mut variant = VARIANT::default();
     // SAFETY: variant is live writable storage; success transfers its BSTR
     // ownership to the initialized variant.
@@ -795,7 +795,7 @@ impl DecodedTopicKey {
     pub(super) fn as_str(&self) -> &str {
         match self {
             Self::Inline { bytes, len } => {
-                // SAFETY: Inline stores only UTF-8 bytes produced by Utf16Decoder.
+                // SAFETY: Inline stores only valid UTF-8 bytes encoded from ASCII or Unicode scalars.
                 unsafe { std::str::from_utf8_unchecked(&bytes[..*len]) }
             }
             Self::Owned(text) => text.as_str(),
@@ -913,30 +913,55 @@ unsafe fn with_safearray_topic_units<R>(
     read(units)
 }
 
+fn decode_utf16_topic_key(units: &[u16]) -> XllResult<DecodedTopicKey> {
+    if units.len() <= INLINE_TOPIC_KEY_BYTES && units.iter().all(|&unit| unit <= 0x7F) {
+        let mut bytes = [0_u8; INLINE_TOPIC_KEY_BYTES];
+        for (&unit, slot) in units.iter().zip(&mut bytes) {
+            *slot = unit as u8;
+        }
+        return Ok(DecodedTopicKey::Inline {
+            bytes,
+            len: units.len(),
+        });
+    }
+    let mut inline = [0_u8; INLINE_TOPIC_KEY_BYTES];
+    let mut len = 0_usize;
+    let mut fits_inline = true;
+    for decoded in char::decode_utf16(units.iter().copied()) {
+        let Ok(ch) = decoded else {
+            return Err(XllError::validation(
+                "RTD topic",
+                InputError::Malformed("RTD topic key is not valid UTF-16"),
+            ));
+        };
+        let char_len = ch.len_utf8();
+        if fits_inline && len + char_len <= INLINE_TOPIC_KEY_BYTES {
+            ch.encode_utf8(&mut inline[len..len + char_len]);
+            len += char_len;
+        } else {
+            fits_inline = false;
+        }
+    }
+    if fits_inline {
+        Ok(DecodedTopicKey::Inline { bytes: inline, len })
+    } else {
+        String::from_utf16(units)
+            .map(DecodedTopicKey::Owned)
+            .map_err(|_| {
+                XllError::validation(
+                    "RTD topic",
+                    InputError::Malformed("RTD topic key is not valid UTF-16"),
+                )
+            })
+    }
+}
+
 pub(super) unsafe fn decode_topic_key_from_safearray(
     strings: *mut *mut SAFEARRAY,
 ) -> XllResult<DecodedTopicKey> {
     // SAFETY: forwards the caller's live SAFEARRAY pointer; the array lock is
     // released inside `with_safearray_topic_units` before returning.
-    unsafe {
-        with_safearray_topic_units(strings, |units| {
-            let decoder = crate::utf16::Utf16Decoder::new(units);
-            if decoder.utf8_len() <= INLINE_TOPIC_KEY_BYTES {
-                let mut storage = [std::mem::MaybeUninit::<u8>::uninit(); INLINE_TOPIC_KEY_BYTES];
-                let decoded = decoder
-                    .decode_into(&mut storage, "RTD topic")
-                    .map_err(|_| XllError::validation("RTD topic", InputError::InvalidUtf16))?;
-                let len = decoded.len();
-                let mut bytes = [0_u8; INLINE_TOPIC_KEY_BYTES];
-                bytes[..len].copy_from_slice(decoded.as_bytes());
-                Ok(DecodedTopicKey::Inline { bytes, len })
-            } else {
-                crate::utf16::decode_owned(units, "RTD topic")
-                    .map(DecodedTopicKey::Owned)
-                    .map_err(|_| XllError::validation("RTD topic", InputError::InvalidUtf16))
-            }
-        })
-    }
+    unsafe { with_safearray_topic_units(strings, decode_utf16_topic_key) }
 }
 
 #[cfg(test)]
@@ -944,8 +969,12 @@ pub(super) unsafe fn topic_key_from_safearray(strings: *mut *mut SAFEARRAY) -> X
     // SAFETY: forwards the caller's live SAFEARRAY pointer.
     unsafe {
         with_safearray_topic_units(strings, |units| {
-            String::from_utf16(units)
-                .map_err(|_| XllError::validation("RTD topic", InputError::InvalidUtf16))
+            String::from_utf16(units).map_err(|_| {
+                XllError::validation(
+                    "RTD topic",
+                    InputError::Malformed("RTD topic key is not valid UTF-16"),
+                )
+            })
         })
     }
 }

@@ -10,6 +10,9 @@ pub use xlfn::ExcelInputIdentity
 pub use xlfn::ExcelPrepare
 pub use xlfn::UdfError
 pub use xlfn::UdfResult
+pub use xlfn::Utf16DecodeError
+pub use xlfn::XlStr
+pub use xlfn::XlString
 pub use xlfn::XllError
 pub use xlfn::XllResult
 pub use xlfn::excel_addin
@@ -88,7 +91,7 @@ pub fn xlfn::addin::MacroSheetContext<'call, A>::coerce(&self, &xlfn::reference:
 pub fn xlfn::addin::MacroSheetContext<'call, A>::coerce_matrix<T>(&self, &xlfn::reference::ExcelReference<'_>) -> xlfn_engine::error::XllResult<xlfn::value::Matrix<T>> where T: for<'value> xlfn::value::FromExcel<'value>
 pub fn xlfn::addin::MacroSheetContext<'call, A>::coerce_with<R>(&self, &xlfn::reference::ExcelReference<'_>, impl for<'value> core::ops::function::FnOnce(xlfn::value::raw::XlValueRef<'value>) -> xlfn_engine::error::XllResult<R>) -> xlfn_engine::error::XllResult<R>
 pub const fn xlfn::addin::MacroSheetContext<'call, A>::diagnostics(&self) -> &'call xlfn::diagnostics::DiagnosticHistory
-pub fn xlfn::addin::MacroSheetContext<'call, A>::sheet_name(&self, &xlfn::reference::ExcelReference<'_>) -> xlfn_engine::error::XllResult<alloc::string::String>
+pub fn xlfn::addin::MacroSheetContext<'call, A>::sheet_name(&self, &xlfn::reference::ExcelReference<'_>) -> xlfn_engine::error::XllResult<xlfn_common::text::XlString>
 pub const fn xlfn::addin::MacroSheetContext<'call, A>::state(&self) -> &'call <A as xlfn::Addin>::SharedState
 pub fn xlfn::addin::MacroSheetContext<'call, A>::workbook_date_system(&self, &xlfn::reference::ExcelReference<'_>) -> xlfn_engine::error::XllResult<xlfn::value::ExcelDateSystem>
 impl<A: xlfn::Addin> core::clone::Clone for xlfn::addin::MacroSheetContext<'_, A>
@@ -814,6 +817,7 @@ pub fn xlfn::output::ExcelArrayBuilder::finish(self) -> xlfn_engine::error::XllR
 pub fn xlfn::output::ExcelArrayBuilder::new(usize, usize) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn::output::ExcelArrayBuilder::push<T: xlfn::value::IntoExcel>(&mut self, T) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::output::ExcelArrayBuilder::push_f64(&mut self, f64) -> xlfn_engine::error::XllResult<()>
+pub fn xlfn::output::ExcelArrayBuilder::push_xl_str(&mut self, &xlfn_common::text::XlStr) -> xlfn_engine::error::XllResult<()>
 impl !core::marker::Freeze for xlfn::output::ExcelArrayBuilder
 impl !core::marker::Send for xlfn::output::ExcelArrayBuilder
 impl !core::marker::Sync for xlfn::output::ExcelArrayBuilder
@@ -939,16 +943,20 @@ pub use xlfn::prelude::ExcelInputIdentity
 pub use xlfn::prelude::ExcelPrepare
 pub use xlfn::prelude::UdfError
 pub use xlfn::prelude::UdfResult
+pub use xlfn::prelude::Utf16DecodeError
+pub use xlfn::prelude::XlStr
+pub use xlfn::prelude::XlString
 pub use xlfn::prelude::XllError
 pub use xlfn::prelude::XllResult
 pub use xlfn::prelude::excel_addin
 pub use xlfn::prelude::excel_function
+pub macro xlfn::prelude::xl_str!
 pub enum xlfn::prelude::ExcelCellRef<'call>
 pub xlfn::prelude::ExcelCellRef::Blank
 pub xlfn::prelude::ExcelCellRef::Boolean(bool)
 pub xlfn::prelude::ExcelCellRef::Error(xlfn_engine::error::ExcelError)
 pub xlfn::prelude::ExcelCellRef::Number(f64)
-pub xlfn::prelude::ExcelCellRef::String(&'call str)
+pub xlfn::prelude::ExcelCellRef::String(&'call xlfn_common::text::XlStr)
 impl<'call> xlfn::value::ExcelCellRef<'call>
 pub fn xlfn::value::ExcelCellRef<'call>::to_output(&self, xlfn::value::ExcelCellOutput) -> xlfn::value::ExcelCellOutput
 pub fn xlfn::value::ExcelCellRef<'call>::to_value(&self) -> xlfn::value::ExcelCellValue
@@ -964,6 +972,13 @@ impl<'call> core::marker::Copy for xlfn::value::ExcelCellRef<'call>
 impl<'call> core::marker::StructuralPartialEq for xlfn::value::ExcelCellRef<'call>
 impl<'call> xlfn::value::ExcelInputIdentity for xlfn::value::ExcelCellRef<'call>
 pub fn xlfn::value::ExcelCellRef<'call>::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
+impl<'call> xlfn::value::FromExcel<'call> for xlfn::value::ExcelCellRef<'call>
+pub fn xlfn::value::ExcelCellRef<'call>::from_excel(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::value::ExcelCellRef<'call>::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self> where Self: xlfn::value::ExcelInputIdentity
+impl<'call> xlfn::value::PrepareExcel<'call> for xlfn::value::ExcelCellRef<'call>
+pub type xlfn::value::ExcelCellRef<'call>::Prepared = xlfn::value::ExcelCellRef<'call>
+pub fn xlfn::value::ExcelCellRef<'call>::materialize(Self) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::value::ExcelCellRef<'call>::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
 impl<'call> core::marker::Freeze for xlfn::value::ExcelCellRef<'call>
 impl<'call> core::marker::Send for xlfn::value::ExcelCellRef<'call>
 impl<'call> core::marker::Sync for xlfn::value::ExcelCellRef<'call>
@@ -1216,11 +1231,11 @@ impl<T> core::panic::unwind_safe::UnwindSafe for xlfn::value::Column<T> where al
 pub struct xlfn::prelude::ExcelArrayRef<'call>
 impl<'call> xlfn::value::ExcelArrayRef<'call>
 pub const fn xlfn::value::ExcelArrayRef<'call>::columns(&self) -> usize
+pub fn xlfn::value::ExcelArrayRef<'call>::get(&self, usize, usize) -> core::option::Option<xlfn::value::ExcelCellRef<'call>>
 pub const fn xlfn::value::ExcelArrayRef<'call>::is_empty(&self) -> bool
 pub const fn xlfn::value::ExcelArrayRef<'call>::len(&self) -> usize
 pub const fn xlfn::value::ExcelArrayRef<'call>::rows(&self) -> usize
 pub const fn xlfn::value::ExcelArrayRef<'call>::shape(&self) -> xlfn_engine::value_types::Shape
-pub fn xlfn::value::ExcelArrayRef<'call>::try_get(&self, usize, usize) -> xlfn_engine::error::XllResult<core::option::Option<xlfn::value::ExcelCellRef<'call>>>
 pub fn xlfn::value::ExcelArrayRef<'call>::try_to_matrix(&self) -> xlfn_engine::error::XllResult<xlfn::value::Matrix<xlfn::value::ExcelCellValue>>
 impl core::fmt::Debug for xlfn::value::ExcelArrayRef<'_>
 pub fn xlfn::value::ExcelArrayRef<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -1320,7 +1335,7 @@ pub fn xlfn::addin::MacroSheetContext<'call, A>::coerce(&self, &xlfn::reference:
 pub fn xlfn::addin::MacroSheetContext<'call, A>::coerce_matrix<T>(&self, &xlfn::reference::ExcelReference<'_>) -> xlfn_engine::error::XllResult<xlfn::value::Matrix<T>> where T: for<'value> xlfn::value::FromExcel<'value>
 pub fn xlfn::addin::MacroSheetContext<'call, A>::coerce_with<R>(&self, &xlfn::reference::ExcelReference<'_>, impl for<'value> core::ops::function::FnOnce(xlfn::value::raw::XlValueRef<'value>) -> xlfn_engine::error::XllResult<R>) -> xlfn_engine::error::XllResult<R>
 pub const fn xlfn::addin::MacroSheetContext<'call, A>::diagnostics(&self) -> &'call xlfn::diagnostics::DiagnosticHistory
-pub fn xlfn::addin::MacroSheetContext<'call, A>::sheet_name(&self, &xlfn::reference::ExcelReference<'_>) -> xlfn_engine::error::XllResult<alloc::string::String>
+pub fn xlfn::addin::MacroSheetContext<'call, A>::sheet_name(&self, &xlfn::reference::ExcelReference<'_>) -> xlfn_engine::error::XllResult<xlfn_common::text::XlString>
 pub const fn xlfn::addin::MacroSheetContext<'call, A>::state(&self) -> &'call <A as xlfn::Addin>::SharedState
 pub fn xlfn::addin::MacroSheetContext<'call, A>::workbook_date_system(&self, &xlfn::reference::ExcelReference<'_>) -> xlfn_engine::error::XllResult<xlfn::value::ExcelDateSystem>
 impl<A: xlfn::Addin> core::clone::Clone for xlfn::addin::MacroSheetContext<'_, A>
@@ -1848,7 +1863,7 @@ pub xlfn::rtd::RtdValue::Empty
 pub xlfn::rtd::RtdValue::Error(xlfn_engine::error::ExcelError)
 pub xlfn::rtd::RtdValue::Integer(i32)
 pub xlfn::rtd::RtdValue::Number(f64)
-pub xlfn::rtd::RtdValue::String(alloc::string::String)
+pub xlfn::rtd::RtdValue::String(xlfn_common::text::XlString)
 impl core::clone::Clone for xlfn::rtd::RtdValue
 pub fn xlfn::rtd::RtdValue::clone(&self) -> Self
 impl core::cmp::PartialEq for xlfn::rtd::RtdValue
@@ -2208,8 +2223,8 @@ impl<T, D> core::marker::UnsafeUnpin for xlfn::rtd::RtdSender<T, D> where triomp
 impl<T, D> !core::panic::unwind_safe::RefUnwindSafe for xlfn::rtd::RtdSender<T, D>
 impl<T, D> !core::panic::unwind_safe::UnwindSafe for xlfn::rtd::RtdSender<T, D>
 pub struct xlfn::rtd::RtdSink<T>
-impl xlfn::rtd::RtdSink<alloc::string::String>
-pub fn xlfn::rtd::RtdSink<alloc::string::String>::publish_str(&self, &str) -> xlfn_engine::error::XllResult<()>
+impl xlfn::rtd::RtdSink<xlfn_common::text::XlString>
+pub fn xlfn::rtd::RtdSink<xlfn_common::text::XlString>::publish_xl_str(&self, &xlfn_common::text::XlStr) -> xlfn_engine::error::XllResult<()>
 impl<T> xlfn::rtd::RtdSink<T> where T: xlfn::rtd::IntoRtdValue
 pub fn xlfn::rtd::RtdSink<T>::publish(&self, T) -> xlfn_engine::error::XllResult<()>
 impl<T> core::clone::Clone for xlfn::rtd::RtdSink<T>
@@ -2301,10 +2316,10 @@ pub struct xlfn::rtd::RtdTopic
 impl xlfn::rtd::RtdTopic
 pub fn xlfn::rtd::RtdTopic::is_empty(&self) -> bool
 pub fn xlfn::rtd::RtdTopic::len(&self) -> usize
-pub fn xlfn::rtd::RtdTopic::new(impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::AsRef<str>>) -> xlfn_engine::error::XllResult<Self>
-pub fn xlfn::rtd::RtdTopic::part(&self, usize) -> core::option::Option<&str>
+pub fn xlfn::rtd::RtdTopic::new(impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::AsRef<xlfn_common::text::XlStr>>) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::rtd::RtdTopic::part(&self, usize) -> core::option::Option<&xlfn_common::text::XlStr>
 pub fn xlfn::rtd::RtdTopic::parts(&self) -> xlfn::rtd::RtdTopicParts<'_>
-pub fn xlfn::rtd::RtdTopic::single(impl core::convert::AsRef<str>) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::rtd::RtdTopic::single(impl core::convert::AsRef<xlfn_common::text::XlStr>) -> xlfn_engine::error::XllResult<Self>
 impl core::clone::Clone for xlfn::rtd::RtdTopic
 pub fn xlfn::rtd::RtdTopic::clone(&self) -> Self
 impl core::cmp::Eq for xlfn::rtd::RtdTopic
@@ -2316,7 +2331,7 @@ impl core::hash::Hash for xlfn::rtd::RtdTopic
 pub fn xlfn::rtd::RtdTopic::hash<H: core::hash::Hasher>(&self, &mut H)
 impl<'a> core::iter::traits::collect::IntoIterator for &'a xlfn::rtd::RtdTopic
 pub type &'a xlfn::rtd::RtdTopic::IntoIter = xlfn::rtd::RtdTopicParts<'a>
-pub type &'a xlfn::rtd::RtdTopic::Item = &'a str
+pub type &'a xlfn::rtd::RtdTopic::Item = &'a xlfn_common::text::XlStr
 pub fn &'a xlfn::rtd::RtdTopic::into_iter(self) -> Self::IntoIter
 impl core::marker::Freeze for xlfn::rtd::RtdTopic
 impl core::marker::Send for xlfn::rtd::RtdTopic
@@ -2333,7 +2348,7 @@ pub fn xlfn::rtd::RtdTopicParts<'a>::clone(&self) -> Self
 impl<'a> core::fmt::Debug for xlfn::rtd::RtdTopicParts<'a>
 pub fn xlfn::rtd::RtdTopicParts<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::iter::traits::iterator::Iterator for xlfn::rtd::RtdTopicParts<'a>
-pub type xlfn::rtd::RtdTopicParts<'a>::Item = &'a str
+pub type xlfn::rtd::RtdTopicParts<'a>::Item = &'a xlfn_common::text::XlStr
 pub fn xlfn::rtd::RtdTopicParts<'a>::next(&mut self) -> core::option::Option<Self::Item>
 pub fn xlfn::rtd::RtdTopicParts<'a>::size_hint(&self) -> (usize, core::option::Option<usize>)
 impl<'a> core::marker::Freeze for xlfn::rtd::RtdTopicParts<'a>
@@ -2345,12 +2360,12 @@ impl<'a> core::panic::unwind_safe::RefUnwindSafe for xlfn::rtd::RtdTopicParts<'a
 impl<'a> core::panic::unwind_safe::UnwindSafe for xlfn::rtd::RtdTopicParts<'a>
 pub trait xlfn::rtd::IntoRtdValue
 pub fn xlfn::rtd::IntoRtdValue::into_rtd_value(self) -> xlfn_engine::error::XllResult<xlfn::rtd::RtdValue>
-impl xlfn::rtd::IntoRtdValue for &str
-pub fn &str::into_rtd_value(self) -> xlfn_engine::error::XllResult<xlfn::rtd::RtdValue>
+impl xlfn::rtd::IntoRtdValue for &xlfn_common::text::XlStr
+pub fn &xlfn_common::text::XlStr::into_rtd_value(self) -> xlfn_engine::error::XllResult<xlfn::rtd::RtdValue>
 impl xlfn::rtd::IntoRtdValue for ()
 pub fn ()::into_rtd_value(self) -> xlfn_engine::error::XllResult<xlfn::rtd::RtdValue>
-impl xlfn::rtd::IntoRtdValue for alloc::string::String
-pub fn alloc::string::String::into_rtd_value(self) -> xlfn_engine::error::XllResult<xlfn::rtd::RtdValue>
+impl xlfn::rtd::IntoRtdValue for alloc::borrow::Cow<'_, xlfn_common::text::XlStr>
+pub fn alloc::borrow::Cow<'_, xlfn_common::text::XlStr>::into_rtd_value(self) -> xlfn_engine::error::XllResult<xlfn::rtd::RtdValue>
 impl xlfn::rtd::IntoRtdValue for bool
 pub fn bool::into_rtd_value(self) -> xlfn_engine::error::XllResult<xlfn::rtd::RtdValue>
 impl xlfn::rtd::IntoRtdValue for f64
@@ -2367,6 +2382,8 @@ impl xlfn::rtd::IntoRtdValue for xlfn::value::ExcelCellValue
 pub fn xlfn::value::ExcelCellValue::into_rtd_value(self) -> xlfn_engine::error::XllResult<xlfn::rtd::RtdValue>
 impl xlfn::rtd::IntoRtdValue for xlfn::value::ExcelSerialDate
 pub fn xlfn::value::ExcelSerialDate::into_rtd_value(self) -> xlfn_engine::error::XllResult<xlfn::rtd::RtdValue>
+impl xlfn::rtd::IntoRtdValue for xlfn_common::text::XlString
+pub fn xlfn_common::text::XlString::into_rtd_value(self) -> xlfn_engine::error::XllResult<xlfn::rtd::RtdValue>
 impl xlfn::rtd::IntoRtdValue for xlfn_engine::error::ExcelError
 pub fn xlfn_engine::error::ExcelError::into_rtd_value(self) -> xlfn_engine::error::XllResult<xlfn::rtd::RtdValue>
 pub trait xlfn::rtd::RtdDeliveryPolicy: xlfn::subscription::budget::delivery_policy::Sealed + core::marker::Copy + core::marker::Send + core::marker::Sync + 'static
@@ -2705,6 +2722,10 @@ pub fn xlfn::task::NoAsyncExecutor::reserve(&self) -> xlfn_engine::error::XllRes
 pub fn xlfn::task::NoAsyncExecutor::shutdown(&self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::task::NoAsyncExecutor::start(&self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::task::NoAsyncExecutor::submit<F>(&self, Self::Reservation, xlfn::task::AsyncTask<F>) where F: core::future::future::Future<Output = ()> + core::marker::Send + 'static
+pub mod xlfn::text
+pub use xlfn::text::Utf16DecodeError
+pub use xlfn::text::XlStr
+pub use xlfn::text::XlString
 pub mod xlfn::value
 pub use xlfn::value::ArgumentName
 pub use xlfn::value::Shape
@@ -2767,32 +2788,11 @@ impl<'call> core::marker::Unpin for xlfn::value::raw::XlArrayRef<'call>
 impl<'call> core::marker::UnsafeUnpin for xlfn::value::raw::XlArrayRef<'call>
 impl<'call> core::panic::unwind_safe::RefUnwindSafe for xlfn::value::raw::XlArrayRef<'call>
 impl<'call> core::panic::unwind_safe::UnwindSafe for xlfn::value::raw::XlArrayRef<'call>
-pub struct xlfn::value::raw::XlStrRef<'call>
-impl<'call> xlfn::value::raw::XlStrRef<'call>
-pub const fn xlfn::value::raw::XlStrRef<'call>::as_utf16(self) -> &'call [u16]
-pub fn xlfn::value::raw::XlStrRef<'call>::chars(self) -> impl core::iter::traits::iterator::Iterator<Item = core::result::Result<char, core::char::decode::DecodeUtf16Error>> + 'call
-pub fn xlfn::value::raw::XlStrRef<'call>::try_to_string(self) -> xlfn_engine::error::XllResult<alloc::string::String>
-pub const fn xlfn::value::raw::XlStrRef<'call>::with_argument(self, xlfn_engine::error::ArgumentName) -> Self
-impl core::cmp::Eq for xlfn::value::raw::XlStrRef<'_>
-impl core::cmp::PartialEq for xlfn::value::raw::XlStrRef<'_>
-pub fn xlfn::value::raw::XlStrRef<'_>::eq(&self, &Self) -> bool
-impl<'call> core::clone::Clone for xlfn::value::raw::XlStrRef<'call>
-pub fn xlfn::value::raw::XlStrRef<'call>::clone(&self) -> Self
-impl<'call> core::fmt::Debug for xlfn::value::raw::XlStrRef<'call>
-pub fn xlfn::value::raw::XlStrRef<'call>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl<'call> core::marker::Copy for xlfn::value::raw::XlStrRef<'call>
-impl<'call> core::marker::Freeze for xlfn::value::raw::XlStrRef<'call>
-impl<'call> core::marker::Send for xlfn::value::raw::XlStrRef<'call>
-impl<'call> core::marker::Sync for xlfn::value::raw::XlStrRef<'call>
-impl<'call> core::marker::Unpin for xlfn::value::raw::XlStrRef<'call>
-impl<'call> core::marker::UnsafeUnpin for xlfn::value::raw::XlStrRef<'call>
-impl<'call> core::panic::unwind_safe::RefUnwindSafe for xlfn::value::raw::XlStrRef<'call>
-impl<'call> core::panic::unwind_safe::UnwindSafe for xlfn::value::raw::XlStrRef<'call>
 pub struct xlfn::value::raw::XlValueRef<'call>
 impl<'call> xlfn::value::raw::XlValueRef<'call>
 pub fn xlfn::value::raw::XlValueRef<'call>::as_bool(self) -> xlfn_engine::error::XllResult<bool>
 pub fn xlfn::value::raw::XlValueRef<'call>::as_f64(self) -> xlfn_engine::error::XllResult<f64>
-pub fn xlfn::value::raw::XlValueRef<'call>::as_str(self) -> xlfn_engine::error::XllResult<xlfn::value::raw::XlStrRef<'call>>
+pub fn xlfn::value::raw::XlValueRef<'call>::as_str(self) -> xlfn_engine::error::XllResult<&'call xlfn_common::text::XlStr>
 pub const fn xlfn::value::raw::XlValueRef<'call>::is_blank(self) -> bool
 pub const fn xlfn::value::raw::XlValueRef<'call>::value_type(self) -> xlfn_engine::value_types::XlValueType
 impl core::fmt::Debug for xlfn::value::raw::XlValueRef<'_>
@@ -2811,7 +2811,7 @@ pub enum xlfn::value::ExcelCellOutput
 pub xlfn::value::ExcelCellOutput::Boolean(bool)
 pub xlfn::value::ExcelCellOutput::Error(xlfn_engine::error::ExcelError)
 pub xlfn::value::ExcelCellOutput::Number(f64)
-pub xlfn::value::ExcelCellOutput::String(alloc::string::String)
+pub xlfn::value::ExcelCellOutput::String(xlfn_common::text::XlString)
 impl core::clone::Clone for xlfn::value::ExcelCellOutput
 pub fn xlfn::value::ExcelCellOutput::clone(&self) -> Self
 impl core::cmp::PartialEq for xlfn::value::ExcelCellOutput
@@ -2843,7 +2843,7 @@ pub xlfn::value::ExcelCellRef::Blank
 pub xlfn::value::ExcelCellRef::Boolean(bool)
 pub xlfn::value::ExcelCellRef::Error(xlfn_engine::error::ExcelError)
 pub xlfn::value::ExcelCellRef::Number(f64)
-pub xlfn::value::ExcelCellRef::String(&'call str)
+pub xlfn::value::ExcelCellRef::String(&'call xlfn_common::text::XlStr)
 impl<'call> xlfn::value::ExcelCellRef<'call>
 pub fn xlfn::value::ExcelCellRef<'call>::to_output(&self, xlfn::value::ExcelCellOutput) -> xlfn::value::ExcelCellOutput
 pub fn xlfn::value::ExcelCellRef<'call>::to_value(&self) -> xlfn::value::ExcelCellValue
@@ -2859,6 +2859,13 @@ impl<'call> core::marker::Copy for xlfn::value::ExcelCellRef<'call>
 impl<'call> core::marker::StructuralPartialEq for xlfn::value::ExcelCellRef<'call>
 impl<'call> xlfn::value::ExcelInputIdentity for xlfn::value::ExcelCellRef<'call>
 pub fn xlfn::value::ExcelCellRef<'call>::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
+impl<'call> xlfn::value::FromExcel<'call> for xlfn::value::ExcelCellRef<'call>
+pub fn xlfn::value::ExcelCellRef<'call>::from_excel(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::value::ExcelCellRef<'call>::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self> where Self: xlfn::value::ExcelInputIdentity
+impl<'call> xlfn::value::PrepareExcel<'call> for xlfn::value::ExcelCellRef<'call>
+pub type xlfn::value::ExcelCellRef<'call>::Prepared = xlfn::value::ExcelCellRef<'call>
+pub fn xlfn::value::ExcelCellRef<'call>::materialize(Self) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::value::ExcelCellRef<'call>::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
 impl<'call> core::marker::Freeze for xlfn::value::ExcelCellRef<'call>
 impl<'call> core::marker::Send for xlfn::value::ExcelCellRef<'call>
 impl<'call> core::marker::Sync for xlfn::value::ExcelCellRef<'call>
@@ -2871,7 +2878,7 @@ pub xlfn::value::ExcelCellValue::Blank
 pub xlfn::value::ExcelCellValue::Boolean(bool)
 pub xlfn::value::ExcelCellValue::Error(xlfn_engine::error::ExcelError)
 pub xlfn::value::ExcelCellValue::Number(f64)
-pub xlfn::value::ExcelCellValue::String(alloc::string::String)
+pub xlfn::value::ExcelCellValue::String(xlfn_common::text::XlString)
 impl xlfn::value::ExcelCellValue
 pub fn xlfn::value::ExcelCellValue::into_output(self, xlfn::value::ExcelCellOutput) -> xlfn::value::ExcelCellOutput
 impl core::clone::Clone for xlfn::value::ExcelCellValue
@@ -3140,11 +3147,11 @@ impl<T> core::panic::unwind_safe::UnwindSafe for xlfn::value::Column<T> where al
 pub struct xlfn::value::ExcelArrayRef<'call>
 impl<'call> xlfn::value::ExcelArrayRef<'call>
 pub const fn xlfn::value::ExcelArrayRef<'call>::columns(&self) -> usize
+pub fn xlfn::value::ExcelArrayRef<'call>::get(&self, usize, usize) -> core::option::Option<xlfn::value::ExcelCellRef<'call>>
 pub const fn xlfn::value::ExcelArrayRef<'call>::is_empty(&self) -> bool
 pub const fn xlfn::value::ExcelArrayRef<'call>::len(&self) -> usize
 pub const fn xlfn::value::ExcelArrayRef<'call>::rows(&self) -> usize
 pub const fn xlfn::value::ExcelArrayRef<'call>::shape(&self) -> xlfn_engine::value_types::Shape
-pub fn xlfn::value::ExcelArrayRef<'call>::try_get(&self, usize, usize) -> xlfn_engine::error::XllResult<core::option::Option<xlfn::value::ExcelCellRef<'call>>>
 pub fn xlfn::value::ExcelArrayRef<'call>::try_to_matrix(&self) -> xlfn_engine::error::XllResult<xlfn::value::Matrix<xlfn::value::ExcelCellValue>>
 impl core::fmt::Debug for xlfn::value::ExcelArrayRef<'_>
 pub fn xlfn::value::ExcelArrayRef<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -3208,6 +3215,7 @@ pub fn xlfn::value::InputIdentityEncoder::string(&mut self, &str)
 pub fn xlfn::value::InputIdentityEncoder::tag(&mut self, u8)
 pub fn xlfn::value::InputIdentityEncoder::u32(&mut self, u32)
 pub fn xlfn::value::InputIdentityEncoder::u64(&mut self, u64)
+pub fn xlfn::value::InputIdentityEncoder::xl_str(&mut self, &xlfn_common::text::XlStr)
 impl core::marker::Freeze for xlfn::value::InputIdentityEncoder
 impl core::marker::Send for xlfn::value::InputIdentityEncoder
 impl core::marker::Sync for xlfn::value::InputIdentityEncoder
@@ -3420,8 +3428,8 @@ impl<T> core::panic::unwind_safe::RefUnwindSafe for xlfn::value::Row<T> where al
 impl<T> core::panic::unwind_safe::UnwindSafe for xlfn::value::Row<T> where alloc::vec::Vec<T>: core::panic::unwind_safe::UnwindSafe
 pub trait xlfn::value::ExcelInputIdentity
 pub fn xlfn::value::ExcelInputIdentity::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
-impl xlfn::value::ExcelInputIdentity for alloc::string::String
-pub fn alloc::string::String::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
+impl xlfn::value::ExcelInputIdentity for &xlfn_common::text::XlStr
+pub fn &xlfn_common::text::XlStr::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
 impl xlfn::value::ExcelInputIdentity for bool
 pub fn bool::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
 impl xlfn::value::ExcelInputIdentity for f64
@@ -3436,6 +3444,10 @@ impl xlfn::value::ExcelInputIdentity for xlfn::value::ExcelSerialDate
 pub fn xlfn::value::ExcelSerialDate::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
 impl xlfn::value::ExcelInputIdentity for xlfn::value::ExcelValue
 pub fn xlfn::value::ExcelValue::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
+impl xlfn::value::ExcelInputIdentity for xlfn_common::text::XlStr
+pub fn xlfn_common::text::XlStr::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
+impl xlfn::value::ExcelInputIdentity for xlfn_common::text::XlString
+pub fn xlfn_common::text::XlString::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
 impl xlfn::value::ExcelInputIdentity for xlfn_engine::error::ExcelError
 pub fn xlfn_engine::error::ExcelError::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
 impl<'call> xlfn::value::ExcelInputIdentity for xlfn::value::ExcelCellRef<'call>
@@ -3459,9 +3471,9 @@ pub fn xlfn::value::Row<T>::encode_input_identity(&self, &mut xlfn::value::Input
 pub trait xlfn::value::FromExcel<'call>: core::marker::Sized
 pub fn xlfn::value::FromExcel::from_excel(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn::value::FromExcel::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self> where Self: xlfn::value::ExcelInputIdentity
-impl<'call> xlfn::value::FromExcel<'call> for alloc::string::String
-pub fn alloc::string::String::from_excel(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
-pub fn alloc::string::String::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self> where Self: xlfn::value::ExcelInputIdentity
+impl<'call> xlfn::value::FromExcel<'call> for &'call xlfn_common::text::XlStr
+pub fn &'call xlfn_common::text::XlStr::from_excel(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
+pub fn &'call xlfn_common::text::XlStr::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self> where Self: xlfn::value::ExcelInputIdentity
 impl<'call> xlfn::value::FromExcel<'call> for bool
 pub fn bool::from_excel(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
 pub fn bool::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self> where Self: xlfn::value::ExcelInputIdentity
@@ -3474,6 +3486,9 @@ pub fn i32::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_e
 impl<'call> xlfn::value::FromExcel<'call> for i64
 pub fn i64::from_excel(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
 pub fn i64::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self> where Self: xlfn::value::ExcelInputIdentity
+impl<'call> xlfn::value::FromExcel<'call> for xlfn::value::ExcelCellRef<'call>
+pub fn xlfn::value::ExcelCellRef<'call>::from_excel(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::value::ExcelCellRef<'call>::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self> where Self: xlfn::value::ExcelInputIdentity
 impl<'call> xlfn::value::FromExcel<'call> for xlfn::value::ExcelCellValue
 pub fn xlfn::value::ExcelCellValue::from_excel(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn::value::ExcelCellValue::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self> where Self: xlfn::value::ExcelInputIdentity
@@ -3486,17 +3501,18 @@ pub fn xlfn::value::ExcelValue::from_excel_with_identity(xlfn::value::raw::XlVal
 impl<'call> xlfn::value::FromExcel<'call> for xlfn::value::raw::XlArrayRef<'call>
 pub fn xlfn::value::raw::XlArrayRef<'call>::from_excel(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn::value::raw::XlArrayRef<'call>::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self> where Self: xlfn::value::ExcelInputIdentity
+impl<'call> xlfn::value::FromExcel<'call> for xlfn_common::text::XlString
+pub fn xlfn_common::text::XlString::from_excel(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn_common::text::XlString::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self> where Self: xlfn::value::ExcelInputIdentity
 impl<'call> xlfn::value::FromExcel<'call> for xlfn_engine::error::ExcelError
 pub fn xlfn_engine::error::ExcelError::from_excel(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn_engine::error::ExcelError::from_excel_with_identity(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self> where Self: xlfn::value::ExcelInputIdentity
 pub trait xlfn::value::IntoExcel
 pub fn xlfn::value::IntoExcel::into_excel(self) -> xlfn_engine::error::XllResult<xlfn::value::ExcelCellOutput>
-impl xlfn::value::IntoExcel for &str
-pub fn &str::into_excel(self) -> xlfn_engine::error::XllResult<xlfn::value::ExcelCellOutput>
-impl xlfn::value::IntoExcel for alloc::borrow::Cow<'_, str>
-pub fn alloc::borrow::Cow<'_, str>::into_excel(self) -> xlfn_engine::error::XllResult<xlfn::value::ExcelCellOutput>
-impl xlfn::value::IntoExcel for alloc::string::String
-pub fn alloc::string::String::into_excel(self) -> xlfn_engine::error::XllResult<xlfn::value::ExcelCellOutput>
+impl xlfn::value::IntoExcel for &xlfn_common::text::XlStr
+pub fn &xlfn_common::text::XlStr::into_excel(self) -> xlfn_engine::error::XllResult<xlfn::value::ExcelCellOutput>
+impl xlfn::value::IntoExcel for alloc::borrow::Cow<'_, xlfn_common::text::XlStr>
+pub fn alloc::borrow::Cow<'_, xlfn_common::text::XlStr>::into_excel(self) -> xlfn_engine::error::XllResult<xlfn::value::ExcelCellOutput>
 impl xlfn::value::IntoExcel for bool
 pub fn bool::into_excel(self) -> xlfn_engine::error::XllResult<xlfn::value::ExcelCellOutput>
 impl xlfn::value::IntoExcel for f32
@@ -3527,16 +3543,18 @@ impl xlfn::value::IntoExcel for xlfn::value::ExcelCellOutput
 pub fn xlfn::value::ExcelCellOutput::into_excel(self) -> xlfn_engine::error::XllResult<xlfn::value::ExcelCellOutput>
 impl xlfn::value::IntoExcel for xlfn::value::ExcelSerialDate
 pub fn xlfn::value::ExcelSerialDate::into_excel(self) -> xlfn_engine::error::XllResult<xlfn::value::ExcelCellOutput>
+impl xlfn::value::IntoExcel for xlfn_common::text::XlString
+pub fn xlfn_common::text::XlString::into_excel(self) -> xlfn_engine::error::XllResult<xlfn::value::ExcelCellOutput>
 impl xlfn::value::IntoExcel for xlfn_engine::error::ExcelError
 pub fn xlfn_engine::error::ExcelError::into_excel(self) -> xlfn_engine::error::XllResult<xlfn::value::ExcelCellOutput>
 pub trait xlfn::value::PrepareExcel<'call>: xlfn::value::FromExcel<'call> + xlfn::value::ExcelInputIdentity
 pub type xlfn::value::PrepareExcel::Prepared
 pub fn xlfn::value::PrepareExcel::materialize(Self::Prepared) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn::value::PrepareExcel::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self::Prepared>
-impl<'call> xlfn::value::PrepareExcel<'call> for alloc::string::String
-pub type alloc::string::String::Prepared = PreparedString<'call>
-pub fn alloc::string::String::materialize(Self::Prepared) -> xlfn_engine::error::XllResult<Self>
-pub fn alloc::string::String::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self::Prepared>
+impl<'call> xlfn::value::PrepareExcel<'call> for &'call xlfn_common::text::XlStr
+pub type &'call xlfn_common::text::XlStr::Prepared = &'call xlfn_common::text::XlStr
+pub fn &'call xlfn_common::text::XlStr::materialize(Self) -> xlfn_engine::error::XllResult<Self>
+pub fn &'call xlfn_common::text::XlStr::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
 impl<'call> xlfn::value::PrepareExcel<'call> for bool
 pub type bool::Prepared = bool
 pub fn bool::materialize(Self) -> xlfn_engine::error::XllResult<Self>
@@ -3553,6 +3571,10 @@ impl<'call> xlfn::value::PrepareExcel<'call> for i64
 pub type i64::Prepared = i64
 pub fn i64::materialize(Self) -> xlfn_engine::error::XllResult<Self>
 pub fn i64::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
+impl<'call> xlfn::value::PrepareExcel<'call> for xlfn::value::ExcelCellRef<'call>
+pub type xlfn::value::ExcelCellRef<'call>::Prepared = xlfn::value::ExcelCellRef<'call>
+pub fn xlfn::value::ExcelCellRef<'call>::materialize(Self) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::value::ExcelCellRef<'call>::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
 impl<'call> xlfn::value::PrepareExcel<'call> for xlfn::value::ExcelCellValue
 pub type xlfn::value::ExcelCellValue::Prepared = xlfn::value::ExcelCellValue
 pub fn xlfn::value::ExcelCellValue::materialize(Self) -> xlfn_engine::error::XllResult<Self>
@@ -3569,11 +3591,16 @@ impl<'call> xlfn::value::PrepareExcel<'call> for xlfn::value::raw::XlArrayRef<'c
 pub type xlfn::value::raw::XlArrayRef<'call>::Prepared = xlfn::value::raw::XlArrayRef<'call>
 pub fn xlfn::value::raw::XlArrayRef<'call>::materialize(Self) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn::value::raw::XlArrayRef<'call>::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
+impl<'call> xlfn::value::PrepareExcel<'call> for xlfn_common::text::XlString
+pub type xlfn_common::text::XlString::Prepared = PreparedXlString<'call>
+pub fn xlfn_common::text::XlString::materialize(Self::Prepared) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn_common::text::XlString::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self::Prepared>
 impl<'call> xlfn::value::PrepareExcel<'call> for xlfn_engine::error::ExcelError
 pub type xlfn_engine::error::ExcelError::Prepared = xlfn_engine::error::ExcelError
 pub fn xlfn_engine::error::ExcelError::materialize(Self) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn_engine::error::ExcelError::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
 pub macro xlfn::rtd_subscriptions!
+pub macro xlfn::xl_str!
 pub trait xlfn::Addin: core::marker::Sized + core::marker::Send + core::marker::Sync + 'static + ExcelAddinDefinition
 pub type xlfn::Addin::AsyncExecutor: xlfn::task::AsyncExecutor
 pub type xlfn::Addin::Error: xlfn_engine::error::IntoXllError

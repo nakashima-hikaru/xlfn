@@ -176,28 +176,38 @@ pub mod v1 {
     pub use crate::return_abi::XlScalarOutput;
     #[doc(hidden)]
     pub use crate::utf16::utf16_eq_ignore_ascii_case;
+    #[doc(hidden)]
+    pub use xlfn_common::text::{encode_utf16_const, utf16_len_const};
     /// Builds an enum input error while bounding decoded diagnostic storage.
-    /// Invalid UTF-16 remains an input encoding error even beyond the prefix.
+    /// Unpaired surrogates are formatted lossily for diagnostic output.
     #[doc(hidden)]
     pub fn unknown_enum_error(
-        text: crate::value::XlStrRef<'_>,
+        text: &crate::text::XlStr,
         argument: &'static str,
         expected: &'static str,
     ) -> XllError {
+        use std::fmt::Write as _;
         const MAX_BYTES: usize = 1024;
         let mut actual = String::new();
         let mut truncated = false;
-        for character in text.chars() {
-            let character = match character {
-                Ok(character) => character,
-                Err(_) => {
-                    return XllError::input(argument, crate::error::InputError::InvalidUtf16);
+        for decoded in text.chars() {
+            match decoded {
+                Ok(character) => {
+                    if !truncated && actual.len() + character.len_utf8() <= MAX_BYTES {
+                        actual.push(character);
+                    } else {
+                        truncated = true;
+                    }
                 }
-            };
-            if !truncated && actual.len() + character.len_utf8() <= MAX_BYTES {
-                actual.push(character);
-            } else {
-                truncated = true;
+                Err(error) => {
+                    let mut escaped = String::new();
+                    let _ = write!(&mut escaped, "\\u{{{:X}}}", error.unpaired_surrogate());
+                    if !truncated && actual.len() + escaped.len() <= MAX_BYTES {
+                        actual.push_str(&escaped);
+                    } else {
+                        truncated = true;
+                    }
+                }
             }
         }
         if truncated {
@@ -729,51 +739,44 @@ pub mod v1 {
                 .map(PreparedArgument::Ready)
         }
 
-        /// Validates and records a native string before a possible cache hit.
+        /// Records a native WTF-16 string before a possible cache hit.
         ///
         /// # Safety
         /// `raw` points to Excel's counted UTF-16 string, live and immutable
         /// for the duration of this call.
         #[doc(hidden)]
         #[allow(unsafe_code, reason = "receives Excel's native counted UTF-16 input")]
-        pub unsafe fn prepare_native_string(
+        pub unsafe fn prepare_native_xl_string(
             &mut self,
             index: usize,
             name: &'static str,
             raw: *const u16,
         ) -> XllResult<
             PreparedArgument<
-                String,
-                crate::value::PreparedString<'call>,
-                crate::value::input::OwnedStringMaterializer,
+                crate::text::XlString,
+                crate::value::PreparedXlString<'call>,
+                crate::value::input::OwnedXlStringMaterializer,
             >,
         > {
             // SAFETY: the generated wrapper forwards Excel's live string argument.
-            unsafe { self.arguments.prepare_native_string(index, name, raw) }
+            unsafe { self.arguments.prepare_native_xl_string(index, name, raw) }
         }
 
-        /// Validates a native string and prepares its borrowed Rust value.
-        /// Formula inputs decode into call scratch storage only on materialization.
+        /// Borrows Excel's native counted WTF-16 string directly without decoding.
         ///
         /// # Safety
         /// `raw` points to Excel's counted UTF-16 string, live and immutable
         /// for the duration of this call.
         #[doc(hidden)]
         #[allow(unsafe_code, reason = "receives Excel's native counted UTF-16 input")]
-        pub unsafe fn prepare_native_str(
+        pub unsafe fn prepare_native_xl_str(
             &mut self,
             index: usize,
             name: &'static str,
             raw: *const u16,
-        ) -> XllResult<
-            PreparedArgument<
-                &'call str,
-                crate::value::PreparedBorrowedString<'call>,
-                crate::value::input::BorrowedStringMaterializer,
-            >,
-        > {
+        ) -> XllResult<ReadyArgument<&'call crate::text::XlStr>> {
             // SAFETY: the generated wrapper forwards Excel's live string argument.
-            unsafe { self.arguments.prepare_native_str(index, name, raw) }
+            unsafe { self.arguments.prepare_native_xl_str(index, name, raw) }
         }
 
         #[doc(hidden)]
@@ -796,7 +799,7 @@ pub mod v1 {
             self.arguments.native_i32(index, name, raw)
         }
 
-        /// Copies Excel's native string into owned data before an async task.
+        /// Copies Excel's native string into owned WTF-16 storage before an async task.
         ///
         /// # Safety
         /// `raw` points to Excel's counted UTF-16 string, live and immutable
@@ -806,14 +809,14 @@ pub mod v1 {
             unsafe_code,
             reason = "copies Excel's native UTF-16 input for async use"
         )]
-        pub unsafe fn native_string(
+        pub unsafe fn native_xl_string(
             &mut self,
             index: usize,
             name: &'static str,
             raw: *const u16,
-        ) -> XllResult<String> {
+        ) -> XllResult<crate::text::XlString> {
             // SAFETY: Excel's input is live throughout this owned conversion.
-            unsafe { self.arguments.native_string(index, name, raw) }
+            unsafe { self.arguments.native_xl_string(index, name, raw) }
         }
 
         #[doc(hidden)]
@@ -1390,7 +1393,7 @@ pub mod v1 {
     {
         context
             .publish_new_handle(operation)
-            .and_then(XlScalarOutput::encode)
+            .and_then(|token| XlScalarOutput::from_token(&token))
     }
 
     // External compile-fail fixtures build their dependency without cfg(test).
@@ -1460,15 +1463,15 @@ pub mod v1 {
             reason = "tests native admission with an owned counted string buffer"
         )]
         fn miri_native_async_string_owns_bytes_after_excel_input_is_released() {
-            fn convert<M: InputMode>() -> String {
+            fn convert<M: InputMode>() -> crate::text::XlString {
                 let text = "価格\0💡";
                 let state = crate::utf16::encode_counted(text, "label", 32_767).unwrap();
                 with_excel_call_scope_and_state(&state, |state, scope| {
                     let mut arguments = ArgumentContext::<M>::from_scope(scope, 1);
                     // SAFETY: state owns the complete immutable counted input
-                    // while admission copies it into the returned String.
+                    // while admission copies it into the returned XlString.
                     let value =
-                        unsafe { arguments.native_string(0, "label", state.as_ptr()) }.unwrap();
+                        unsafe { arguments.native_xl_string(0, "label", state.as_ptr()) }.unwrap();
                     let _ = arguments.finish_typed().unwrap();
                     value
                 })
@@ -1969,7 +1972,7 @@ mod tests {
     }
 
     #[test]
-    fn enum_diagnostics_bound_unicode_prefix_and_still_reject_invalid_utf16() {
+    fn enum_diagnostics_bound_unicode_prefix_and_format_unpaired_surrogates() {
         let error = decode_mode("日".repeat(1000).encode_utf16().collect()).unwrap_err();
         let Some((_, crate::error::InputError::UnknownEnum { actual, .. })) = error.input_details()
         else {
@@ -1984,17 +1987,13 @@ mod tests {
                 .all(|ch| ch == '日')
         );
 
-        let mut invalid = vec![u16::from(b'x'); 2000];
-        invalid.push(0xd800);
-        assert!(matches!(
-            (decode_mode(invalid))
-                .as_ref()
-                .map_err(crate::error::construct::view),
-            Err(crate::error::construct::ErrorView::Input {
-                reason: crate::error::InputError::InvalidUtf16,
-                ..
-            })
-        ));
+        let error = decode_mode(vec![u16::from(b'x'), 0xd800]).unwrap_err();
+        let Some((_, crate::error::InputError::UnknownEnum { actual, .. })) = error.input_details()
+        else {
+            panic!("unknown enum diagnostic expected for unpaired surrogate");
+        };
+        assert!(actual.starts_with('x'));
+        assert!(actual.contains("D800") || actual.contains('\u{FFFD}'));
     }
 
     #[test]

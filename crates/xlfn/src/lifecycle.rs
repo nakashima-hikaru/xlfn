@@ -1084,9 +1084,11 @@ mod tests {
                     let prepared = subscriptions
                         .prepare(
                             &source,
-                            crate::subscription::RtdTopic::single("lean-checker-subscription")
-                                .unwrap()
-                                .borrowed(),
+                            crate::subscription::RtdTopic::single(crate::xl_str!(
+                                "lean-checker-subscription"
+                            ))
+                            .unwrap()
+                            .borrowed(),
                         )
                         .unwrap();
                     let id = prepared.id();
@@ -1908,7 +1910,7 @@ mod tests {
                     let prepared = subscriptions
                         .prepare(
                             &source,
-                            crate::subscription::RtdTopic::single("ordered")
+                            crate::subscription::RtdTopic::single(crate::xl_str!("ordered"))
                                 .unwrap()
                                 .borrowed(),
                         )

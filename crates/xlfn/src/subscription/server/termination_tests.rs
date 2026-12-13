@@ -109,9 +109,15 @@ unsafe impl RtdSource for ObservedSource {
 
     fn subscribe(&self, topic: &RtdTopic, _: RtdSink<i32>) -> XllResult<Self::Subscription> {
         Ok(ObservedSubscription {
-            id: topic.part(0).unwrap().parse().unwrap(),
+            id: topic
+                .part(0)
+                .unwrap()
+                .try_to_string()
+                .unwrap()
+                .parse()
+                .unwrap(),
             observation: Arc::clone(&self.observation),
-            panic_on_cancel: topic.part(1) == Some("true"),
+            panic_on_cancel: topic.part(1).is_some_and(|part| part == "true"),
         })
     }
 }
@@ -142,7 +148,11 @@ fn seed(
     source: &RtdSourceHandle<ObservedSource>,
     panic_on_cancel: bool,
 ) {
-    let topic = RtdTopic::new([id.to_string(), panic_on_cancel.to_string()]).unwrap();
+    let topic = RtdTopic::new([
+        crate::text::XlString::from(id.to_string()),
+        crate::text::XlString::from(panic_on_cancel.to_string()),
+    ])
+    .unwrap();
     let prepared = runtime.prepare(source, topic.borrowed()).unwrap();
     server
         .connect_transaction(TopicId(id as i32), prepared.id())

@@ -42,11 +42,24 @@ impl XlScalarOutput {
     }
 
     #[inline]
-    fn from_str(text: &str) -> XllResult<Self> {
-        let utf16_length =
-            crate::utf16::checked_utf16_len(text, "<return>", crate::utf16::EXCEL_STRING_LIMIT)?;
-        let storage = ScalarStringStorage::new(text, utf16_length)?;
+    fn from_xl_str(text: &crate::text::XlStr) -> XllResult<Self> {
+        let storage = ScalarStringStorage::new(text)?;
         Ok(Self(ScalarOutput::String(storage)))
+    }
+
+    #[cfg(feature = "handles")]
+    #[inline]
+    pub(crate) fn from_token(token: &str) -> XllResult<Self> {
+        if token.is_ascii() && token.len() <= 128 {
+            let mut units = [0_u16; 128];
+            for (&byte, slot) in token.as_bytes().iter().zip(&mut units) {
+                *slot = u16::from(byte);
+            }
+            Self::from_xl_str(crate::text::XlStr::from_utf16(&units[..token.len()]))
+        } else {
+            let owned = crate::text::XlString::from(token);
+            Self::from_xl_str(&owned)
+        }
     }
 }
 
@@ -82,7 +95,7 @@ impl ExcelCellSink for ScalarSink {
             ExcelCellOutput::Number(value) => self.push_f64(value),
             ExcelCellOutput::Boolean(value) => self.push_bool(value),
             ExcelCellOutput::Error(value) => self.push_error(value),
-            ExcelCellOutput::String(value) => self.push_string(value),
+            ExcelCellOutput::String(value) => self.push_xl_str(&value),
         }
     }
 
@@ -99,16 +112,11 @@ impl ExcelCellSink for ScalarSink {
     }
 
     #[inline]
-    fn push_str(&mut self, value: &str) -> XllResult<()> {
-        // Reject a second cell before counting or allocating its text.
+    fn push_xl_str(&mut self, value: &crate::text::XlStr) -> XllResult<()> {
+        // Reject a second cell before allocating its text.
         self.ensure_empty()?;
-        self.output = Some(XlScalarOutput::from_str(value)?);
+        self.output = Some(XlScalarOutput::from_xl_str(value)?);
         Ok(())
-    }
-
-    #[inline]
-    fn push_string(&mut self, value: String) -> XllResult<()> {
-        self.push_str(&value)
     }
 
     #[inline]
@@ -125,43 +133,49 @@ mod tests {
     use std::cell::Cell;
     use xlfn_sys::XLTYPE_STR;
 
-    fn text(output: &XlScalarOutput) -> String {
+    fn text(output: &XlScalarOutput) -> crate::text::XlString {
         XlValueRef::from_array_cell(output.as_raw())
             .unwrap()
             .as_str()
             .unwrap()
-            .try_to_string()
-            .unwrap()
+            .to_owned()
     }
 
     #[test]
-    fn miri_scalar_text_outlives_call_scratch_and_owner_moves() {
-        for value in ["", "ASCII", "日本語💡", &"日".repeat(1_200)] {
-            let units: Vec<_> = value.encode_utf16().collect();
-            let output = crate::call::with_excel_call_scope(|scope| {
-                let borrowed = scope.scratch().decode_utf16(&units, "text").unwrap();
+    fn miri_scalar_text_outlives_call_scope_and_owner_moves() {
+        let samples = [
+            crate::text::XlString::new(),
+            crate::text::XlString::from("ASCII"),
+            crate::text::XlString::from("日本語💡"),
+            crate::text::XlString::from("日".repeat(1_200)),
+            crate::text::XlString::from_utf16(vec![b'a' as u16, 0xd800, b'z' as u16]),
+        ];
+        for value in &samples {
+            let output = crate::call::with_excel_call_scope(|_| {
+                let borrowed = value.as_xl_str();
                 ExcelReturn::into_excel(borrowed, &mut ReturnContext::new()).unwrap()
             });
             let mut outputs = vec![output];
             let output = outputs.pop().unwrap();
-            assert_eq!(text(&output), value);
+            assert_eq!(text(&output), *value);
             assert_eq!(output.as_raw().xltype, XLTYPE_STR);
         }
     }
 
     #[test]
     fn scalar_primitive_writer_and_enum_encode_owned_text() {
-        struct Direct<'a>(&'a str);
+        struct Direct<'a>(&'a crate::text::XlStr);
         impl IntoExcel for Direct<'_> {
             fn into_excel(self) -> XllResult<ExcelCellOutput> {
                 panic!("direct scalar writer must avoid semantic string ownership")
             }
             fn write_into<S: ExcelCellSink>(self, sink: &mut S) -> XllResult<()> {
-                sink.push_str(self.0)
+                sink.push_xl_str(self.0)
             }
         }
-        let source = "日本語💡".to_owned();
-        let output = ExcelReturn::into_excel(Direct(&source), &mut ReturnContext::new()).unwrap();
+        let source = crate::text::XlString::from("日本語💡");
+        let output =
+            ExcelReturn::into_excel(Direct(source.as_xl_str()), &mut ReturnContext::new()).unwrap();
         drop(source);
         assert_eq!(text(&output), "日本語💡");
 
@@ -181,7 +195,9 @@ mod tests {
             fn into_excel(self) -> XllResult<ExcelCellOutput> {
                 self.0.set(self.0.get() + 1);
                 if self.1 {
-                    Ok(ExcelCellOutput::String("custom".to_owned()))
+                    Ok(ExcelCellOutput::String(crate::text::XlString::from(
+                        "custom",
+                    )))
                 } else {
                     Err(XllError::domain(
                         crate::error::DomainErrorCode::NativeFailure,
@@ -221,10 +237,12 @@ mod tests {
             })
         ));
         let mut sink = ScalarSink { output: None };
-        sink.push_str("first").unwrap();
+        sink.push_xl_str(crate::xl_str!("first")).unwrap();
         let before = std::ptr::from_ref(sink.output.as_ref().unwrap().as_raw());
+        let max_len =
+            crate::text::XlString::repeat_unit(b'x' as u16, crate::utf16::EXCEL_STRING_LIMIT);
         assert!(matches!(
-            (sink.push_str(&"x".repeat(crate::utf16::EXCEL_STRING_LIMIT)))
+            (sink.push_xl_str(&max_len))
                 .as_ref()
                 .map_err(crate::error::construct::view),
             Err(crate::error::construct::ErrorView::Input {
@@ -265,12 +283,15 @@ mod tests {
             }
         }
         let limit = crate::utf16::EXCEL_STRING_LIMIT;
-        let at_limit = "日".repeat(limit);
-        let output = XlScalarOutput::encode(at_limit.as_str()).unwrap();
+        let at_limit = crate::text::XlString::repeat_unit('日' as u16, limit);
+        let output = XlScalarOutput::encode(at_limit.as_xl_str()).unwrap();
         assert_eq!(text(&output), at_limit);
-        for text in ["x".repeat(limit + 1), "日".repeat(limit + 1)] {
+        for over in [
+            crate::text::XlString::repeat_unit(b'x' as u16, limit + 1),
+            crate::text::XlString::repeat_unit('日' as u16, limit + 1),
+        ] {
             assert!(
-                matches!((XlScalarOutput::encode(text.as_str())).as_ref().map_err(crate::error::construct::view), Err(crate::error::construct::ErrorView::Input {
+                matches!((XlScalarOutput::encode(over.as_xl_str())).as_ref().map_err(crate::error::construct::view), Err(crate::error::construct::ErrorView::Input {
                 argument: "<return>", reason: InputError::TooLarge { limit: actual_limit, actual }
             }) if *actual_limit == limit && *actual == limit + 1)
             );

@@ -23,16 +23,20 @@ fn miri_typed_finalization_preserves_identity_and_prepared_borrow() {
         let value = XlValueRef::from_array_cell(raw).unwrap();
         let mut eager = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
         assert_eq!(
-            eager.decode::<&str>(0, "name", value).unwrap(),
+            eager
+                .decode::<&crate::text::XlStr>(0, "name", value)
+                .unwrap(),
             "A\u{1f642}Z"
         );
         let expected = eager.finish().unwrap().unwrap();
         let mut arguments = ArgumentContext::<FormulaInputMode>::from_scope(scope, 1);
-        let prepared = arguments.prepare::<&str>(0, "name", value).unwrap();
+        let prepared = arguments
+            .prepare::<&crate::text::XlStr>(0, "name", value)
+            .unwrap();
         let finished = arguments.finish_typed().unwrap();
         assert_eq!(finished.fingerprint(), &expected);
         // The recorder has gone, while the prepared value still borrows the
-        // call's input/scratch lifetime and may be materialized afterward.
+        // call's input lifetime and may be materialized afterward.
         assert_eq!(prepared.materialize().unwrap(), "A\u{1f642}Z");
         drop(finished);
     });

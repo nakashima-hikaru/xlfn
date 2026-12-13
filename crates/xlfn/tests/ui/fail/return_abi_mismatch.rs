@@ -20,6 +20,6 @@ impl Addin for ReturnMismatchAddin {
 fn scalar() -> f64 { 1.0 }
 
 #[excel_function(thread_safe, return_abi = "fp12")]
-fn strings() -> XllResult<Matrix<String>> { Matrix::new(1, 1, vec!["one".into()]) }
+fn strings() -> XllResult<Matrix<XlString>> { Matrix::new(1, 1, vec![XlString::from("one")]) }
 
 fn main() {}

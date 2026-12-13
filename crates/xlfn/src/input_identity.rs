@@ -41,6 +41,11 @@ impl InputIdentityEncoder {
         match self.unavailable {}
     }
 
+    /// Adds a WTF-16 [`XlStr`](crate::text::XlStr) by its length and little-endian UTF-16 units.
+    pub fn xl_str(&mut self, _value: &crate::text::XlStr) {
+        match self.unavailable {}
+    }
+
     /// Adds a boolean value.
     pub fn bool(&mut self, _value: bool) {
         match self.unavailable {}
@@ -65,10 +70,6 @@ impl InputIdentityEncoder {
 
     /// Adds a little-endian signed `i64`.
     pub fn i64(&mut self, _value: i64) {
-        match self.unavailable {}
-    }
-
-    pub(crate) fn semantic_utf16(&mut self, _: &[u16]) -> XllResult<()> {
         match self.unavailable {}
     }
 
