@@ -98,7 +98,7 @@ triomphe = { version = "0.1.17", default-features = false, features = ["std"] }
 trybuild = "1"
 # Pin the private generator for reproducible bindings; published libraries
 # accept compatible windows-link patches through normal Cargo resolution.
-windows-bindgen = "=0.102.0"
+windows-bindgen = "=0.104.0"
 windows-link = "0.101.0"
 
 [workspace.lints.rust]
