@@ -306,7 +306,7 @@ impl<'call> ExcelHost<'call> {
                     .map_err(|_| {
                         XllError::input(
                             "module",
-                            InputError::Malformed("module path is not valid UTF-16"),
+                            crate::error::InputError::Malformed("module path is not valid UTF-16"),
                         )
                     })
             },

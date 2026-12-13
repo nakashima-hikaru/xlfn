@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
 
       - name: Install just
-        uses: taiki-e/install-action@c0490f106137e0aeeac1aa8d0309826fda08c18d # just
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # just
         with:
           tool: just@1.58.0
           fallback: none
@@ -61,7 +61,7 @@ jobs:
           persist-credentials: false
 
       - name: Install just
-        uses: taiki-e/install-action@c0490f106137e0aeeac1aa8d0309826fda08c18d # just
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # just
         with:
           tool: just@1.58.0
           fallback: none

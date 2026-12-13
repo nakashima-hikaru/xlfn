@@ -362,14 +362,14 @@ mod tests {
                 .as_nanos()
         );
         let descriptor = descriptor_from_sddl("D:(A;;GA;;;WD)").unwrap();
-        let attributes = SECURITY_ATTRIBUTES {
+        let mut attributes = SECURITY_ATTRIBUTES {
             nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
             lpSecurityDescriptor: descriptor.0,
             bInheritHandle: 0,
         };
         let wide = wide_nul(&name);
         // SAFETY: the test retains its live descriptor and terminated name.
-        let handle = unsafe { CreateMutexW(&attributes, 0, wide.as_ptr()) };
+        let handle = unsafe { CreateMutexW(&mut attributes, 0, wide.as_ptr()) };
         assert!(!handle.is_null());
         let _handle = MutexHandle(handle);
         assert!(matches!(
@@ -406,7 +406,7 @@ mod tests {
             // policy. An omitted label receives the kernel's default policy,
             // which must not silently replace our explicit no-read-up label.
             let descriptor = descriptor_from_sddl(&format!("{owner_and_dacl}{label}")).unwrap();
-            let attributes = SECURITY_ATTRIBUTES {
+            let mut attributes = SECURITY_ATTRIBUTES {
                 nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
                 lpSecurityDescriptor: descriptor.0,
                 bInheritHandle: 0,
@@ -414,7 +414,7 @@ mod tests {
             let wide = wide_nul(&name);
             // SAFETY: live descriptor and terminated unique name remain valid
             // while Windows creates this deliberately nonconforming mutex.
-            let handle = unsafe { CreateMutexW(&attributes, 0, wide.as_ptr()) };
+            let handle = unsafe { CreateMutexW(&mut attributes, 0, wide.as_ptr()) };
             assert!(!handle.is_null());
             let _handle = MutexHandle(handle);
             assert!(

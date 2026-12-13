@@ -90,21 +90,21 @@ fn registration_mutex_acquires_abandoned_ownership_and_releases_it_once() {
             .unwrap()
             .as_nanos()
     );
-    let attributes = security.attributes();
+    let mut attributes = security.attributes();
     let wide = wide_nul(&name);
     // SAFETY: the unique name and security descriptor are retained. This
     // unowned reference keeps the object alive after its first owner exits.
-    let raw = unsafe { CreateMutexW(&attributes, 0, wide.as_ptr()) };
+    let raw = unsafe { CreateMutexW(&mut attributes, 0, wide.as_ptr()) };
     assert!(!raw.is_null());
     let _retained = MutexHandle(raw);
     let abandoned_name = name.clone();
     std::thread::spawn(move || {
         let security = security::MutexSecurity::current_user().unwrap();
-        let attributes = security.attributes();
+        let mut attributes = security.attributes();
         let wide = wide_nul(&abandoned_name);
         // SAFETY: these descriptor/name inputs outlive creation. Existing
         // mutexes ignore initial ownership, so acquire it explicitly below.
-        let raw = unsafe { CreateMutexW(&attributes, 0, wide.as_ptr()) };
+        let raw = unsafe { CreateMutexW(&mut attributes, 0, wide.as_ptr()) };
         assert!(!raw.is_null());
         let handle = MutexHandle(raw);
         // SAFETY: this worker owns a valid handle to the unowned mutex.

@@ -116,7 +116,7 @@ impl TestComApartment {
     fn enter_sta() -> Self {
         const COINIT_APARTMENTTHREADED: u32 = 2;
         // SAFETY: this fresh thread initializes COM once and balances it here.
-        let status = unsafe { CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED) };
+        let status = unsafe { CoInitializeEx(ptr::null_mut(), COINIT_APARTMENTTHREADED) };
         assert_eq!(status, S_OK);
         Self {
             should_uninitialize: true,
@@ -2839,9 +2839,10 @@ fn topic_key_from_safearray_preserves_bstr_ownership_and_text_errors() {
             } else {
                 (&raw mut *source).cast()
             };
+            let mut index = bound.lLbound;
             // SAFETY: index is the only element's lower bound and data has the
             // representation required by the validated array element type.
-            let status = unsafe { SafeArrayPutElement(*array, &bound.lLbound, data) };
+            let status = unsafe { SafeArrayPutElement(*array, &mut index, data) };
             assert_eq!(status, S_OK);
             // SafeArrayPutElement copied the text. The parser must use only
             // that array-owned copy after the original BSTR is released.
@@ -2902,8 +2903,8 @@ fn topic_key_from_safearray_handles_single_and_rejects_multi_or_invalid_dimensio
     unsafe {
         var.Anonymous.Anonymous.vt = VT_BSTR;
         var.Anonymous.Anonymous.Anonymous.bstrVal = bstr;
-        let index = 0i32;
-        SafeArrayPutElement(array, &index, (&raw mut var).cast());
+        let mut index = 0i32;
+        SafeArrayPutElement(array, &mut index, (&raw mut var).cast());
         VariantClear(&mut var);
     }
 
@@ -2944,8 +2945,8 @@ fn topic_key_from_safearray_handles_single_and_rejects_multi_or_invalid_dimensio
         unsafe {
             var.Anonymous.Anonymous.vt = VT_BSTR;
             var.Anonymous.Anonymous.Anonymous.bstrVal = bstr;
-            let index = i as i32;
-            SafeArrayPutElement(array_multi, &index, (&raw mut var).cast());
+            let mut index = i as i32;
+            SafeArrayPutElement(array_multi, &mut index, (&raw mut var).cast());
             VariantClear(&mut var);
         }
     }
@@ -3567,12 +3568,12 @@ fn idispatch_validates_flags_counts_types_and_reversed_arguments() {
             unsafe { write_bstr_variant(&mut topic, crate::xl_str!("invalid-topic")) },
             S_OK
         );
-        let index = 0;
+        let mut index = 0;
         // SAFETY: the index is within bounds and SafeArrayPutElement copies
         // the valid VARIANT before the local is cleared.
         assert_eq!(
             // SAFETY: see the bounds and lifetime justification above.
-            unsafe { SafeArrayPutElement(array, &index, (&raw mut topic).cast(),) },
+            unsafe { SafeArrayPutElement(array, &mut index, (&raw mut topic).cast(),) },
             S_OK
         );
         // SAFETY: `topic` contains one owned BSTR initialized above.
@@ -3873,7 +3874,7 @@ fn sta_disconnect_returns_before_notification_dispatch_and_termination_drains_cl
         const COINIT_APARTMENTTHREADED: u32 = 2;
         // SAFETY: this fresh thread enters an STA exactly once; the guard
         // balances initialization on this same thread after all COM teardown.
-        let status = unsafe { CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED) };
+        let status = unsafe { CoInitializeEx(ptr::null_mut(), COINIT_APARTMENTTHREADED) };
         assert_eq!(status, S_OK);
         let _apartment = TestComApartment {
             should_uninitialize: true,
