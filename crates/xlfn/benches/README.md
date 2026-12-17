@@ -49,7 +49,7 @@ just bench-one-filter async_spawn '^async_spawn/mixed_reschedule_and_drain/' 'be
 
 The scalar admission group compares the producer gate with the read-only
 check used for primitive numeric returns. The cache group compares a
-single resident index with fixed shards for unit-weight entries. The mixed
+single-shard control with the production, shared-budget CLOCK index. The mixed
 executor group submits short ready tasks alongside tasks that wake themselves.
 
 Criterion targets normally measure for ten seconds per case.

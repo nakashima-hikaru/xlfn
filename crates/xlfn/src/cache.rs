@@ -242,6 +242,18 @@ where
         }
     }
 
+    #[cfg(feature = "bench-internals")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_single_shard_for_benchmark(weight_budget: CacheBudget) -> Self {
+        Self {
+            inner: services::CalculationCache::with_single_shard_for_benchmark(
+                weight_budget,
+                report_drop_panic,
+            ),
+        }
+    }
+
     #[inline]
     #[cfg(feature = "bench-internals")]
     #[must_use]

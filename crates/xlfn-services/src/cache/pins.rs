@@ -10,18 +10,17 @@ impl<V> ResidentPin<V> {
             node: creator.acquire_anchor(),
         }
     }
-    /// Transfer into the index's tagged ownership representation. Losing this
-    /// pointer leaks a pin; it does not grant release authority to observers.
-    pub(super) fn into_index(self) -> NodePtr<V> {
-        let owner = std::mem::ManuallyDrop::new(self);
-        owner.node
+    pub(super) fn observe(&self) -> NodePtr<V> {
+        self.node
     }
-    /// Caller transfers the index's unique tagged residency obligation.
+    pub(super) fn weight(&self) -> u64 {
+        // SAFETY: this owner holds a resident pin. The weight is immutable.
+        unsafe { self.node.0.as_ref() }.weight
+    }
+    /// Caller transfers exactly one fixture residency pin.
+    #[cfg(test)]
     pub(super) unsafe fn from_index(node: NodePtr<V>) -> Self {
         Self { node }
-    }
-    pub(super) fn retire(self) {
-        drop(self);
     }
 }
 impl<V> Drop for ResidentPin<V> {

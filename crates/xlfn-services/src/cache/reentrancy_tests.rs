@@ -185,7 +185,7 @@ fn double_checked_hit_reclaims_after_singleflight_unlock() {
             key: Key::plain(1),
         },
         // SAFETY: this newly allocated node's initial pin is its residency pin.
-        ResidentEntry::new(unsafe { ResidentPin::from_index(pointer) }, 1),
+        unsafe { ResidentPin::from_index(pointer) },
     );
     // Queue the old value for the caller's maintenance, without reclaiming
     // it on this setup thread.

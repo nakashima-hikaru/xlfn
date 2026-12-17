@@ -194,7 +194,7 @@ fn owned_and_borrowed_versioned_hashes_match() {
                 index.prepare(&owned.as_ref()).fingerprint(),
                 index.prepare(&borrowed).fingerprint(),
             );
-            assert!(quick_cache::Equivalent::equivalent(&borrowed, &owned));
+            assert!(borrowed.matches(&owned));
         }
     }
 }

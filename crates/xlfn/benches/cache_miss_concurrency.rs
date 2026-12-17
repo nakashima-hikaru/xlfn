@@ -480,7 +480,10 @@ fn concurrent_shard_candidate(c: &mut Criterion) {
     for workers in WORKERS {
         let budget = CacheBudget::weight_units(BUDGET_BYTES / VALUE_BYTES);
         for (name, cache) in [
-            ("single", CalculationCache::new(budget)),
+            (
+                "single",
+                CalculationCache::with_single_shard_for_benchmark(budget),
+            ),
             (
                 "sharded",
                 CalculationCache::with_unit_weight_shards_for_benchmark(budget),

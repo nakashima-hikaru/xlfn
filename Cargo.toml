@@ -76,7 +76,6 @@ papaya = "0.2.5"
 proc-macro-crate = "3.5.0"
 proc-macro2 = "1.0.107"
 proptest = "1.12.0"
-quick_cache = { version = "0.8.0", default-features = false }
 quote = "1.0.47"
 rustc-hash = "2.1.4"
 serde = "1.0.230"

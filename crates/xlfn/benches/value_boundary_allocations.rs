@@ -176,9 +176,9 @@ fn main() {
             pinned = new;
         });
         if !cfg!(feature = "refinement") {
-            // The flight, new node, and deferred flight key each allocate once.
+            // Only the flight and the new node allocate.
             // The separately owned resident key is destroyed at the epilogue.
-            assert_eq!(eviction.allocations, MEASURED_CALLS * 3);
+            assert_eq!(eviction.allocations, MEASURED_CALLS * 2);
             assert_eq!(eviction.deallocations, eviction.allocations);
             assert_eq!(eviction.reallocations, 0);
         }

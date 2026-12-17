@@ -30,7 +30,7 @@ use crate::sync::{Condvar, Mutex};
 use crossbeam_utils::CachePadded;
 use hashbrown::HashTable;
 use quiescent::drain_gate::DEFAULT_STRIPE_COUNT;
-use resident_index::{PreparedResident, ResidentEntry, ResidentIndex};
+use resident_index::{PreparedResident, Removed, ResidentIndex};
 use rustc_hash::FxBuildHasher;
 use smallvec::SmallVec;
 use std::any::{Any, TypeId};
@@ -443,23 +443,13 @@ pub struct CacheBudget(usize);
 
 impl CacheBudget {
     /// Selects the maximum resident weight for each cache. The budget is
-    /// capped at `u64::MAX / 2` to allow safe addition of incoming weight.
-    /// If the resident policy rounds a large budget down, returns that
-    /// effective budget so an entry of exactly that weight is still eligible.
+    /// capped at `u64::MAX / 2`; all smaller budgets are exact integers.
     pub const fn weight_units(units: usize) -> Self {
-        // Every 32-bit budget already fits this limit. Quick Cache computes
-        // its hot quota as `((budget as f64) as u64).min(budget)` at 100%.
         const MAX_WEIGHT: u64 = u64::MAX / 2;
-        let capped = if units as u64 > MAX_WEIGHT {
-            MAX_WEIGHT
+        if units as u64 > MAX_WEIGHT {
+            Self(MAX_WEIGHT as usize)
         } else {
-            units as u64
-        };
-        let policy_weight = capped as f64 as u64;
-        if policy_weight < capped {
-            Self(policy_weight as usize)
-        } else {
-            Self(capped as usize)
+            Self(units)
         }
     }
     /// Returns the effective weight budget.
@@ -970,9 +960,7 @@ impl<K: 'static, V> FlightSet<K, V> {
         K: std::borrow::Borrow<Q>,
         Q: Eq + ?Sized,
     {
-        self.entries.find(hash, |flight| {
-            quick_cache::Equivalent::equivalent(key, flight.key())
-        })
+        self.entries.find(hash, |flight| key.matches(flight.key()))
     }
 
     #[cfg(test)]
@@ -1564,7 +1552,17 @@ where
         weight_budget: CacheBudget,
         report: CachePanicReporter,
     ) -> Self {
-        let index = ResidentIndex::unit_weight_shards(weight_budget.get() as u64, report);
+        Self::with_reporter(weight_budget, report)
+    }
+
+    #[cfg(feature = "bench-internals")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_single_shard_for_benchmark(
+        weight_budget: CacheBudget,
+        report: CachePanicReporter,
+    ) -> Self {
+        let index = ResidentIndex::with_shards(weight_budget.get() as u64, report, 1);
         Self::with_index(weight_budget, unit_weight::<V>, report, index)
     }
 
@@ -1638,20 +1636,7 @@ where
     /// Completes index maintenance and the pending reclamation grace period.
     #[cfg(any(test, feature = "bench-internals"))]
     pub fn maintenance(&self) {
-        self.maintain_keys();
         reclaim_cache_entries::<V>(self.domain.quiesce_and_drain());
-    }
-
-    fn maintain_keys(&self) {
-        // A key callback may reenter this cache while an outer lookup still
-        // owns admission. A key destructor could clear the cache and wait
-        // for that very reader, so defer it until the outer lookup returns.
-        if std::mem::needs_drop::<K>()
-            && self.index.has_retired_keys()
-            && !self.domain.current_thread_is_reading()
-        {
-            self.index.maintenance();
-        }
     }
 
     fn maintain_values(&self, mutation: bool) {
@@ -1680,7 +1665,6 @@ where
     #[must_use]
     /// Returns current resident weight after nonblocking maintenance.
     pub fn used_weight(&self) -> usize {
-        self.maintain_keys();
         let retired = self.domain.try_quiesce_and_drain();
         reclaim_cache_entries::<V>(retired);
         usize::try_from(self.index.resident_weight()).unwrap_or(usize::MAX)
@@ -1689,7 +1673,6 @@ where
     #[must_use]
     /// Returns current resident entry count after nonblocking maintenance.
     pub fn len(&self) -> usize {
-        self.maintain_keys();
         let retired = self.domain.try_quiesce_and_drain();
         reclaim_cache_entries::<V>(retired);
         usize::try_from(self.index.resident_count()).unwrap_or(usize::MAX)
@@ -1708,23 +1691,23 @@ where
     /// this clear will still complete and return valid leases to their concurrent callers,
     /// but their results will not be published into the new cache generation.
     pub fn clear(&self) {
-        let retired = {
+        let (retired, keys) = {
             let _guard = self.clear_lock.lock();
             let epoch = self.generation.advance();
-            self.index.invalidate_before(epoch);
-            self.domain.quiesce_and_drain()
+            let keys = self.index.invalidate_before(epoch);
+            (self.domain.quiesce_and_drain(), keys)
         };
-        self.maintain_keys();
+        drop(keys);
         reclaim_cache_entries::<V>(retired);
     }
 
     fn invalidate_before(&self, epoch: u64) {
-        let retired = {
+        let (retired, keys) = {
             let _guard = self.clear_lock.lock();
-            self.index.invalidate_before(epoch);
-            self.domain.quiesce_and_drain()
+            let keys = self.index.invalidate_before(epoch);
+            (self.domain.quiesce_and_drain(), keys)
         };
-        self.maintain_keys();
+        drop(keys);
         reclaim_cache_entries::<V>(retired);
     }
 
@@ -1752,9 +1735,6 @@ where
             self.maintain_values(false);
         }
         drop(operation);
-        // A key can retire while its value remains pinned by a lease. Service
-        // the key queue even on read hits and when there is no value debt.
-        self.maintain_keys();
         lease
     }
 
@@ -1789,7 +1769,7 @@ where
         K: std::borrow::Borrow<Q>,
         Q: Eq + ?Sized,
     {
-        let (node_ptr, _) = resident.get(key)?;
+        let node_ptr = resident.get(key)?;
         // SAFETY: [TR-OBSERVE-POINTER] node_ptr is observed only while holding a valid lookup admission domain permit.
         let node = unsafe { node_ptr.0.as_ref() };
         pin_transitions::lookup_after_observation!(
@@ -1911,27 +1891,18 @@ where
     {
         // This guard predates every initialization guard and singleflight
         // frame below, so their unwind cleanup finishes before reclamation.
-        // Drain detached keys with per-key panic containment, except when
-        // an outer lookup still holds admission. Never wait for readers
-        // during unwinding: a key callback may have invoked this operation
-        // while holding a permit.
+        // Never wait for readers during unwinding; the operation could be
+        // nested inside a lookup on this thread.
         let reclaim_on_unwind = std::mem::DropGuard::new(self, |cache| {
             if std::thread::panicking() {
                 let _ = catch_no_unwind(AssertUnwindSafe(|| {
-                    cache.maintain_keys();
                     reclaim_cache_entries::<V>(cache.domain.try_quiesce_and_drain());
                 }));
             }
         });
 
-        let result = {
-            let _operation = CacheOperationGuard::enter();
-            self.get_or_try_insert_in_operation(key, weight, compute, epoch)
-        };
-        // Release the operation's locks, readers, initializer and user inputs
-        // before detaching resident keys. A nested operation still defers the
-        // owned batch to the outer operation, even across different caches.
-        self.maintain_keys();
+        let operation = CacheOperationGuard::enter();
+        let result = self.get_or_try_insert_in_operation(key, weight, compute, epoch, operation);
         std::mem::DropGuard::dismiss(reclaim_on_unwind);
         result
     }
@@ -1942,6 +1913,7 @@ where
         weight: W,
         compute: F,
         epoch: u64,
+        operation: CacheOperationGuard,
     ) -> XllResult<CacheLease<'a, V>>
     where
         K: std::borrow::Borrow<Q>,
@@ -2074,15 +2046,15 @@ where
                     // Transfer allocation ownership to the pin/reclamation protocol.
                     let creator_guard = CreatorPinGuard::new(node);
 
-                    // 2. Publish resident first, if eligible.
-                    // ResidentEntry owns the new pin before any key code or index insertion can unwind.
+                    let mut removed = Removed::new(self.report);
+                    // 2. Publish resident first, if eligible. Before running
+                    // user callbacks the creator and resident own separate pins.
                     if publish {
-                        // SAFETY: creator_guard retains the new allocation.
                         let resident = ResidentPin::acquire(&creator_guard);
-                        resident_request.insert(flight.key(), ResidentEntry::new(resident, w));
-
-                        self.generation.discard_if_stale(flight.key().epoch, || {
-                            resident_request.invalidate(flight.key());
+                        let pointer = resident.observe();
+                        resident_request.insert(flight.key().clone(), resident, &mut removed);
+                        self.generation.discard_if_stale(epoch, || {
+                            resident_request.invalidate(pointer, &mut removed);
                         });
                     }
 
@@ -2093,8 +2065,11 @@ where
                     // 4. Completion publishes before removing registration.
                     guard.complete(Ok((anchor, w)));
 
+                    removed.release_pins();
                     drop(_active);
                     self.maintain_values(true);
+                    drop(operation);
+                    drop(removed);
 
                     // 5. Creator pin transfers seamlessly to returned CacheLease.
                     return Ok(creator_guard.into_lease());
@@ -2122,9 +2097,8 @@ where
         self.flights.clear();
         let closed = self.domain.seal();
         // Drop has exclusive access. Clear synchronously releases all
-        // residency pins before key maintenance and the final node drain.
+        // residency pins before key destruction and the final node drain.
         self.index.clear();
-        self.maintain_keys();
         let retired = closed.drain();
         reclaim_cache_entries::<V>(retired);
     }
@@ -2330,7 +2304,6 @@ mod tests {
         cache
             .get_or_try_insert_weighted("first", |_| 0, || Ok::<_, XllError>(1_u32))
             .unwrap();
-        cache.index.maintenance();
         assert_eq!(cache.used_weight(), 1);
     }
 
@@ -3591,10 +3564,8 @@ mod tests {
                 // SAFETY: creator owns the initial pin in this live allocation.
                 creator.acquire_anchor();
                 // SAFETY: the acquired anchor is transferred once to residency.
-                let entry =
-                    ResidentEntry::new(unsafe { ResidentPin::from_index(NodePtr(node)) }, 1);
-                let snapshot = entry.clone();
-                drop(snapshot); // A lookup clone must not discharge residency.
+                let entry = unsafe { ResidentPin::from_index(NodePtr(node)) };
+                let _snapshot = entry.observe(); // No ownership transfer.
                 let key = VersionedKey {
                     epoch: 0,
                     key: PanicKey(Arc::new(std::sync::atomic::AtomicU8::new(panic_mode))),
@@ -3760,7 +3731,6 @@ mod tests {
                 .unwrap(),
         );
         cache.index.clear();
-        cache.index.maintenance();
         let stats = cache.reclamation_stats();
         assert_eq!(stats.pending_nodes, 1);
         assert_eq!(stats.pending_weight, 3);
@@ -4110,11 +4080,10 @@ mod tests {
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn large_cache_budget_matches_the_resident_policy() {
-        // Binary64 rounds one request down and the other up. The resident
-        // policy clamps rounding up to its original weight capacity.
+        // Both non-representable binary64 integers are preserved.
         let exact = 1_usize << 53;
-        for (requested, expected) in [(exact + 1, exact), (exact + 3, exact + 3)] {
-            let budget = CacheBudget::weight_units(requested);
+        for expected in [exact + 1, exact + 3] {
+            let budget = CacheBudget::weight_units(expected);
             assert_eq!(budget.get(), expected);
             let cache = CalculationCache::new(budget);
             assert_eq!(

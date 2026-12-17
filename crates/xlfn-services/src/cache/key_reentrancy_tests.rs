@@ -151,7 +151,7 @@ fn eviction_destroys_keys_after_releasing_all_cache_locks() {
     for id in 0..4 {
         insert_owned_key(&cache, &observed, id, false);
     }
-    // Evict more than Quick Cache's default two-entry deferred batch in
+    // Evict more than the inline retirement batch can hold in
     // one request; every evicted key must still be destroyed lock-free.
     drop(
         cache
