@@ -1,13 +1,14 @@
 #[cfg(test)]
 use std::sync::Condvar;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 #[cfg(test)]
 use std::thread::ThreadId;
 #[cfg(test)]
 use std::time::Duration;
 
-use crossbeam_utils::CachePadded;
 use quiescent::drain_gate::{
     DEFAULT_STRIPE_COUNT, StripedDrainGate, StripedDrainPermit, current_thread_stripe,
 };
@@ -95,36 +96,6 @@ impl ThreadExportGuard {
 impl Drop for ThreadExportGuard {
     fn drop(&mut self) {
         leave_current_thread_export();
-    }
-}
-
-#[derive(Debug)]
-struct UdfStripe {
-    // Instrumentation only; StripedDrainGate owns admission and drain ordering.
-    active: AtomicUsize,
-}
-
-impl UdfStripe {
-    const fn new() -> Self {
-        Self {
-            active: AtomicUsize::new(0),
-        }
-    }
-
-    fn enter(&self) {
-        if self.active.fetch_add(1, Ordering::Relaxed) == usize::MAX {
-            xlfn_common::invariant::fail_stop();
-        }
-    }
-
-    fn leave(&self) {
-        if self.active.fetch_sub(1, Ordering::Relaxed) == 0 {
-            xlfn_common::invariant::fail_stop();
-        }
-    }
-
-    fn active(&self) -> usize {
-        self.active.load(Ordering::Relaxed)
     }
 }
 
@@ -222,8 +193,10 @@ pub(crate) struct ExportIngress {
     // has already started.
     phase: AtomicU8,
     epoch: AtomicU64,
-    exports: StripedDrainGate<INGRESS_STRIPE_COUNT>,
-    udf_stripes: [CachePadded<UdfStripe>; INGRESS_STRIPE_COUNT],
+    // Disjoint classes: a UDF permit is also its instrumentation count.
+    // The terminal drain seals both classes before waiting for either.
+    udf_exports: StripedDrainGate<INGRESS_STRIPE_COUNT>,
+    other_exports: StripedDrainGate<INGRESS_STRIPE_COUNT>,
     // Opening entries are rejected by the caller but counted until their
     // guards leave. Publication takes this lock so the zero-active check and
     // the final OPEN transition cannot be overtaken by a new entry.
@@ -290,11 +263,12 @@ impl<'a> ExportEntry<'a> {
 }
 
 impl AdmittedExport<'_> {
-    pub(crate) fn assert_active(&self) {
-        assert!(
-            self.guard.stripe.is_some(),
-            "admitted export must own an active ingress reservation"
-        );
+    /// A routing hint, never authority to skip another gate's admission.
+    #[inline]
+    pub(crate) fn admitted_stripe(&self) -> usize {
+        self.guard
+            .stripe
+            .expect("admitted export must own an active ingress reservation")
     }
 }
 
@@ -334,8 +308,8 @@ impl ExportIngress {
         Self {
             phase: AtomicU8::new(PHASE_CLOSED),
             epoch: AtomicU64::new(0),
-            exports: StripedDrainGate::new_sealed(),
-            udf_stripes: [const { CachePadded::new(UdfStripe::new()) }; INGRESS_STRIPE_COUNT],
+            udf_exports: StripedDrainGate::new_sealed(),
+            other_exports: StripedDrainGate::new_sealed(),
             opening_lock: Mutex::new(()),
             #[cfg(test)]
             test_epoch_active: AtomicUsize::new(0),
@@ -374,13 +348,14 @@ impl ExportIngress {
                 epoch.checked_add(1)
             })
             .unwrap_or_else(|_| std::process::abort());
-        drop(
-            self.exports
-                .control()
-                .wait_if_sealed()
-                .unwrap_or_else(|_| xlfn_common::invariant::fail_stop())
-                .reopen(),
-        );
+        for gate in [&self.udf_exports, &self.other_exports] {
+            drop(
+                gate.control()
+                    .wait_if_sealed()
+                    .unwrap_or_else(|_| xlfn_common::invariant::fail_stop())
+                    .reopen(),
+            );
+        }
         self.phase.store(PHASE_OPENING, Ordering::Release);
     }
 
@@ -479,7 +454,12 @@ impl ExportIngress {
                 .unwrap_or_else(|error| error.into_inner())
         });
         let stripe_index = current_ingress_stripe();
-        let Ok(permit) = self.exports.try_enter(stripe_index) else {
+        let gate = if udf {
+            &self.udf_exports
+        } else {
+            &self.other_exports
+        };
+        let Ok(permit) = gate.try_enter(stripe_index) else {
             return Err(self.rejected_guard());
         };
         // A late reservation from a previous epoch must not create a live
@@ -489,15 +469,11 @@ impl ExportIngress {
             drop(permit);
             return Err(self.rejected_guard());
         }
-        if udf {
-            self.udf_stripes[stripe_index].enter();
-        }
         let entry = ExportCallGuard {
             ingress: self,
             epoch: self.epoch.load(Ordering::Acquire),
             stripe: Some(stripe_index),
             permit: Some(permit),
-            udf,
         };
         if phase == PHASE_OPEN {
             let result = on_accepted();
@@ -561,7 +537,8 @@ impl ExportIngress {
     }
 
     fn wait_for_quiescence(&self) {
-        drop(self.exports.control().wait_idle());
+        drop(self.udf_exports.control().wait_idle());
+        drop(self.other_exports.control().wait_idle());
     }
 
     fn drain_exports(&self, wait: impl FnOnce() + Send) -> crate::XllResult<()> {
@@ -622,7 +599,7 @@ impl ExportIngress {
             "ingress sealed before begin_close"
         );
         let mut before_close = Some(before_close);
-        self.drain_exports(|| drop(self.exports.control().wait_idle()))?;
+        self.drain_exports(|| self.wait_for_quiescence())?;
 
         if let Some(before_close) = before_close.take() {
             before_close();
@@ -631,7 +608,12 @@ impl ExportIngress {
         // Closing entries may have started after the zero observation. Seal
         // every stripe to prevent a late reservation from being missed by the
         // terminal CLOSED transition, then drain those reservations.
-        self.drain_exports(|| drop(self.exports.control().seal().wait()))?;
+        self.drain_exports(|| {
+            let udfs = self.udf_exports.control().seal();
+            let others = self.other_exports.control().seal();
+            drop(udfs.wait());
+            drop(others.wait());
+        })?;
 
         match self.phase.compare_exchange(
             PHASE_CLOSING,
@@ -670,11 +652,14 @@ impl ExportIngress {
     }
 
     pub(crate) fn active_calls(&self) -> usize {
-        self.exports.active()
+        self.udf_exports
+            .active()
+            .checked_add(self.other_exports.active())
+            .unwrap_or_else(|| xlfn_common::invariant::fail_stop())
     }
 
     pub(crate) fn active_udfs(&self) -> usize {
-        self.udf_stripes.iter().map(|stripe| stripe.active()).sum()
+        self.udf_exports.active()
     }
 
     fn rejected_guard(&self) -> RejectedExport<'_> {
@@ -684,7 +669,6 @@ impl ExportIngress {
                 epoch: self.epoch.load(Ordering::Acquire),
                 stripe: None,
                 permit: None,
-                udf: false,
             },
         }
     }
@@ -696,22 +680,18 @@ pub(crate) struct ExportCallGuard<'a> {
     epoch: u64,
     stripe: Option<usize>,
     permit: Option<StripedDrainPermit<'a, INGRESS_STRIPE_COUNT>>,
-    udf: bool,
 }
 
 impl Drop for ExportCallGuard<'_> {
     fn drop(&mut self) {
-        let Some(stripe_index) = self.stripe else {
+        if self.stripe.is_none() {
             return;
-        };
+        }
         assert_eq!(
             self.ingress.epoch.load(Ordering::Acquire),
             self.epoch,
             "export guard crossed ingress epochs"
         );
-        if self.udf {
-            self.ingress.udf_stripes[stripe_index].leave();
-        }
         let _ = self.permit.take();
     }
 }
@@ -792,6 +772,44 @@ mod tests {
         assert!(matches!(&closed_entry, ExportEntry::Rejected(_)));
         assert_eq!(ingress.active_calls(), 0);
         drop(closed_entry);
+    }
+
+    #[test]
+    fn both_export_classes_drain_late_closing_guards_before_reopening() {
+        let ingress = ExportIngress::new();
+        for late_udf in [false, true] {
+            ingress.begin_opening();
+            ingress.complete_open(|| Ok::<_, ()>(())).unwrap().unwrap();
+            let udf = ingress.enter_udf_with(|| {}).into_admitted().unwrap();
+            let other = ingress.enter_with(|| {}).into_admitted().unwrap();
+            assert_eq!((ingress.active_calls(), ingress.active_udfs()), (2, 1));
+            drop(udf);
+            assert_eq!((ingress.active_calls(), ingress.active_udfs()), (1, 0));
+            drop(other);
+            ingress.begin_close_with(|| {});
+            std::thread::scope(|scope| {
+                let (send, recv) = mpsc::sync_channel(1);
+                let ingress = &ingress;
+                let closer = scope.spawn(move || {
+                    ingress.seal_and_drain_with_hook(|| {
+                        let rejected = ingress
+                            .enter_observed(PHASE_CLOSING, late_udf, || unreachable!())
+                            .unwrap_err();
+                        send.send(rejected).unwrap();
+                    })
+                });
+                let rejected = recv.recv_timeout(Duration::from_secs(5)).unwrap();
+                assert_eq!(
+                    (ingress.active_calls(), ingress.active_udfs()),
+                    (1, usize::from(late_udf))
+                );
+                assert_eq!(ingress.phase(), PHASE_CLOSING);
+                drop(rejected);
+                closer.join().unwrap().unwrap();
+            });
+            assert!(ingress.udf_exports.is_sealed() && ingress.other_exports.is_sealed());
+            assert_eq!(ingress.active_calls(), 0);
+        }
     }
 
     #[test]

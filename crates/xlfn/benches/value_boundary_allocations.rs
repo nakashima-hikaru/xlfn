@@ -518,6 +518,13 @@ fn main() {
         }
     }
 
+    // Preparation ends at a self-contained token, before allocating
+    // Excel's independently owned return-value block.
+    let warm = xlfn::benchmark_support::HandleWarmBenchmark::new();
+    let prepared = measure("handle/warm_prepare", || warm.run(1));
+    assert_runtime_allocation_free("handle/warm_prepare", prepared);
+    drop(warm);
+
     let mut handle = RawArgumentIngressBenchmark::handle();
     let plain = measure("handle/plain", || {
         handle.run_handle_plain::<BenchHandleObject>()

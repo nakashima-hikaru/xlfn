@@ -130,27 +130,24 @@ impl XlStr {
         if units.is_empty() {
             return Ok(String::new());
         }
-        // Fast path: check ASCII and compute exact UTF-8 capacity bound in one scan.
-        let mut all_ascii = true;
-        let mut utf8_bound = 0_usize;
-        for &unit in units {
-            if unit >= 0x80 {
-                all_ascii = false;
-                utf8_bound += 1
-                    + usize::from(unit >= 0x800)
-                    + usize::from(!(0xd800..=0xdfff).contains(&unit));
-            } else {
-                utf8_bound += 1;
-            }
-        }
-        if all_ascii {
-            let mut bytes = Vec::with_capacity(units.len());
-            for &unit in units {
-                bytes.push(unit as u8);
-            }
-            // SAFETY: every unit was verified to be in `0x00..=0x7F` (valid ASCII UTF-8).
+        // OR-reduce independent chunks so long ASCII strings vectorize,
+        // but switch promptly to the full decoder for non-ASCII input.
+        if units
+            .chunks(64)
+            .all(|part| part.iter().copied().fold(0_u16, |bits, unit| bits | unit) < 0x80)
+        {
+            let bytes = units.iter().map(|&unit| unit as u8).collect();
+            // SAFETY: the reduction proves that all units are ASCII.
             return Ok(unsafe { String::from_utf8_unchecked(bytes) });
         }
+        // Each half of a valid surrogate pair contributes two UTF-8 bytes.
+        let utf8_bound = units
+            .iter()
+            .map(|&unit| {
+                1 + usize::from(unit >= 0x80) + usize::from(unit >= 0x800)
+                    - usize::from((0xd800..=0xdfff).contains(&unit))
+            })
+            .sum();
         let mut out = String::with_capacity(utf8_bound);
         let mut index = 0_usize;
         while index < units.len() {
@@ -558,8 +555,9 @@ impl XlString {
         if text.is_empty() {
             return Self::new();
         }
-        let mut out = Self::with_capacity(crate::utf16_code_units(text));
-        out.push_str(text);
+        let units = crate::utf16_code_units(text);
+        let mut out = Self::with_capacity(units);
+        out.push_utf8_units(text, units);
         out
     }
 
@@ -638,14 +636,25 @@ impl XlString {
         if text.is_empty() {
             return;
         }
-        let units_len = crate::utf16_code_units(text);
+        self.push_utf8_units(text, crate::utf16_code_units(text));
+    }
+
+    fn push_utf8_units(&mut self, text: &str, units_len: usize) {
         self.0.reserve(units_len);
         if text.len() == units_len {
             self.0.extend(text.as_bytes().iter().map(|&b| u16::from(b)));
         } else if text.len() == units_len * 3 {
             self.0.extend(crate::fixed_bmp_units(text));
         } else {
-            self.0.extend(text.encode_utf16());
+            let start = self.0.len();
+            let mut encoded = text.encode_utf16();
+            for slot in &mut self.0.spare_capacity_mut()[..units_len] {
+                slot.write(encoded.next().expect("precounted UTF-16 length"));
+            }
+            debug_assert!(encoded.next().is_none());
+            // SAFETY: reserve made this much spare capacity available and
+            // each slot above was initialized before the length is changed.
+            unsafe { self.0.set_len(start + units_len) };
         }
     }
 
@@ -1026,6 +1035,19 @@ pub const fn encode_utf16_const<const N: usize>(text: &str) -> [u16; N] {
 mod tests {
     use super::*;
     use std::fmt::Write as _;
+
+    #[test]
+    fn miri_utf8_conversion_respects_chunk_boundaries_and_existing_prefix() {
+        for count in [0, 1, 63, 64, 65, 128] {
+            for suffix in ["", "日", "a💡é", "\0", "💡日本語😀"] {
+                let source = format!("{}{suffix}", "a".repeat(count));
+                let mut actual = XlString::from_str_utf8(&source);
+                assert_eq!(actual.as_utf16(), source.encode_utf16().collect::<Vec<_>>());
+                actual.push_str(&source);
+                assert_eq!(actual.try_to_string().unwrap(), source.repeat(2));
+            }
+        }
+    }
 
     #[test]
     fn miri_xl_str_slice_and_box_round_trip() {

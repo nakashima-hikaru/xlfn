@@ -48,14 +48,14 @@ impl<H: SubscriptionHost> PublishCore<H> {
         if delivered_updates.len() == 1 {
             // A sparse refresh has no batch to amortize. Avoid building a
             // drain iterator and shard guard; account immediately.
-            let update = delivered_updates
+            let mut update = delivered_updates
                 .pop()
                 .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
             let shard_idx = shard_index(TopicId(update.topic_id));
             let mut shard = self.shards[shard_idx].lock();
             complete_update(
                 &mut shard,
-                update,
+                &mut update,
                 outcome,
                 |deliverable_count, deliverable| {
                     self.record_pending_removal(deliverable_count, shard_idx, deliverable);
@@ -65,31 +65,24 @@ impl<H: SubscriptionHost> PublishCore<H> {
             // Collection groups each shard in dense pending-entry order. Retire
             // backwards so the common full-buffer drain removes tail entries
             // without moving survivors or repairing their indices.
-            let mut updates_iter = delivered_updates.drain(..).rev();
-            let mut current_opt = updates_iter.next();
-            while let Some(first_update) = current_opt {
-                let shard_idx = shard_index(TopicId(first_update.topic_id));
+            // Borrow the existing output vector as a retirement buffer.
+            // Obsolete text can stay in it until the shard lock is released;
+            // no allocation or auxiliary drop list is needed.
+            let mut updates_iter = delivered_updates.iter_mut().rev().peekable();
+            while let Some(first) = updates_iter.next() {
+                let shard_idx = shard_index(TopicId(first.topic_id));
                 let mut shard = self.shards[shard_idx].lock();
                 // The batch borrows the mutex-protected shard and flushes
                 // before the lock can be released, including during unwinding.
                 let mut retirements = RefreshRetirements::new(self, shard_idx, &mut shard);
-                let mut current = first_update;
-                loop {
-                    retirements.complete(current, outcome);
-
-                    match updates_iter.next() {
-                        Some(next_update)
-                            if shard_index(TopicId(next_update.topic_id)) == shard_idx =>
-                        {
-                            current = next_update;
-                        }
-                        other => {
-                            current_opt = other;
-                            break;
-                        }
-                    }
+                retirements.complete(first, outcome);
+                while let Some(next) =
+                    updates_iter.next_if(|next| shard_index(TopicId(next.topic_id)) == shard_idx)
+                {
+                    retirements.complete(next, outcome);
                 }
             }
+            delivered_updates.clear();
         }
         let mut refresh = self.refresh.lock();
         let DeliveryPhase::Refreshing {
@@ -105,6 +98,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
                 crate::diagnostics::catalog::REFERENCE_ID_MISMATCH,
             ));
         }
+        self.invalidate_covered_epoch();
         refresh.phase = DeliveryPhase::BetweenRefreshes {
             signal: SignalState::Dormant,
         };
@@ -136,6 +130,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
             } = refresh.phase
             {
                 if active_id == refresh_id {
+                    self.invalidate_covered_epoch();
                     refresh.phase = DeliveryPhase::BetweenRefreshes {
                         signal: SignalState::Dormant,
                     };
@@ -188,7 +183,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
             let epoch = previous_epoch + 1;
             refresh.next_refresh_id = next_refresh_id;
             refresh.phase = DeliveryPhase::Refreshing { refresh_id };
-            self.invalidate_notified_epoch();
+            self.cover_current_epoch();
             (
                 RefreshPlan {
                     refresh_id,
@@ -252,7 +247,7 @@ impl<'a, H: SubscriptionHost> RefreshRetirements<'a, H> {
     }
 
     #[inline]
-    fn complete(&mut self, update: RtdUpdate, outcome: RefreshOutcome) {
+    fn complete(&mut self, update: &mut RtdUpdate, outcome: RefreshOutcome) {
         let removed = &mut self.removed;
         let deliverable = &mut self.deliverable;
         complete_update(self.shard, update, outcome, |_, was_deliverable| {
@@ -267,7 +262,7 @@ impl<'a, H: SubscriptionHost> RefreshRetirements<'a, H> {
 #[inline(always)]
 fn complete_update(
     shard: &mut TopicShard,
-    update: RtdUpdate,
+    update: &mut RtdUpdate,
     outcome: RefreshOutcome,
     mut record_removal: impl FnMut(&mut usize, bool),
 ) {
@@ -290,7 +285,7 @@ fn complete_update(
             ValueSlot::Resident(VersionedRtdValue {
                 generation,
                 sequence,
-                value: update.value,
+                value: std::mem::replace(&mut update.value, StoredRtdValue::Empty),
             })
         } else {
             ValueSlot::Empty
@@ -320,6 +315,12 @@ fn complete_update(
                 && active.latest_slot != Some(buffer)
                 && !shard.pending[buffer.index()].contains_key(&topic_id)
             {
+                // If we restored the delivered value to the latest slot,
+                // the output cell is empty and can own any older text. A
+                // superseded delivery already owns its original payload.
+                if matches!(update.value, StoredRtdValue::Empty) {
+                    std::mem::swap(&mut update.value, &mut versioned.value);
+                }
                 *slot = ValueSlot::Empty;
             }
         }
@@ -603,13 +604,13 @@ mod tests {
             .iter()
             .position(|update| update.topic_id == 33)
             .unwrap();
-        let retired = batch.updates.remove(update_index);
+        let mut retired = batch.updates.remove(update_index);
         let index = shard_index(TopicId(retired.topic_id));
         assert!(
             crate::panic_boundary::catch_no_unwind(AssertUnwindSafe(|| {
                 let mut shard = publish.shards[index].lock();
                 let mut retirements = RefreshRetirements::new(publish, index, &mut shard);
-                retirements.complete(retired, RefreshOutcome::Delivered);
+                retirements.complete(&mut retired, RefreshOutcome::Delivered);
                 panic!("injected unwind before shard accounting flush");
             }))
             .is_err()

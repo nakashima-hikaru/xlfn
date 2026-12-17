@@ -605,8 +605,7 @@ impl<A: crate::Addin, P: UnloadPolicy<A>> Runtime<A, P> {
         &'call self,
         ingress: &'call AdmittedExport<'call>,
     ) -> XllResult<CallGuard<'call, A>> {
-        ingress.assert_active();
-        let admission = self.lifecycle.try_admit()?;
+        let admission = self.lifecycle.try_admit_on(ingress.admitted_stripe())?;
         let observation = self.observer().observe_call();
         Ok(CallGuard {
             diagnostics: &self.diagnostics,
@@ -621,8 +620,7 @@ impl<A: crate::Addin, P: UnloadPolicy<A>> Runtime<A, P> {
         &'static self,
         ingress: &'call AdmittedExport<'call>,
     ) -> XllResult<AsyncCallGuard<'call, A>> {
-        ingress.assert_active();
-        let admission = self.lifecycle.try_admit_async()?;
+        let admission = self.lifecycle.try_admit_async(ingress.admitted_stripe())?;
         Ok(AsyncCallGuard {
             async_runtime: &self.async_runtime,
             returns: &self.return_protocol,
@@ -650,8 +648,9 @@ impl<A: crate::Addin, P: UnloadPolicy<A>> Runtime<A, P> {
     #[inline]
     pub(crate) fn enter_return_producer(
         &'static self,
+        stripe: usize,
     ) -> Option<crate::return_abi::ReturnProducerGuard<'static>> {
-        self.return_protocol.enter_producer()
+        self.return_protocol.enter_producer(stripe)
     }
 
     #[cfg(test)]

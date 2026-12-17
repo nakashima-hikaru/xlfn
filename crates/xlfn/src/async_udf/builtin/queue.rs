@@ -163,6 +163,12 @@ impl RunnableQueue {
         }
         for offset in 1..count {
             let peer_index = (worker_index + offset) % count;
+            // An empty peer can be skipped without pinning an epoch. This
+            // is only a steal hint: publication, idle announcement and the
+            // final pre-park work check keep their original ordering.
+            if self.stealers[peer_index].is_empty() {
+                continue;
+            }
             loop {
                 match self.stealers[peer_index].steal_batch_and_pop(local) {
                     crossbeam_deque::Steal::Success(runnable) => {

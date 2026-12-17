@@ -41,6 +41,12 @@ impl ReturnStorage {
         }
     }
 
+    pub(super) fn try_with_capacity(bytes: usize) -> Option<Self> {
+        Some(Self {
+            arena: AssertUnwindSafe(bumpalo::Bump::try_with_capacity(bytes).ok()?),
+        })
+    }
+
     pub(crate) fn alloc_counted_xl_str(
         &self,
         text: &XlStr,

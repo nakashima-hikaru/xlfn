@@ -1391,9 +1391,7 @@ pub mod v1 {
     where
         T: crate::handle::ExcelHandleObject,
     {
-        context
-            .publish_new_handle(operation)
-            .and_then(|token| XlScalarOutput::from_token(&token))
+        context.publish_handle_output(operation)
     }
 
     // External compile-fail fixtures build their dependency without cfg(test).

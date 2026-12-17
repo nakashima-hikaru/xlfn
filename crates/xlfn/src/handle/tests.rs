@@ -4164,6 +4164,63 @@ fn miri_deferred_seal_racing_removal_cannot_miss_queued_records() {
 }
 
 #[test]
+fn miri_authenticated_batch_skips_stale_forged_and_duplicate_entries_while_pinned() {
+    let registry = HandleRegistry::from_entropy(3, [4; 40]);
+    let drops = Arc::new(AtomicUsize::new(0));
+    let stale = registry
+        .new_object(DataRecord(99))
+        .unwrap()
+        .publish()
+        .unwrap()
+        .0;
+    registry.remove::<DataRecord>(&stale).unwrap();
+    let publish = || {
+        registry
+            .new_object(CountedDataRecord(Arc::clone(&drops)))
+            .unwrap()
+            .publish()
+            .unwrap()
+            .0
+    };
+    let survivor = publish();
+    let first = publish();
+    let second = publish();
+    let mut forged = survivor.clone();
+    forged.replace_range(81.., if survivor.ends_with('0') { "1" } else { "0" });
+    with_decode_scope_and_state(&registry, |registry, scope| {
+        let borrowed = registry
+            .lookup_handle::<CountedDataRecord>(scope, &first)
+            .unwrap();
+        let mut observed = Vec::new();
+        registry.remove_batch(
+            [&stale, &first, &forged, &first, &second]
+                .into_iter()
+                .map(String::as_str),
+            "authenticated batch test",
+            |index, reusable| {
+                assert!(registry.bindings.try_read_state().is_some());
+                observed.push((index, reusable));
+            },
+        );
+        assert_eq!(observed, [(1, true), (4, true)]);
+        assert_eq!(registry.len(), 1);
+        assert!(
+            registry
+                .lookup_handle::<CountedDataRecord>(scope, &survivor)
+                .is_ok()
+        );
+        assert!(
+            matches!(registry.lookup_handle::<CountedDataRecord>(scope, &second), Err(error) if error.is_stale_handle())
+        );
+        assert_eq!(borrowed.0.load(Ordering::Relaxed), 0);
+    });
+    registry.bindings.read_domain().flush_for_test();
+    assert_eq!(drops.load(Ordering::Relaxed), 2);
+    registry.seal().unwrap().finish_quiescence().unwrap();
+    assert_eq!(drops.load(Ordering::Relaxed), 3);
+}
+
+#[test]
 fn miri_deferred_seal_drains_debt_below_batch_threshold() {
     let registry = HandleRegistry::from_entropy(1, [7; 40]);
     let drops = Arc::new(AtomicUsize::new(0));

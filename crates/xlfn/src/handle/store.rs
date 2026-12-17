@@ -54,6 +54,15 @@ impl HandleStore {
         self.registry.lookup_handle(context, token)
     }
 
+    pub(super) fn remove_batch<'a>(
+        &self,
+        tokens: impl Iterator<Item = &'a str>,
+        operation: &'static str,
+        observe: impl FnMut(usize, bool),
+    ) {
+        self.registry.remove_batch(tokens, operation, observe)
+    }
+
     pub(crate) fn remove_and_drop_with_observer(
         &self,
         token: &str,

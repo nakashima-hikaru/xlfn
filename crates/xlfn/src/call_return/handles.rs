@@ -16,18 +16,14 @@ impl<'call, T: ExcelHandleObject> super::ExcelReturn for crate::handle::HandleAl
         self,
         context: &mut ReturnContext<'_, '_, Self::InputMode, S, C>,
     ) -> XllResult<Self::Payload> {
-        context
-            .publish_existing_alias(|| Ok(self))
-            .and_then(|token| crate::return_abi::XlScalarOutput::from_token(&token))
+        context.publish_alias_output(|| Ok(self))
     }
 
     fn invoke<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         context: &mut ReturnContext<'_, '_, Self::InputMode, S, C>,
         operation: impl FnOnce() -> XllResult<Self>,
     ) -> XllResult<Self::Payload> {
-        context
-            .publish_existing_alias(operation)
-            .and_then(|token| crate::return_abi::XlScalarOutput::from_token(&token))
+        context.publish_alias_output(operation)
     }
 }
 

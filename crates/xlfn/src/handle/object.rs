@@ -15,6 +15,7 @@ use quiescent::published_owner::PublishedOwner;
 use rustc_hash::FxHashMap;
 #[cfg(test)]
 use std::any::{TypeId, type_name};
+use std::collections::hash_map::Entry;
 use std::marker::PhantomData;
 use std::panic::AssertUnwindSafe;
 use std::ptr::NonNull;
@@ -226,11 +227,12 @@ impl ObjectArena {
         // unwinding transition unlocks before the guard takes this mutex.
         let _release;
         let retired = {
-            let mut state = self.state(id).lock();
-            let entry = state
-                .objects
-                .get_mut(&id)
-                .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
+            let mut shard = self.state(id).lock();
+            let state = &mut *shard;
+            let Entry::Occupied(mut slot) = state.objects.entry(id) else {
+                xlfn_common::invariant::fail_stop();
+            };
+            let entry = slot.get_mut();
             entry.bindings = entry
                 .bindings
                 .checked_sub(1)
@@ -241,12 +243,8 @@ impl ObjectArena {
                 // release finishes without a separate completion tail.
                 return;
             }
-            _release = self.begin_release(id, &mut state);
-            state
-                .objects
-                .remove(&id)
-                .expect("object entry was present")
-                .cell
+            _release = self.begin_release(id, &mut state.active_releases);
+            slot.remove().cell
         };
         self.destroy(retired);
     }
@@ -264,12 +262,13 @@ impl ObjectArena {
     fn release_pin_observed<const OBSERVED: bool>(&self, id: ObjectId) {
         let _release;
         let retired = {
-            let mut state = self.state(id).lock();
+            let mut shard = self.state(id).lock();
+            let state = &mut *shard;
+            let Entry::Occupied(mut slot) = state.objects.entry(id) else {
+                xlfn_common::invariant::fail_stop();
+            };
             let reclaim = {
-                let entry = state
-                    .objects
-                    .get_mut(&id)
-                    .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
+                let entry = slot.get_mut();
                 entry.pins = entry
                     .pins
                     .checked_sub(1)
@@ -285,14 +284,8 @@ impl ObjectArena {
                 // A concurrent final release may reclaim them immediately.
                 return;
             }
-            _release = self.begin_release(id, &mut state);
-            reclaim.then(|| {
-                state
-                    .objects
-                    .remove(&id)
-                    .expect("object entry was present")
-                    .cell
-            })
+            _release = self.begin_release(id, &mut state.active_releases);
+            reclaim.then(|| slot.remove().cell)
         };
         #[cfg(any(test, feature = "refinement"))]
         if OBSERVED {
@@ -326,10 +319,9 @@ impl ObjectArena {
     fn begin_release<'arena>(
         &'arena self,
         id: ObjectId,
-        state: &mut ObjectArenaState,
+        active_releases: &mut usize,
     ) -> impl Drop + 'arena + use<'arena> {
-        state.active_releases = state
-            .active_releases
+        *active_releases = active_releases
             .checked_add(1)
             .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
         std::mem::DropGuard::new(self.state(id), |shard| {

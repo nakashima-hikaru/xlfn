@@ -26,17 +26,37 @@ pub(super) enum PreparedHandleObject<'scope, T: ExcelHandleObject> {
     Existing(HandleAlias<'scope, T>),
 }
 
+type InlineToken = arrayvec::ArrayString<{ super::token::HANDLE_TOKEN_LENGTH }>;
+
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum HandlePreparation {
     Published { token: String },
-    Reused { token: String },
+    Reused { token: InlineToken },
 }
 
 impl HandlePreparation {
     pub(crate) fn into_token(self) -> String {
         match self {
-            Self::Published { token } | Self::Reused { token } => token,
+            Self::Published { token } => token,
+            Self::Reused { token } => token.as_str().to_owned(),
         }
+    }
+
+    fn reused(token: &str) -> Self {
+        // Every production topic owns a canonically formatted token. Copy
+        // it while the read lease is live; no borrowed bytes escape.
+        Self::Reused {
+            token: InlineToken::from(token).expect("bounded handle token"),
+        }
+    }
+
+    #[cfg(feature = "handles")]
+    pub(crate) fn into_output(self) -> XllResult<crate::return_abi::XlScalarOutput> {
+        let token = match &self {
+            Self::Published { token } => token.as_str(),
+            Self::Reused { token } => token.as_str(),
+        };
+        crate::return_abi::XlScalarOutput::from_token(token)
     }
 
     #[cfg(test)]
@@ -169,7 +189,7 @@ impl FormulaHandleService {
     ) -> XllResult<HandlePreparation> {
         observe(&lifetime_key, &token)?;
         self.topics.is_current(key, generation, &token)?;
-        Ok(HandlePreparation::Reused { token })
+        Ok(HandlePreparation::reused(&token))
     }
 
     pub(super) fn commit_publication(
@@ -346,9 +366,9 @@ impl FormulaHandleService {
         let result = match publication.state() {
             PublishedTopicState::Live => {
                 self.refinement.observe_finish_warm_read(reader_id);
-                Ok(WarmOutcome::Hit(HandlePreparation::Reused {
-                    token: publication.token.clone(),
-                }))
+                Ok(WarmOutcome::Hit(HandlePreparation::reused(
+                    &publication.token,
+                )))
             }
             PublishedTopicState::Closing => {
                 self.refinement.observe_abandon_warm_read(reader_id);
@@ -446,30 +466,42 @@ impl FormulaHandleService {
         }
     }
 
-    #[cfg(any(test, feature = "refinement"))]
-    fn remove_topic_value(&self, removed: &TopicRemoval, operation: &'static str) {
-        let token_wire = self.refinement_token(&removed.token);
-        let refinement = &self.refinement;
-        let was_provisional = removed.was_provisional;
-        let initialization_id = removed.initialization_id;
-        let _ =
-            self.store
-                .remove_and_drop_with_observer(&removed.token, operation, move |reusable| {
-                    if was_provisional {
-                        if let Some(runtime_id) = initialization_id {
-                            refinement.observe_drain_pending(token_wire, runtime_id, reusable);
-                        }
-                    } else {
-                        refinement.observe_drain_published(token_wire, reusable);
-                    }
-                });
-    }
-
-    #[cfg(not(any(test, feature = "refinement")))]
     fn remove_topic_value(&self, removed: &TopicRemoval, operation: &'static str) {
         let _ = self
             .store
-            .remove_and_drop_with_observer(&removed.token, operation, |_| {});
+            .remove_and_drop_with_observer(&removed.token, operation, |reusable| {
+                self.observe_topic_removal(removed, reusable)
+            });
+    }
+
+    #[cfg(any(test, feature = "refinement"))]
+    fn observe_topic_removal(&self, removed: &TopicRemoval, reusable: bool) {
+        let token_wire = self.refinement_token(&removed.token);
+        if removed.was_provisional {
+            if let Some(runtime_id) = removed.initialization_id {
+                self.refinement
+                    .observe_drain_pending(token_wire, runtime_id, reusable);
+            }
+        } else {
+            self.refinement
+                .observe_drain_published(token_wire, reusable);
+        }
+    }
+
+    #[cfg(not(any(test, feature = "refinement")))]
+    fn observe_topic_removal(&self, _: &TopicRemoval, _: bool) {}
+
+    fn retire_topics(&self, removals: &[TopicRemoval]) {
+        const OPERATION: &str = "handle lifetime termination";
+        match removals {
+            [] => (),
+            [only] => self.remove_topic_value(only, OPERATION),
+            batch => self.store.remove_batch(
+                batch.iter().map(|item| item.token.as_str()),
+                OPERATION,
+                |index, reusable| self.observe_topic_removal(&batch[index], reusable),
+            ),
+        }
     }
 
     #[cfg(any(target_os = "windows", test))]
@@ -531,16 +563,12 @@ impl FormulaHandleService {
             self.refinement
                 .observe_detach_generation(lifetime_generation);
         }
-        for removed in removals {
-            self.remove_topic_value(&removed, "handle lifetime termination");
-        }
+        self.retire_topics(&removals);
     }
 
     pub(crate) fn terminate_all_topics(&self) {
         let removals = self.topics.remove_all();
-        for removed in removals {
-            self.remove_topic_value(&removed, "handle lifetime termination");
-        }
+        self.retire_topics(&removals);
     }
 
     #[cfg(test)]

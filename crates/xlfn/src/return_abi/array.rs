@@ -295,6 +295,26 @@ impl crate::value::output::ExcelCellSink for ExcelArrayBuilder {
         Self::push_bool(self, value)
     }
 
+    fn reserve_xl_strings(&mut self, mut lengths: impl ExactSizeIterator<Item = usize>) {
+        if self.storage.is_some()
+            || lengths.len() == 0
+            || lengths.len() > self.cells.len() - self.initialized
+        {
+            return;
+        }
+        let remaining = MAX_ARRAY_BYTES - self.payload_bytes;
+        let bytes = lengths.try_fold(0usize, |total, len| {
+            if len > crate::utf16::EXCEL_STRING_LIMIT {
+                return None;
+            }
+            let next = total.checked_add((len + 1) * size_of::<u16>())?;
+            (next <= remaining).then_some(next)
+        });
+        // Fall back to the incremental path on allocation failure or
+        // invalid input. Even empty cells have their own writable count.
+        self.storage = bytes.and_then(ReturnStorage::try_with_capacity);
+    }
+
     fn push_xl_str(&mut self, value: &crate::text::XlStr) -> XllResult<()> {
         Self::push_xl_str(self, value)
     }
@@ -460,6 +480,41 @@ mod tests {
         }
         let valid = ExcelArrayBuilder::from_f64(1, 2, &[1.0, 2.0]).unwrap();
         assert!(valid.finish().is_ok());
+    }
+
+    #[test]
+    fn miri_text_batch_reserves_once_and_keeps_distinct_empty_counts() {
+        let mut builder = ExcelArrayBuilder::new(1, 128).unwrap();
+        let text = crate::text::XlString::from_utf16(vec![0xd800, 0x41, 0xdc00]);
+        let values: Vec<_> = (0..128)
+            .map(|i| {
+                if i < 2 {
+                    crate::xl_str!("")
+                } else {
+                    text.as_xl_str()
+                }
+            })
+            .collect();
+        <&crate::text::XlStr as IntoExcel>::write_vec_into(values, &mut builder).unwrap();
+        let encoded = builder.finish().unwrap();
+        for (index, cell) in encoded.cells.iter().enumerate() {
+            let value = crate::value::XlValueRef::from_array_cell(cell).unwrap();
+            assert_eq!(
+                value.as_str().unwrap(),
+                if index < 2 {
+                    crate::xl_str!("")
+                } else {
+                    text.as_xl_str()
+                }
+            );
+        }
+        // SAFETY: both cells are live XLTYPE_STR values.
+        let first = unsafe { encoded.cells[0].value.string };
+        // SAFETY: the second cell has the same validated type.
+        let second = unsafe { encoded.cells[1].value.string };
+        assert_ne!(first, second);
+        let mut arena = encoded.storage.unwrap().arena;
+        assert_eq!(arena.iter_allocated_chunks().count(), 1);
     }
 
     #[test]

@@ -201,30 +201,80 @@ impl<'table> BindingRemoval<'table> {
 
     pub(crate) fn commit(self) -> bool {
         let Self { mut state, id } = self;
-        let retired = state.withdraw_slot(id.slot as usize);
-        let slot = &mut state.slots[id.slot as usize];
-        let reusable = if let Some(next) = slot.next_generation.next() {
-            slot.next_generation = next;
-            true
-        } else {
-            false
-        };
-        state.live_bindings = state
-            .live_bindings
-            .checked_sub(1)
-            .expect("binding removal cannot underflow");
-        if reusable {
-            state.free.push(id.slot);
-        }
-        // Enqueue before releasing the table lock: seal's retire_all must
-        // not pass this removal and drain the domain before it is registered.
-        state
-            .domain
-            .enqueue_reclaim(UnlinkedBindingOwner::retain(retired.owner));
+        let reusable = withdraw_verified(&mut state, id);
         let domain = state.domain;
         drop(state);
         domain.maintain_after_removal();
         reusable
+    }
+}
+
+/// Only called with an exact generation match under this writer. Keep
+/// registration of *every* owner inside the same critical section as
+/// withdrawal, exactly as in the individual-removal protocol.
+fn withdraw_verified(state: &mut BindingWriter<'_>, id: HandleId) -> bool {
+    let retired = state.withdraw_slot(id.slot as usize);
+    let slot = &mut state.slots[id.slot as usize];
+    let reusable = if let Some(next) = slot.next_generation.next() {
+        slot.next_generation = next;
+        true
+    } else {
+        false
+    };
+    state.live_bindings = state
+        .live_bindings
+        .checked_sub(1)
+        .expect("binding removal cannot underflow");
+    if reusable {
+        state.free.push(id.slot);
+    }
+    // Enqueue before releasing the table lock: seal's retire_all must
+    // not pass this removal and drain the domain before it is registered.
+    state
+        .domain
+        .enqueue_reclaim(UnlinkedBindingOwner::retain(retired.owner));
+    reusable
+}
+
+impl BindingTable {
+    /// Every input is either a fully authenticated token or an invalid
+    /// candidate to ignore. No parser, observer or user destructor runs
+    /// under this writer. The caller may race a rollback or slot reuse:
+    /// always check the generation again, including for duplicate tokens.
+    pub(in crate::handle) fn withdraw_verified_batch(
+        &self,
+        tokens: &[Option<crate::handle::token::VerifiedHandleToken>],
+    ) -> Vec<Option<bool>> {
+        let mut results = Vec::with_capacity(tokens.len());
+        let mut state = self.writer();
+        let additional = tokens.len().min(state.live_bindings as usize);
+        state.free.reserve(additional);
+        let mut removed = false;
+        for token in tokens {
+            let result = match token {
+                Some(token)
+                    if state
+                        .slots
+                        .get(token.id.slot as usize)
+                        .and_then(|slot| slot.record.as_deref())
+                        .is_some_and(|record| record.id == token.id) =>
+                {
+                    removed = true;
+                    Some(withdraw_verified(&mut state, token.id))
+                }
+                _ => None,
+            };
+            results.push(result);
+        }
+        let domain = state.domain;
+        drop(state);
+        // No reservation can increase the live count under our writer.
+        // Thus the existing live + hard-debt bound still holds even
+        // when maintenance must defer to a reader on this same thread.
+        if removed {
+            domain.maintain_after_removal();
+        }
+        results
     }
 }
 

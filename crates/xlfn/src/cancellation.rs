@@ -18,7 +18,7 @@ pub(crate) mod benchmark;
 mod state;
 use state::SlotState;
 
-const GENERATION_BITS: u32 = 60;
+const GENERATION_BITS: u32 = 59;
 type PackedSlotState = SlotState<GENERATION_BITS, AtomicU64>;
 
 /// Scope whose termination can request cooperative cancellation of a task.
@@ -39,8 +39,9 @@ pub enum CancellationGuarantee {
 
 struct CancellationSlot {
     state: PackedSlotState,
-    // Reset and detachment serialize with registration. Delivery changes only
-    // the packed word and needs no waiter lock.
+    // The first waiter claims this generation in the state word under
+    // this mutex. From then on detachment also takes the mutex. Delivery
+    // only touches the packed word throughout.
     waiters: Mutex<SlotWaiters>,
 }
 
@@ -86,6 +87,9 @@ impl CancellationSlot {
         if !self.state.cancel(generation, release) {
             return None;
         }
+        if release {
+            waiters.next_id = std::num::NonZeroU64::MIN;
+        }
         Some(DetachedWaiters {
             entries: std::mem::take(&mut waiters.entries),
             #[cfg(feature = "async")]
@@ -130,18 +134,11 @@ impl CancellationRegistry {
         let mut state = self.shards[shard].lock();
         if let Some(index) = state.free.pop() {
             let slot_ptr = NonNull::from(&*state.slots[index as usize]);
-            // Release the shard lock before locking slot.waiters: `index` has
-            // been removed from the freelist and slots live for the process.
+            // No new generation has been published yet. The previous release
+            // reset any used waiter state before returning the slot here.
             drop(state);
             // SAFETY: slots remain allocated for the lifetime of the process.
             let slot = unsafe { slot_ptr.as_ref() };
-            let mut waiters = slot.waiters.lock();
-            debug_assert!(waiters.entries.is_empty());
-            #[cfg(feature = "async")]
-            {
-                debug_assert!(waiters.task_waker.is_none());
-            }
-            waiters.next_id = std::num::NonZeroU64::MIN;
             let generation = slot.state.recycle().expect("free slot generation");
             (slot_ptr, generation, Self::slot_id(shard, index))
         } else {
@@ -192,20 +189,26 @@ impl CancellationRegistry {
         let index = slot_index >> CANCELLATION_SHARD_BITS;
         // SAFETY: slots remain allocated for the lifetime of the process.
         let slot = unsafe { slot_ptr.as_ref() };
-        let detached = {
+        let detached = if slot.state.release_unobserved(expected_gen) {
+            None
+        } else {
             let mut waiters = slot.waiters.lock();
-            slot.cancel_locked(&mut waiters, expected_gen, true)
+            let Some(detached) = slot.cancel_locked(&mut waiters, expected_gen, true) else {
+                return;
+            };
+            Some(detached)
         };
-        let Some(waiters) = detached else { return };
         // A wrapped generation could make a process-live old token valid
         // again. Exhausted slots remain allocated, but are never reused.
-        // Returning the index after cancel_locked publishes cancellation avoids
-        // nesting slot.waiters under shards[shard].
+        // Both transitions publish cancellation before recycling. Never
+        // nest the shard and waiter locks or wake under either lock.
         if expected_gen != PackedSlotState::MAX_GENERATION {
             let mut state = self.shards[shard].lock();
             state.free.push(index);
         }
-        waiters.wake();
+        if let Some(waiters) = detached {
+            waiters.wake();
+        }
     }
 }
 
@@ -319,7 +322,7 @@ impl TaskCancellationAuthority {
 
     pub(crate) fn cancel_and_release(self) {
         // Dropping the unique CancellationSource cancels, detaches waiters,
-        // returns the slot to its shard freelist, and wakes waiters in one lock.
+        // returns the slot to its shard freelist, and wakes after unlocking.
         drop(self.source);
     }
 }
@@ -418,7 +421,7 @@ impl TaskCancellationRegistration {
         let mut replacement = Some(context.waker().clone());
         let detached = {
             let mut waiters = slot.waiters.lock();
-            if slot.state.load().is_cancelled(self.generation) {
+            if !slot.state.register_waiters(self.generation) {
                 self.registered_waker = None;
                 None
             } else {
@@ -573,7 +576,7 @@ impl Cancelled<'_> {
         }
         let detached;
         let result;
-        if snapshot.is_cancelled(self.token.generation) {
+        if !slot.state.register_waiters(self.token.generation) {
             self.registered_waker = None;
             detached = self
                 .waiter_id
@@ -1653,6 +1656,37 @@ mod tests {
         assert_eq!(slot.state.load().phase(), state::DELIVERING);
         token.finish_delivery();
         assert_eq!(slot.state.load().phase(), state::DONE);
+    }
+
+    #[test]
+    fn miri_unobserved_reuse_rejects_late_registration_and_preserves_next_waiter() {
+        let registry = CancellationRegistry::new();
+        let (first, old) = local_source(&registry);
+        let mut pending = old.cancelled();
+        let mut next = None;
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(
+            pending
+                .poll_before_lock(&mut cx, || {
+                    drop(first);
+                    next = Some(local_source(&registry));
+                })
+                .is_ready()
+        );
+        let (second, current) = next.unwrap();
+        assert_eq!(old.slot, current.slot);
+        assert_ne!(old.generation, current.generation);
+        let mut current_waiter = current.cancelled();
+        assert!(Pin::new(&mut current_waiter).poll(&mut cx).is_pending());
+        assert_eq!(current_waiter.waiter_id, Some(std::num::NonZeroU64::MIN));
+        drop(pending);
+        drop(second);
+        assert!(Pin::new(&mut current_waiter).poll(&mut cx).is_ready());
+        let (_third, newest) = local_source(&registry);
+        let mut waiter = newest.cancelled();
+        assert!(Pin::new(&mut waiter).poll(&mut cx).is_pending());
+        assert_eq!(waiter.waiter_id, Some(std::num::NonZeroU64::MIN));
     }
 
     #[test]

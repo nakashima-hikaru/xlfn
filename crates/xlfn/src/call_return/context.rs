@@ -123,14 +123,36 @@ impl<'call, 'scope, E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>>
         &mut self,
         operation: impl FnOnce() -> XllResult<crate::handle::HandleAlias<'handle, T>>,
     ) -> XllResult<String> {
-        self.state.publish_existing_alias(operation)
+        self.state
+            .publish_existing_alias(operation)
+            .map(crate::handle::HandlePreparation::into_token)
     }
     #[doc(hidden)]
     pub fn publish_new_handle<T: crate::handle::ExcelHandleObject>(
         &mut self,
         operation: impl FnOnce() -> XllResult<T>,
     ) -> XllResult<String> {
-        self.state.publish_new_handle(operation)
+        self.state
+            .publish_new_handle(operation)
+            .map(crate::handle::HandlePreparation::into_token)
+    }
+
+    pub(crate) fn publish_alias_output<'handle, T: crate::handle::ExcelHandleObject>(
+        &mut self,
+        operation: impl FnOnce() -> XllResult<crate::handle::HandleAlias<'handle, T>>,
+    ) -> XllResult<crate::return_abi::XlScalarOutput> {
+        self.state
+            .publish_existing_alias(operation)
+            .and_then(crate::handle::HandlePreparation::into_output)
+    }
+
+    pub(crate) fn publish_handle_output<T: crate::handle::ExcelHandleObject>(
+        &mut self,
+        operation: impl FnOnce() -> XllResult<T>,
+    ) -> XllResult<crate::return_abi::XlScalarOutput> {
+        self.state
+            .publish_new_handle(operation)
+            .and_then(crate::handle::HandlePreparation::into_output)
     }
 }
 
@@ -141,7 +163,7 @@ impl<'call, 'scope, E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>>
     fn publish_existing_alias<'handle, T>(
         &self,
         operation: impl FnOnce() -> XllResult<crate::handle::HandleAlias<'handle, T>>,
-    ) -> XllResult<String>
+    ) -> XllResult<crate::handle::HandlePreparation>
     where
         T: crate::handle::ExcelHandleObject,
     {
@@ -158,10 +180,13 @@ impl<'call, 'scope, E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>>
                     access.host,
                 )
             })?;
-        Ok(preparation.into_token())
+        Ok(preparation)
     }
 
-    fn publish_new_handle<T>(&self, operation: impl FnOnce() -> XllResult<T>) -> XllResult<String>
+    fn publish_new_handle<T>(
+        &self,
+        operation: impl FnOnce() -> XllResult<T>,
+    ) -> XllResult<crate::handle::HandlePreparation>
     where
         T: crate::handle::ExcelHandleObject,
     {
@@ -177,6 +202,6 @@ impl<'call, 'scope, E: crate::RtdSubscription, C: crate::RtdSourceCatalog<E>>
                 access.host,
             )
         })?;
-        Ok(preparation.into_token())
+        Ok(preparation)
     }
 }

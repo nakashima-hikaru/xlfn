@@ -149,6 +149,9 @@ impl<'call> XlValueRef<'call> {
     #[must_use]
     #[inline]
     pub const fn value_type(self) -> XlValueType {
+        if self.raw.xltype == xlfn_sys::XLTYPE_NUM {
+            return XlValueType::Number;
+        }
         match crate::value::xl_value_type_from_raw(self.raw.base_type()) {
             Some(value_type) => value_type,
             None => unreachable!(),
@@ -459,10 +462,20 @@ pub(super) fn plain_numeric_grid_cell(cell: &XLOPER12) -> Option<f64> {
     Some(unsafe { cell.value.number })
 }
 
+#[inline]
 pub(super) fn checked_grid_cell<'call>(
     cell: &'call XLOPER12,
     argument: &'static str,
 ) -> XllResult<XlValueRef<'call>> {
+    // The exact number tag proves both the base type and absence of
+    // unsupported flags. This is not payload validation: callers still
+    // reject non-finite numbers when the requested type requires it.
+    if cell.xltype == xlfn_sys::XLTYPE_NUM {
+        return Ok(XlValueRef {
+            raw: cell,
+            _not_send_or_sync: PhantomData,
+        });
+    }
     XlValueRef::from_array_cell(cell).map_err(|error| error.with_argument(argument))
 }
 

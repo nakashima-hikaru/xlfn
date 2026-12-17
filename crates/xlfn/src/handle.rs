@@ -52,7 +52,9 @@ pub(crate) use runtime::FormulaHandleServiceRead;
 pub(crate) use runtime::FormulaHandleServiceSlot;
 pub(crate) use runtime::{FormulaHandleService, FormulaHandleServiceSealed, HandlesQuiescent};
 #[cfg(feature = "handles")]
-pub(crate) use runtime::{FormulaHandleServiceResolver, ResolvedFormulaHandleService};
+pub(crate) use runtime::{
+    FormulaHandleServiceResolver, HandlePreparation, ResolvedFormulaHandleService,
+};
 pub(crate) use store::HandleStore;
 #[cfg(any(test, feature = "refinement"))]
 pub(crate) use token::HandleToken;

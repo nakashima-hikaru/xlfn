@@ -395,7 +395,7 @@ where
         Ok(call) => call,
         Err(_) => return closing_error_pointer(),
     };
-    let Some(producer) = runtime.enter_return_producer() else {
+    let Some(producer) = runtime.enter_return_producer(ingress.admitted_stripe()) else {
         return closing_error_pointer();
     };
     let producer = ReturnPublicationTxn::new(producer);
@@ -536,7 +536,7 @@ where
             udf_id,
             excel_name,
             operation,
-            || runtime.admits_detached_return().then_some(()),
+            |_| runtime.admits_detached_return().then_some(()),
             |prepared, ()| {
                 let value = prepared
                     .unowned_primitive()
@@ -582,7 +582,16 @@ where
         &'call crate::runtime::CallGuard<'call, A>,
     ) -> XllResult<numeric::NumericArrayOutput>,
 {
-    sync_boundary::<A, NumericReturnAbi, F>(runtime, udf_id, excel_name, operation)
+    // FP12 storage is process-owned and protected by Fp12CallGuard. Even
+    // error and panic results are null, never an xlAutoFree12 obligation.
+    sync_boundary_with::<A, NumericReturnAbi, _, _>(
+        runtime,
+        udf_id,
+        excel_name,
+        operation,
+        |_| runtime.admits_detached_return().then_some(()),
+        |prepared, ()| prepared,
+    )
 }
 
 fn report_sync_panic<A: crate::Addin>(
@@ -637,9 +646,9 @@ where
         udf_id,
         excel_name,
         operation,
-        || {
+        |stripe| {
             runtime
-                .enter_return_producer()
+                .enter_return_producer(stripe)
                 .map(ReturnPublicationTxn::new)
         },
         B::publish,
@@ -651,7 +660,7 @@ fn sync_boundary_with<A, B, F, P>(
     udf_id: &'static str,
     excel_name: &'static str,
     operation: F,
-    admit_return: impl FnOnce() -> Option<P>,
+    admit_return: impl FnOnce(usize) -> Option<P>,
     publish: impl FnOnce(B::Prepared, P) -> B::Publication,
 ) -> B::Pointer
 where
@@ -684,7 +693,7 @@ where
             return B::rejected();
         }
     };
-    let Some(producer) = admit_return() else {
+    let Some(producer) = admit_return(ingress.admitted_stripe()) else {
         report_sync_failure::<A, B>(runtime, udf_id, None, calculation_id, &XllError::CLOSING);
         return B::rejected();
     };
@@ -1345,8 +1354,11 @@ mod tests {
             .into_admitted()
             .map_err(|_| XllError::CLOSING)?;
         let _call = runtime.enter(&ingress)?;
-        let producer =
-            ReturnPublicationTxn::new(runtime.enter_return_producer().ok_or(XllError::CLOSING)?);
+        let producer = ReturnPublicationTxn::new(
+            runtime
+                .enter_return_producer(ingress.admitted_stripe())
+                .ok_or(XllError::CLOSING)?,
+        );
         allocate_excel_owned(value, producer)
     }
 
@@ -1977,10 +1989,53 @@ mod tests {
             |_, _| panic!("sealed admission must reject before execution"),
         );
         assert_eq!(rejected, closing_error_pointer());
+        let mut ran = false;
+        let fp = udf_boundary_numeric_named(runtime, "fp", "FP", |_, _| {
+            ran = true;
+            numeric::NumericArrayOutput::from_f64(1, 1, &[4.0])
+        });
+        assert!(fp.is_null() && !ran);
         assert!(runtime.returns_are_quiescent());
         resume_tx.send(()).unwrap();
         assert_eq!(admitted.join().unwrap(), xlfn_sys::XLTYPE_NUM);
         assert!(runtime.returns_are_quiescent());
+        assert_eq!(crate::boundary::host::host_auto_remove(runtime), 1);
+    }
+
+    #[test]
+    fn miri_detached_primitives_and_fp12_use_read_only_admission() {
+        static RUNTIME: Runtime<()> = Runtime::new();
+        let _test = test_lock();
+        let fixture = open_test_runtime(crate::runtime::StaticTestRuntime::from_static(&RUNTIME));
+        let runtime = fixture.runtime();
+        macro_rules! check {
+            ($ty:ty, $value:expr, $tag:expr) => {{
+                let pointer = udf_boundary_for_return::<_, $ty, _>(
+                    runtime,
+                    "primitive",
+                    "PRIMITIVE",
+                    |_, _| {
+                        assert!(runtime.returns_are_quiescent());
+                        XlScalarOutput::encode($value)
+                    },
+                );
+                // SAFETY: Read the live scalar slot before reusing it.
+                assert_eq!(unsafe { (*pointer).xltype }, $tag);
+            }};
+        }
+        check!(bool, true, xlfn_sys::XLTYPE_BOOL);
+        check!(ExcelError, ExcelError::NotAvailable, xlfn_sys::XLTYPE_ERR);
+        check!(
+            crate::value::ExcelSerialDate,
+            crate::value::ExcelSerialDate::new(42.0, crate::value::ExcelDateSystem::Windows1900)
+                .unwrap(),
+            xlfn_sys::XLTYPE_NUM
+        );
+        let fp = udf_boundary_numeric_named(runtime, "fp", "FP", |_, _| {
+            assert!(runtime.returns_are_quiescent());
+            numeric::NumericArrayOutput::from_f64(1, 1, &[4.0])
+        });
+        assert!(!fp.is_null());
         assert_eq!(crate::boundary::host::host_auto_remove(runtime), 1);
     }
 

@@ -538,6 +538,7 @@ dependencies = [
 name = "xlfn"
 version = "0.5.0"
 dependencies = [
+ "arrayvec",
  "async-task",
  "blake3",
  "bumpalo",

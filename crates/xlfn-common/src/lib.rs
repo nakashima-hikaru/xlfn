@@ -5,7 +5,7 @@
 pub mod invariant;
 #[allow(
     unsafe_code,
-    reason = "DST #[repr(transparent)] slice casts for XlStr and Box<XlStr>"
+    reason = "transparent WTF-16 slice casts and initialized text conversion buffers"
 )]
 pub mod text;
 

@@ -110,7 +110,7 @@ unsafe fn reject_async_admission(
     error: XllError,
 ) {
     let result = catch_no_unwind(AssertUnwindSafe(|| {
-        ingress.assert_active();
+        let _ = ingress.admitted_stripe();
         // SAFETY: the rejected launch retains both the caller's live raw
         // handle and module ingress. return_error validates the handle and
         // separately acquires callback admission before invoking Excel.

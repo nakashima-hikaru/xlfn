@@ -153,7 +153,7 @@ unsafe impl<A: crate::Addin> Sync for ExecutionLease<A> {}
 /// A non-owning read lease that permits one call from the published generation.
 ///
 /// The lease holds a non-owning pointer to the root published by the current
-/// open generation. It is created only by `try_admit` and consumed only by
+/// open generation. It is created only by `try_admit_on` and consumed only by
 /// enter. It is empty throughout opening and is cleared at the beginning of
 /// closing, so a loaded publication already carries the lifecycle decision;
 /// callers do not need to combine it with a separately observed phase.
@@ -1933,9 +1933,16 @@ impl<A: crate::Addin> LifecycleCoordinator<A> {
     /// lifecycle phase changes. The permit protects the uniquely owned
     /// generation bundle without participating in its ownership.
     pub(crate) fn try_admit(&self) -> crate::XllResult<GenerationAdmission<'_, A>> {
+        self.try_admit_on(quiescent::drain_gate::current_thread_stripe())
+    }
+
+    pub(crate) fn try_admit_on(
+        &self,
+        stripe: usize,
+    ) -> crate::XllResult<GenerationAdmission<'_, A>> {
         let permit = self
             .publication_readers
-            .try_enter_current()
+            .try_enter(stripe)
             .map_err(|_| crate::XllError::CLOSING)?;
         let Some(publication) = NonNull::new(self.publication.load(Ordering::Acquire)) else {
             drop(permit);
@@ -1949,8 +1956,9 @@ impl<A: crate::Addin> LifecycleCoordinator<A> {
     #[cfg(feature = "async")]
     pub(crate) fn try_admit_async(
         &'static self,
+        stripe: usize,
     ) -> crate::XllResult<GenerationAdmission<'static, A>> {
-        let mut admission = self.try_admit()?;
+        let mut admission = self.try_admit_on(stripe)?;
         admission.execution_issuer = Some(self);
         Ok(admission)
     }

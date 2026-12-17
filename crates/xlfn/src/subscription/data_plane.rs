@@ -107,7 +107,10 @@ pub(crate) struct PublishCore<H: SubscriptionHost> {
     queued_update_quota: NonNull<Quota>,
     lifecycle: AtomicU8,
     publish_epoch: AtomicU64,
-    notified_epoch: CachePadded<AtomicU64>,
+    // A matching epoch is covered by a ticket, an active refresh or a
+    // detached notifier. In each case the owner invalidates before sampling
+    // for missed work; see prepare_notification_for_known_update.
+    covered_epoch: CachePadded<AtomicU64>,
     pending_updates: CachePadded<AtomicUsize>,
     deliverable_pending: CachePadded<AtomicUsize>,
     // Incremental work index only; shard.deliverable_count and pending maps are authoritative.
@@ -139,7 +142,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
             queued_update_quota: NonNull::from(&services.queued_update_quota),
             lifecycle: AtomicU8::new(SERVER_LIFECYCLE_OPEN),
             publish_epoch: AtomicU64::new(0),
-            notified_epoch: CachePadded::new(AtomicU64::new(u64::MAX)),
+            covered_epoch: CachePadded::new(AtomicU64::new(0)),
             pending_updates: CachePadded::new(AtomicUsize::new(0)),
             deliverable_pending: CachePadded::new(AtomicUsize::new(0)),
             ready_shards: CachePadded::new(AtomicU32::new(0)),
@@ -199,10 +202,7 @@ impl<H: SubscriptionHost> std::fmt::Debug for PublishCore<H> {
         f.debug_struct("PublishCore")
             .field("lifecycle", &self.lifecycle.load(Ordering::Relaxed))
             .field("publish_epoch", &self.publish_epoch.load(Ordering::Relaxed))
-            .field(
-                "notified_epoch",
-                &self.notified_epoch.load(Ordering::Relaxed),
-            )
+            .field("covered_epoch", &self.covered_epoch.load(Ordering::Relaxed))
             .field(
                 "pending_updates",
                 &self.pending_updates.load(Ordering::Relaxed),
@@ -818,7 +818,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
         value: StoredRtdValue,
     ) -> XllResult<()> {
         let _operation = self.enter_operation()?;
-        self.publish_admitted(topic_id, generation, value)
+        self.publish_admitted(topic_id, generation, value, None)
     }
 
     #[cfg(feature = "rtd")]
@@ -840,34 +840,47 @@ impl<H: SubscriptionHost> PublishCore<H> {
         value: &'value crate::text::XlStr,
         own: impl FnOnce(&'value crate::text::XlStr) -> Box<crate::text::XlStr>,
     ) -> XllResult<()> {
-        let (_, duplicate) = self.with_publish_shard(topic_id, |shard, _| {
+        let (_, (duplicate, compared)) = self.with_publish_shard(topic_id, |shard, _| {
             let active = shard
                 .active_by_topic
                 .get(&topic_id)
                 .filter(|active| active.generation == generation)
                 .ok_or(XllError::CLOSING)?;
-            Ok(
-                matches!(active.latest_value(), Some(StoredRtdValue::String(latest))
-                if latest.as_ref() == value),
-            )
+            if let Some(ValueSlot::Resident(latest)) = active.latest_slot_state()
+                && let StoredRtdValue::String(text) = &latest.value
+            {
+                return Ok((text.as_ref() == value, Some(latest.sequence)));
+            }
+            // InFlight can be restored without advancing next_sequence.
+            // No actual resident comparison means no reusable verdict.
+            Ok((false, None))
         })?;
         if duplicate {
             return Ok(());
         }
-        // Allocate after releasing the lock. State may have changed, so do
-        // not reuse the probe's epoch, active entry, or nonduplicate verdict.
-        self.publish_admitted(topic_id, generation, StoredRtdValue::String(own(value)))
+        // Ownership conversion preserves the text. Reacquire the current
+        // shard/epoch after allocation, even when a comparison was made.
+        self.publish_admitted(
+            topic_id,
+            generation,
+            StoredRtdValue::String(own(value)),
+            compared,
+        )
     }
 
     fn publish_admitted(
         &self,
         topic_id: TopicId,
         generation: ConnectionGeneration,
-        value: StoredRtdValue,
+        mut value: StoredRtdValue,
+        compared: Option<u64>,
     ) -> XllResult<()> {
         let (epoch, committed) = self.with_publish_shard(topic_id, |shard, buffer| {
-            self.commit_value(shard, buffer, topic_id, generation, value)
+            self.commit_value(shard, buffer, topic_id, generation, &mut value, compared)
         })?;
+        // Duplicate input or displaced payload. Release it outside the
+        // producer lock and before invoking a potentially reentrant host.
+        drop(value);
         if committed && let Some(attempt) = self.prepare_notification_for_known_update(epoch)? {
             attempt.drive();
         }
@@ -902,7 +915,8 @@ impl<H: SubscriptionHost> PublishCore<H> {
         buffer: BufferIndex,
         topic_id: TopicId,
         generation: ConnectionGeneration,
-        value: StoredRtdValue,
+        value: &mut StoredRtdValue,
+        compared: Option<u64>,
     ) -> XllResult<bool> {
         let (committed, inserted) = {
             let TopicShard {
@@ -914,8 +928,12 @@ impl<H: SubscriptionHost> PublishCore<H> {
                 .get_mut(&topic_id)
                 .filter(|active| active.generation == generation)
                 .ok_or(XllError::CLOSING)?;
+            // Sequences are never reused within the checked generation.
+            // Only skip the second memcmp for the exact resident already
+            // compared by publish_xl_str_admitted, never for a replacement.
             if let Some(ValueSlot::Resident(latest)) = active.latest_slot_state()
-                && latest.value == value
+                && compared != Some(latest.sequence)
+                && latest.value == *value
             {
                 return Ok(false);
             }
@@ -944,11 +962,18 @@ impl<H: SubscriptionHost> PublishCore<H> {
                     true
                 }
             };
-            active.values[buffer.index()] = ValueSlot::Resident(VersionedRtdValue {
-                generation: conn_gen,
-                sequence,
-                value,
-            });
+            let slot = &mut active.values[buffer.index()];
+            let old = std::mem::replace(
+                slot,
+                ValueSlot::Resident(VersionedRtdValue {
+                    generation: conn_gen,
+                    sequence,
+                    value: std::mem::replace(value, StoredRtdValue::Empty),
+                }),
+            );
+            if let ValueSlot::Resident(retired) = old {
+                *value = retired.value;
+            }
             active.latest_slot = Some(buffer);
             (committed, inserted)
         };
@@ -958,7 +983,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
         Ok(committed)
     }
 
-    /// Amortizes admission and shard locking over an already-notified FIFO
+    /// Amortizes admission and shard locking over a notification-covered FIFO
     /// batch. A notification boundary always unlocks and calls the host before
     /// the next value, preserving cancellation and reentrant refresh behavior.
     #[cfg(feature = "rtd")]
@@ -976,6 +1001,9 @@ impl<H: SubscriptionHost> PublishCore<H> {
         let index = shard_index(topic_id);
         let mut values = values.into_iter();
         while let Some(mut value) = values.next() {
+            // The producer sends bounded, 32-element chunks. Only string
+            // payloads own storage; numbers require no deferred work.
+            let mut retired = smallvec::SmallVec::<[Box<crate::text::XlStr>; 32]>::new();
             let (epoch, committed_update, outcome) = loop {
                 self.ensure_open()?;
                 let epoch = self.publish_epoch.load(Ordering::Acquire);
@@ -996,14 +1024,18 @@ impl<H: SubscriptionHost> PublishCore<H> {
                         BufferIndex::from_epoch(epoch),
                         topic_id,
                         generation,
-                        value,
+                        &mut value,
+                        None,
                     ) {
                         Ok(committed) => committed_update |= committed,
                         Err(error) => break Err(error),
                     }
+                    if let StoredRtdValue::String(text) = value {
+                        retired.push(text);
+                    }
                     // Refresh may rotate its epoch without this shard lock.
                     // Reacquire against the new epoch before the next value.
-                    if (committed_update && !self.was_notified(epoch))
+                    if (committed_update && !self.notification_covered(epoch))
                         || self.publish_epoch.load(Ordering::Acquire) != epoch
                     {
                         break Ok(());
@@ -1015,6 +1047,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
                 };
                 break (epoch, committed_update, outcome);
             };
+            drop(retired);
             // Every committed prefix participates in the publisher/refresh
             // handshake, including a prefix followed by cancellation/error.
             let notification = if committed_update {
@@ -1044,7 +1077,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
         let attempt = {
             let mut refresh = self.refresh.lock();
             self.ensure_open()?;
-            self.invalidate_notified_epoch();
+            self.invalidate_covered_epoch();
             retired = refresh.attach_notifier(notifier);
             let has_updates = self.has_deliverable_updates();
             self.prepare_notification(&mut refresh, has_updates)
@@ -1057,8 +1090,9 @@ impl<H: SubscriptionHost> PublishCore<H> {
 
     pub(crate) fn detach_update_notifier(&self) -> Option<H::Notifier> {
         let mut refresh = self.refresh.lock();
-        self.invalidate_notified_epoch();
-        refresh.detach_notifier()
+        let retired = refresh.detach_notifier();
+        self.cover_current_epoch();
+        retired
     }
 
     pub(crate) fn pulse_notification(&self) -> XllResult<()> {
@@ -1077,7 +1111,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
                     signal: signal @ (SignalState::Suppressed { .. } | SignalState::Signaled { .. }),
                 } = &mut refresh.phase
             {
-                self.invalidate_notified_epoch();
+                self.invalidate_covered_epoch();
                 *signal = SignalState::Dormant;
             }
             self.prepare_notification(&mut refresh, has_updates)?
@@ -1306,7 +1340,17 @@ mod tests {
         let refresh = server.begin_refresh().unwrap();
         assert_eq!(refresh.updates().len(), 1);
         assert_eq!(refresh.updates()[0].sequence, 1);
-        refresh.complete(RefreshOutcome::Delivered).unwrap();
+        // There is no resident to compare while the value is in flight.
+        // Completing inside the allocator restores it, with no publication
+        // in between. A shortcut based on next_sequence would miss this.
+        publish
+            .publish_xl_str_admitted(topic, generation, crate::xl_str!("second"), |text| {
+                refresh.complete(RefreshOutcome::Delivered).unwrap();
+                text.into()
+            })
+            .unwrap();
+        assert_eq!(publish.queued_update_count(), 0);
+        assert_eq!(shard.lock().active_by_topic[&topic].next_sequence, 2);
     }
 
     #[test]
@@ -1472,20 +1516,38 @@ mod tests {
         for completion in ["delivered", "failed", "dropped", "uncollected"] {
             let (_runtime, server, sink) = connected_sink::<i32>(None, completion);
             let notifier = std::sync::Arc::new(TestNotifierState::new());
+            let publish = &server.test_server().publish;
+            let publish_without_control_lock = |value| {
+                // Release the mutex before checking the timeout so a regression
+                // fails rather than hanging while the scoped worker is joined.
+                let result = std::thread::scope(|scope| {
+                    let refresh = publish.refresh.lock();
+                    let (sent, received) = std::sync::mpsc::channel();
+                    let sink = &sink;
+                    scope.spawn(move || sent.send(sink.publish(value)).unwrap());
+                    let result = received.recv_timeout(Duration::from_secs(5));
+                    drop(refresh);
+                    result
+                });
+                result
+                    .expect("a covered publisher must not wait for the notification mutex")
+                    .unwrap();
+            };
+            // The initial notifier is detached. Attach must pick up all
+            // committed values even if no publisher entered refresh.lock().
+            publish_without_control_lock(1);
             server
                 .attach_update_notifier(RtdNotifier::for_test(std::sync::Arc::clone(&notifier)))
                 .unwrap();
-            sink.publish(1).unwrap();
             assert_eq!(notifier.calls.load(Ordering::Acquire), 1);
-            let publish = &server.test_server().publish;
             let planned = publish.plan_refresh().unwrap();
             if completion == "uncollected" {
-                sink.publish(2).unwrap();
+                publish_without_control_lock(2);
                 // No collected values: exercise the separate abort path.
                 drop(planned);
             } else {
                 let batch = planned.collect();
-                sink.publish(2).unwrap();
+                publish_without_control_lock(2);
                 match completion {
                     "delivered" => batch.complete(RefreshOutcome::Delivered).unwrap(),
                     "failed" => batch.complete(RefreshOutcome::Failed).unwrap(),
@@ -1494,22 +1556,7 @@ mod tests {
             }
             assert_eq!(notifier.calls.load(Ordering::Acquire), 2, "{completion}");
 
-            // A pending notification must keep publishers independent of the
-            // notification-control mutex, including after rearming a refresh.
-            // Release the mutex before checking the timeout so a regression
-            // fails rather than hanging while the scoped worker is joined.
-            let result = std::thread::scope(|scope| {
-                let refresh = publish.refresh.lock();
-                let (sent, received) = std::sync::mpsc::channel();
-                let sink = &sink;
-                scope.spawn(move || sent.send(sink.publish(3)).unwrap());
-                let result = received.recv_timeout(Duration::from_secs(5));
-                drop(refresh);
-                result
-            });
-            result
-                .expect("a rearmed publisher must not wait for the notification mutex")
-                .unwrap();
+            publish_without_control_lock(3);
             assert_eq!(notifier.calls.load(Ordering::Acquire), 2, "{completion}");
 
             let latest = server.begin_refresh().unwrap();
@@ -1568,7 +1615,7 @@ mod tests {
         let topic = TopicId(2);
         let mut shard = publish.shards[shard_index(topic)].lock();
         let writer_epoch = publish.publish_epoch.load(Ordering::Acquire);
-        assert!(publish.was_notified(writer_epoch));
+        assert!(publish.notification_covered(writer_epoch));
         // The publisher has selected its buffer under a shard lock. This
         // refresh misses that shard because it has no queued updates yet.
         server
@@ -1584,7 +1631,8 @@ mod tests {
                     BufferIndex::from_epoch(writer_epoch),
                     topic,
                     generation,
-                    StoredRtdValue::Integer(2)
+                    &mut StoredRtdValue::Integer(2),
+                    None,
                 )
                 .unwrap()
         );
@@ -1597,10 +1645,7 @@ mod tests {
         attempt.drive();
         let current_epoch = publish.publish_epoch.load(Ordering::Acquire);
         assert_ne!(writer_epoch, current_epoch);
-        assert_eq!(
-            publish.notified_epoch.load(Ordering::Acquire),
-            current_epoch
-        );
+        assert_eq!(publish.covered_epoch.load(Ordering::Acquire), current_epoch);
         assert_eq!(notifier.calls.load(Ordering::Acquire), 2);
 
         // Another stale writer cannot overwrite the already reserved epoch.
@@ -1610,10 +1655,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        assert_eq!(
-            publish.notified_epoch.load(Ordering::Acquire),
-            current_epoch
-        );
+        assert_eq!(publish.covered_epoch.load(Ordering::Acquire), current_epoch);
         let batch = server.begin_refresh().unwrap();
         assert_eq!(batch.updates().len(), 1);
         assert_eq!(batch.updates()[0].value, StoredRtdValue::Integer(2));
