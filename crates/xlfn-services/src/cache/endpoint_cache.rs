@@ -8,7 +8,7 @@
 
 use super::{CacheEndpoint, StoredCache};
 use std::any::TypeId;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::hash::{Hash, Hasher};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,6 +38,15 @@ struct ResolvedEndpoint {
     pointer: NonNull<()>,
 }
 
+impl ResolvedEndpoint {
+    #[inline]
+    fn matches(self, registry: RegistryIdentity, key: (TypeId, &'static str)) -> bool {
+        self.registry == registry
+            && self.key.0 == key.0
+            && (std::ptr::eq(self.key.1, key.1) || self.key.1 == key.1)
+    }
+}
+
 struct EndpointCache {
     sets: [[Option<ResolvedEndpoint>; WAYS]; SET_COUNT],
     victims: [u8; SET_COUNT],
@@ -57,13 +66,10 @@ impl EndpointCache {
         key: (TypeId, &'static str),
     ) -> Option<NonNull<()>> {
         let index = set_index(registry, key);
-        self.sets[index].iter().flatten().find_map(|entry| {
-            let same_name = (std::ptr::eq(entry.key.1.as_ptr(), key.1.as_ptr())
-                && entry.key.1.len() == key.1.len())
-                || entry.key.1 == key.1;
-            (entry.registry == registry && entry.key.0 == key.0 && same_name)
-                .then_some(entry.pointer)
-        })
+        self.sets[index]
+            .iter()
+            .flatten()
+            .find_map(|entry| entry.matches(registry, key).then_some(entry.pointer))
     }
 
     fn remember(
@@ -84,6 +90,9 @@ impl EndpointCache {
 }
 
 thread_local! {
+    // Straight-line repeated calls skip both the set hash and the RefCell.
+    // As with the backing sets, a hit checks the *whole* typed identity.
+    static LAST: Cell<Option<ResolvedEndpoint>> = const { Cell::new(None) };
     static ENDPOINTS: RefCell<EndpointCache> = const { RefCell::new(EndpointCache::new()) };
 }
 
@@ -115,15 +124,21 @@ where
     K: Clone + Eq + Hash + Send + Sync + 'static,
     V: Send + Sync + 'static,
 {
-    ENDPOINTS
-        .try_with(|cache| {
-            cache
-                .borrow()
-                .lookup(registry, endpoint.key())
-                .map(NonNull::cast)
-        })
-        .ok()
-        .flatten()
+    let key = endpoint.key();
+    if let Some(entry) = LAST.get()
+        && entry.matches(registry, key)
+    {
+        return Some(entry.pointer.cast());
+    }
+    let pointer = ENDPOINTS
+        .try_with(|cache| cache.borrow().lookup(registry, key))
+        .ok()??;
+    LAST.set(Some(ResolvedEndpoint {
+        registry,
+        key,
+        pointer,
+    }));
+    Some(pointer.cast())
 }
 
 /// Records a pointer whose invariant type matches the endpoint descriptor.
@@ -137,6 +152,11 @@ pub(super) fn remember<K, V, Marker>(
     V: Send + Sync + 'static,
 {
     // During TLS teardown, the ordinary registry lookup remains available.
+    LAST.set(Some(ResolvedEndpoint {
+        registry,
+        key: endpoint.key(),
+        pointer: pointer.cast(),
+    }));
     let _ = ENDPOINTS.try_with(|cache| {
         cache
             .borrow_mut()
@@ -150,6 +170,22 @@ mod tests {
     use std::any::TypeId;
     use std::ptr::NonNull;
     use std::time::Duration;
+
+    #[test]
+    fn miri_last_endpoint_skips_sets_but_still_checks_weight_policy() {
+        use super::super::{CacheBudget, CacheWeightPolicy};
+        static POLICY: CacheWeightPolicy<u32> = CacheWeightPolicy::new(|_| 2);
+        let registry = CacheRegistry::new(CacheBudget::weight_units(4));
+        let endpoint = CacheEndpoint::<u32, u32>::new("repeated");
+        let _ = registry
+            .get_or_try_insert_with(&endpoint, 1, || Ok(9))
+            .unwrap();
+        super::ENDPOINTS.with(|sets| {
+            let _busy = sets.borrow_mut();
+            assert_eq!(*registry.get(&endpoint, &1).unwrap().unwrap(), 9);
+            assert!(registry.get(&endpoint.with_weigher(&POLICY), &1).is_err());
+        });
+    }
 
     fn assert_three_keys_can_remain_resident(
         candidates: impl IntoIterator<Item = (TypeId, &'static str)>,

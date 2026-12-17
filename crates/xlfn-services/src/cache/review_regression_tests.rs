@@ -8,7 +8,7 @@ struct DropProbe {
 
 impl Drop for DropProbe {
     fn drop(&mut self) {
-        if ACTIVE_CACHE_INITIALIZATION_DEPTH.get() != 0 {
+        if initializing() {
             self.during_initializer.fetch_add(1, Ordering::Relaxed);
         }
         self.drops.fetch_add(1, Ordering::Release);

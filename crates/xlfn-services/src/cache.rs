@@ -105,9 +105,27 @@ impl<A: EpochAtomic> CacheGeneration<A> {
     }
 }
 
+// Keep frequently tested state in one destructor-free TLS block. Nested
+// reads and owned destruction batches pay for their own storage only on demand.
+struct CacheThread {
+    operations: Cell<u32>,
+    initializing: Cell<bool>,
+    pending: Cell<bool>,
+    reader: Cell<usize>,
+}
+
 thread_local! {
-    static ACTIVE_CACHE_INITIALIZATION_DEPTH: Cell<u32> = const { Cell::new(0) };
-    static CACHE_OPERATION_DEPTH: Cell<u32> = const { Cell::new(0) };
+    static CACHE_THREAD: CacheThread = const { CacheThread {
+        operations: Cell::new(0),
+        initializing: Cell::new(false),
+        pending: Cell::new(false),
+        reader: Cell::new(0),
+    }};
+}
+
+#[inline]
+fn initializing() -> bool {
+    CACHE_THREAD.with(|state| state.initializing.get())
 }
 
 struct ActiveCacheGuard {
@@ -119,10 +137,9 @@ static_assertions::assert_not_impl_any!(ActiveCacheGuard: Send, Sync);
 
 impl ActiveCacheGuard {
     fn enter() -> XllResult<Self> {
-        if ACTIVE_CACHE_INITIALIZATION_DEPTH.get() != 0 {
+        if CACHE_THREAD.with(|state| state.initializing.replace(true)) {
             return Err(internal(CACHE_REENTRANT));
         }
-        ACTIVE_CACHE_INITIALIZATION_DEPTH.set(1);
         Ok(Self {
             _thread_affine: PhantomData,
         })
@@ -131,9 +148,12 @@ impl ActiveCacheGuard {
 
 impl Drop for ActiveCacheGuard {
     fn drop(&mut self) {
-        debug_assert_eq!(ACTIVE_CACHE_INITIALIZATION_DEPTH.get(), 1);
-        ACTIVE_CACHE_INITIALIZATION_DEPTH.set(0);
-        if CACHE_OPERATION_DEPTH.get() == 0 {
+        let flush = CACHE_THREAD.with(|state| {
+            debug_assert!(state.initializing.get());
+            state.initializing.set(false);
+            state.operations.get() == 0 && state.pending.get()
+        });
+        if flush {
             deferred_drop::flush();
         }
     }
@@ -151,12 +171,14 @@ static_assertions::assert_not_impl_any!(CacheOperationGuard: Send, Sync);
 
 impl CacheOperationGuard {
     fn enter() -> Self {
-        CACHE_OPERATION_DEPTH.set(
-            CACHE_OPERATION_DEPTH
+        CACHE_THREAD.with(|state| {
+            let depth = state
+                .operations
                 .get()
                 .checked_add(1)
-                .unwrap_or_else(|| xlfn_common::invariant::fail_stop()),
-        );
+                .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
+            state.operations.set(depth);
+        });
         Self {
             _thread_affine: PhantomData,
         }
@@ -164,19 +186,23 @@ impl CacheOperationGuard {
 }
 impl Drop for CacheOperationGuard {
     fn drop(&mut self) {
-        let depth = CACHE_OPERATION_DEPTH
-            .get()
-            .checked_sub(1)
-            .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
-        CACHE_OPERATION_DEPTH.set(depth);
-        if depth == 0 && ACTIVE_CACHE_INITIALIZATION_DEPTH.get() == 0 {
+        let flush = CACHE_THREAD.with(|state| {
+            let depth = state
+                .operations
+                .get()
+                .checked_sub(1)
+                .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
+            state.operations.set(depth);
+            depth == 0 && !state.initializing.get() && state.pending.get()
+        });
+        if flush {
             deferred_drop::flush();
         }
     }
 }
 
 fn destruction_deferred() -> bool {
-    ACTIVE_CACHE_INITIALIZATION_DEPTH.get() != 0 || CACHE_OPERATION_DEPTH.get() != 0
+    CACHE_THREAD.with(|state| state.initializing.get() || state.operations.get() != 0)
 }
 
 type Invariant<T> = PhantomData<fn(T) -> T>;
@@ -1219,7 +1245,7 @@ type PendingEntries<V> = SmallVec<[ReclaimEntry<V>; 4]>;
 thread_local! {
     // No TLS destructor: user TLS cache destructors may still need this tracker.
     // The last permit releases any spilled allocation instead.
-    static CACHE_READERS: std::mem::ManuallyDrop<RefCell<SmallVec<[usize; 4]>>> =
+    static NESTED_READERS: std::mem::ManuallyDrop<RefCell<SmallVec<[usize; 4]>>> =
         std::mem::ManuallyDrop::new(RefCell::new(SmallVec::new()));
 }
 
@@ -1232,15 +1258,29 @@ struct CacheDomainPermit<'domain, V> {
 
 struct TlsReaderRegistration {
     address: usize,
+    inline: bool,
     // TLS ownership bookkeeping must be discharged on the acquiring thread.
     _thread: PhantomData<Rc<()>>,
 }
 
 impl TlsReaderRegistration {
     fn enter(address: usize) -> Self {
-        CACHE_READERS.with(|readers| readers.borrow_mut().push(address));
+        debug_assert_ne!(address, 0);
+        // Registration can end out of order, including for duplicate domains.
+        // Each permit remembers which storage it used.
+        let inline = CACHE_THREAD.with(|state| {
+            if state.reader.get() != 0 {
+                return false;
+            }
+            state.reader.set(address);
+            true
+        });
+        if !inline {
+            NESTED_READERS.with(|readers| readers.borrow_mut().push(address));
+        }
         Self {
             address,
+            inline,
             _thread: PhantomData,
         }
     }
@@ -1248,13 +1288,20 @@ impl TlsReaderRegistration {
 
 impl Drop for TlsReaderRegistration {
     fn drop(&mut self) {
-        CACHE_READERS.with(|readers| {
+        if self.inline {
+            CACHE_THREAD.with(|state| {
+                debug_assert_eq!(state.reader.get(), self.address);
+                state.reader.set(0);
+            });
+            return;
+        }
+        NESTED_READERS.with(|readers| {
             let mut readers = readers.borrow_mut();
             let index = readers
                 .iter()
                 .rposition(|reader| *reader == self.address)
                 .expect("cache reader owns a TLS entry");
-            readers.remove(index);
+            readers.swap_remove(index);
             if readers.is_empty() && readers.spilled() {
                 *readers = SmallVec::new();
             }
@@ -1370,7 +1417,9 @@ impl<V> CacheLookupDomain<V> {
     }
 
     fn current_thread_is_reading(&self) -> bool {
-        CACHE_READERS.with(|readers| readers.borrow().contains(&std::ptr::from_ref(self).addr()))
+        let address = std::ptr::from_ref(self).addr();
+        CACHE_THREAD.with(|state| state.reader.get() == address)
+            || NESTED_READERS.with(|readers| readers.borrow().contains(&address))
     }
 
     fn maintain_after_reader(&self) {
@@ -1615,7 +1664,7 @@ where
         // Under sustained contention, stop admitting more mutation debt until
         // the old readers drain. Hot reads advance a nonblocking grace period.
         let retired = if mutation
-            && ACTIVE_CACHE_INITIALIZATION_DEPTH.get() == 0
+            && !initializing()
             && !std::thread::panicking()
             && (nodes >= RECLAIM_BACKPRESSURE_NODES
                 || self.domain.pending_weight() >= self.weight_budget.max(1) as u64)
@@ -1697,7 +1746,11 @@ where
             .enter()
             .ok()
             .and_then(|permit| self.get_prepared(key, epoch, &resident, permit));
-        self.maintain_values(false);
+        // On hits the permit's ReaderMaintenance has already run. Rollback
+        // on a failed pin can enqueue debt *after* leaving the read domain.
+        if lease.is_none() {
+            self.maintain_values(false);
+        }
         drop(operation);
         // A key can retire while its value remains pinned by a lease. Service
         // the key queue even on read hits and when there is no value debt.
@@ -1900,11 +1953,10 @@ where
         let mut weight_opt = Some(weight);
         let (resident_request, hit) = self.first_lookup(key.get(), epoch);
         if let Some(lease) = hit {
-            self.maintain_values(false);
             return Ok(lease);
         }
 
-        if ACTIVE_CACHE_INITIALIZATION_DEPTH.get() != 0 {
+        if initializing() {
             return Err(internal(CACHE_REENTRANT));
         }
 
@@ -1921,7 +1973,6 @@ where
                         self.get_prepared(lookup, epoch, &resident_request, permit)
                     }) {
                         drop(flights);
-                        self.maintain_values(false);
                         return Ok(lease);
                     }
                     let query = VersionedKeyRef { epoch, key: lookup };
@@ -2118,6 +2169,26 @@ mod tests {
             self.0.fetch_add(1, Ordering::Relaxed);
             panic!("panic payload destructor must never be called");
         }
+    }
+
+    #[test]
+    fn miri_reader_slot_handles_overflow_and_out_of_order_release() {
+        let a = CacheLookupDomain::<u8>::new();
+        let b = CacheLookupDomain::<u8>::new();
+        let first = NESTED_READERS.with(|nested| {
+            let _busy = nested.borrow_mut();
+            a.enter().unwrap()
+        });
+        let duplicates = (0..6).map(|_| a.enter().unwrap()).collect::<Vec<_>>();
+        drop(first);
+        assert!(a.current_thread_is_reading());
+        let second = b.enter().unwrap();
+        drop(duplicates);
+        assert!(b.current_thread_is_reading());
+        assert!(!a.current_thread_is_reading());
+        drop(second);
+        assert!(!b.current_thread_is_reading());
+        NESTED_READERS.with(|nested| assert!(!nested.borrow().spilled()));
     }
 
     #[test]
@@ -3774,7 +3845,7 @@ mod tests {
         struct DropProbe(Arc<AtomicUsize>);
         impl Drop for DropProbe {
             fn drop(&mut self) {
-                assert_eq!(ACTIVE_CACHE_INITIALIZATION_DEPTH.get(), 0);
+                assert!(!initializing());
                 self.0.fetch_add(1, Ordering::Relaxed);
             }
         }
@@ -3816,7 +3887,7 @@ mod tests {
         }
         impl Drop for DropProbe {
             fn drop(&mut self) {
-                assert_eq!(ACTIVE_CACHE_INITIALIZATION_DEPTH.get(), 0);
+                assert!(!initializing());
                 self.drops.fetch_add(1, Ordering::Relaxed);
                 std::panic::panic_any(PanickingPayload(Arc::clone(&self.payload_drops)));
             }
@@ -3876,7 +3947,7 @@ mod tests {
                 let Some(action) = self.0.take() else {
                     return;
                 };
-                assert_eq!(ACTIVE_CACHE_INITIALIZATION_DEPTH.get(), 0);
+                assert!(!initializing());
                 let cache = action.cache.upgrade().unwrap();
                 let (finished_tx, finished_rx) = mpsc::channel();
                 let worker = std::thread::spawn(move || {
@@ -3949,7 +4020,7 @@ mod tests {
         struct DropProbe(Arc<AtomicUsize>);
         impl Drop for DropProbe {
             fn drop(&mut self) {
-                assert_eq!(ACTIVE_CACHE_INITIALIZATION_DEPTH.get(), 0);
+                assert!(!initializing());
                 self.0.fetch_add(1, Ordering::Relaxed);
             }
         }
@@ -4098,7 +4169,7 @@ mod tests {
         struct DropProbe(Arc<AtomicUsize>);
         impl Drop for DropProbe {
             fn drop(&mut self) {
-                assert_eq!(ACTIVE_CACHE_INITIALIZATION_DEPTH.get(), 0);
+                assert!(!initializing());
                 self.0.fetch_add(1, Ordering::Relaxed);
             }
         }
