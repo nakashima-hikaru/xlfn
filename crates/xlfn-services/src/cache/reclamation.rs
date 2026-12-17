@@ -16,7 +16,7 @@ pub(super) unsafe fn release_node_pin<V>(node_ptr: NonNull<CacheNode<V>>) {
         // Initializers keep the existing retirement/reader barrier. Outside
         // initialization, a node that never reached the index needs only
         // the calling cache operation's destruction boundary.
-        if !node.published && ACTIVE_CACHE_INITIALIZATION_DEPTH.get() == 0 {
+        if !node.published && !initializing() {
             // SAFETY: the caller retains the original domain until this release
             // completes; save only the function pointer for detached destruction.
             let report = unsafe { entry.domain.as_ref() }.report;
@@ -162,7 +162,7 @@ impl<V> CacheLookupDomain<V> {
         // Initializers/unwind cleanup must not wait for a caller blocked on
         // this operation. Advance nonblocking quiescence in those cases. A
         // synchronous writer also must not await its own lookup admission.
-        if ACTIVE_CACHE_INITIALIZATION_DEPTH.get() != 0 || std::thread::panicking() {
+        if initializing() || std::thread::panicking() {
             return self.try_quiesce_and_drain();
         }
         if self.current_thread_is_reading() {

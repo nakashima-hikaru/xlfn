@@ -185,7 +185,7 @@ fn double_checked_hit_reclaims_after_singleflight_unlock() {
             key: Key::plain(1),
         },
         // SAFETY: this newly allocated node's initial pin is its residency pin.
-        ResidentEntry::new(unsafe { ResidentPin::from_index(pointer) }, 1),
+        unsafe { ResidentPin::from_index(pointer) },
     );
     // Queue the old value for the caller's maintenance, without reclaiming
     // it on this setup thread.
@@ -221,20 +221,16 @@ fn failed_follower_reclaims_after_flight_state_unlock() {
         .unwrap();
     cache.clear();
 
-    // Keep the failed flight registered, exactly as between the leader's
-    // completion notification and its removal from the flight table.
+    // Inject an already failed waiter so this caller exercises only the
+    // follower failure epilogue, with no racing leader to pay its debt.
     let key = VersionedKey {
         epoch: cache.generation.snapshot(),
         key: Key::plain(1),
     };
     let hash = cache.index.prepare(&key.as_ref()).fingerprint();
-    let flight = Arc::new(Flight::new(key, hash));
-    *flight.state.lock() = FlightState::Finished(Err(Box::new(XllError::OVERLOADED)));
-    cache
-        .flights
-        .shard(hash)
-        .lock()
-        .insert_unique(Arc::clone(&flight));
+    let id = cache.flights.shard(hash).lock().insert_unique(hash, key);
+    let flight = observe_pending_flight(&cache, Key::plain(1));
+    flight.finish(FlightState::Finished(Err(Box::new(XllError::OVERLOADED))));
     // Keep an old-generation reader to model debt left for the next caller.
     // Use the kernel permit so releasing this setup reader does not itself
     // perform the cache maintenance that the test is exercising.
@@ -253,7 +249,7 @@ fn failed_follower_reclaims_after_flight_state_unlock() {
     assert!(matches!(result, Err(error) if error.is_overloaded()));
     reentry.assert_completed();
     assert_eq!(cache.reclamation_stats().pending_nodes, 0);
-    assert!(cache.flights.shard(hash).lock().remove(&flight).is_some());
+    assert!(cache.flights.shard(hash).lock().remove(id).is_some());
 }
 
 #[test]

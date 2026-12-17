@@ -2,8 +2,9 @@
 //! operation leave. A batch must not borrow its cache: a different cache may be
 //! destroyed by a callback before the destruction queue is flushed.
 
+use super::CACHE_THREAD;
 use smallvec::SmallVec;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::ptr::NonNull;
 
 struct DeferredDrop {
@@ -24,7 +25,6 @@ thread_local! {
     // a later user TLS destructor can legitimately start another cache operation.
     static PENDING: std::mem::ManuallyDrop<RefCell<SmallVec<[DeferredDrop; 1]>>> =
         std::mem::ManuallyDrop::new(RefCell::new(SmallVec::new()));
-    static HAS_PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Transfers a detached batch into the current thread's destruction queue.
@@ -47,14 +47,13 @@ pub(super) unsafe fn defer<T, F: FnOnce(T)>(value: T, destroy: F) {
             destroy: run::<T, F>,
         })
     });
-    HAS_PENDING.set(true);
+    CACHE_THREAD.with(|state| state.pending.set(true));
 }
 
 pub(super) fn flush() {
-    if !HAS_PENDING.get() {
+    if !CACHE_THREAD.with(|state| state.pending.replace(false)) {
         return;
     }
-    HAS_PENDING.set(false);
     // Drop outside the TLS borrow so destructors may initialize another cache.
     // Reset the hint before callbacks: a nested operation owns its own queue
     // and must not have its new hint overwritten by this flush's completion.
@@ -71,7 +70,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn assert_empty_inline_queue() {
-        assert!(!HAS_PENDING.get());
+        assert!(!CACHE_THREAD.with(|state| state.pending.get()));
         PENDING.with(|pending| {
             let pending = pending.borrow();
             assert!(pending.is_empty());
@@ -129,7 +128,7 @@ mod tests {
                 drop::<NestedDrop>,
             );
         }
-        assert!(HAS_PENDING.get());
+        assert!(CACHE_THREAD.with(|state| state.pending.get()));
         PENDING.with(|pending| assert!(!pending.borrow().spilled()));
         flush();
         flush();
@@ -199,7 +198,7 @@ mod tests {
         unsafe { defer(DefersOnDrop(Arc::clone(&drops)), drop::<DefersOnDrop>) };
         flush();
         assert_eq!(drops.load(Ordering::Relaxed), 1);
-        assert!(HAS_PENDING.get());
+        assert!(CACHE_THREAD.with(|state| state.pending.get()));
         flush();
         assert_eq!(drops.load(Ordering::Relaxed), 2);
         assert_empty_inline_queue();

@@ -1,4 +1,4 @@
-//! Cold, concurrent miss batches with persistent workers and a fixed budget.
+//! Concurrent cold, mixed and hot request batches with persistent workers and a fixed budget.
 //!
 //! The timed interval includes dispatch completion and one start barrier per
 //! batch, but excludes thread creation, cache clear, input allocation, and probes.
@@ -6,6 +6,7 @@
 //! not be subtracted from the cache cases. Same-key batches include both pending
 //! singleflight followers and resident hits after another worker publishes.
 //! Mixed batches additionally prewarm alternating keys before the timed run.
+//! Hot batches prewarm one key globally or one distinct key per worker.
 //! The separate long-key group measures one thread and distinct cold keys,
 //! with cache reset and allocation of caller-owned input outside each interval.
 
@@ -28,6 +29,8 @@ enum Keys {
     Same,
     Distinct,
     Mixed,
+    HotShared,
+    HotPerWorker,
 }
 
 impl Keys {
@@ -36,12 +39,16 @@ impl Keys {
             Self::Same => "same_key",
             Self::Distinct => "distinct_keys",
             Self::Mixed => "half_prewarmed_same_key",
+            Self::HotShared => "hot_shared",
+            Self::HotPerWorker => "hot_per_worker",
         }
     }
 
     const fn key(self, worker: usize, request: usize) -> u64 {
         match self {
             Self::Same | Self::Mixed => request as u64,
+            Self::HotShared => 0,
+            Self::HotPerWorker => worker as u64,
             // Use one fixed stride across all worker counts. The key population
             // changes only by adding workers, rather than changing earlier keys.
             Self::Distinct => (request * WORKERS[WORKERS.len() - 1] + worker) as u64,
@@ -52,13 +59,16 @@ impl Keys {
         match self {
             Self::Same | Self::Mixed => REQUESTS_PER_WORKER,
             Self::Distinct => REQUESTS_PER_WORKER * workers,
+            Self::HotShared => 1,
+            Self::HotPerWorker => workers,
         }
     }
 
-    const fn prewarmed_keys(self) -> usize {
+    const fn prewarmed_keys(self, workers: usize) -> usize {
         match self {
             Self::Mixed => REQUESTS_PER_WORKER.div_ceil(2),
             Self::Same | Self::Distinct => 0,
+            Self::HotShared | Self::HotPerWorker => self.unique_keys(workers),
         }
     }
 }
@@ -248,8 +258,8 @@ impl Pool {
         if matches!(self.operation, Operation::Cache) {
             self.cache.clear();
             self.cache.maintenance();
-            for index in 0..self.keys.prewarmed_keys() {
-                let key = self.keys.key(0, index * 2);
+            for index in 0..self.keys.prewarmed_keys(self.threads.len()) {
+                let key = self.keys.key(index, index * 2);
                 self.cache
                     .get_or_try_insert_with(key, || Ok(self.compute.evaluate(key, &self.input)))
                     .expect("mixed workload prewarm returned a value");
@@ -283,7 +293,10 @@ impl Pool {
         let (expected_computes, expected_resident) = match self.operation {
             Operation::Cache => {
                 let unique_keys = self.keys.unique_keys(self.threads.len());
-                (unique_keys - self.keys.prewarmed_keys(), unique_keys)
+                (
+                    unique_keys - self.keys.prewarmed_keys(self.threads.len()),
+                    unique_keys,
+                )
             }
             Operation::ComputeOnly => (requests, 0),
             Operation::DispatchOnly => (0, 0),
@@ -330,8 +343,11 @@ impl Pool {
                 "workers": self.threads.len(), "keys": self.keys.name(),
                 "compute": self.compute.name(), "operation": self.operation.name(),
                 "requests": requests, "computes": report.computes,
-                "prewarmed_keys": self.keys.prewarmed_keys(),
-                "prewarmed_requests": self.keys.prewarmed_keys() * self.threads.len(),
+                "prewarmed_keys": self.keys.prewarmed_keys(self.threads.len()),
+                "prewarmed_requests": match self.keys {
+                    Keys::HotShared | Keys::HotPerWorker => requests,
+                    _ => self.keys.prewarmed_keys(self.threads.len()) * self.threads.len(),
+                },
                 "repeat_resident_hits": resident_hits,
                 "coalesced_or_resident_reuses": if matches!(self.operation, Operation::Cache) {
                     Some(requests - report.computes)
@@ -376,18 +392,19 @@ fn benchmarks(c: &mut Criterion) {
             },
         );
         drop(dispatch);
-        let mixed = Pool::new(workers, Keys::Mixed, Compute::Cheap, Operation::Cache);
-        mixed.verify();
-        group.bench_function(
-            BenchmarkId::new(
-                "half_prewarmed_same_key/cheap_u64/cache",
-                format!("workers_{workers}"),
-            ),
-            |b| {
-                b.iter_custom(|iterations| (0..iterations).map(|_| mixed.run(false).0).sum());
-            },
-        );
-        drop(mixed);
+        for keys in [Keys::Mixed, Keys::HotShared, Keys::HotPerWorker] {
+            let pool = Pool::new(workers, keys, Compute::Cheap, Operation::Cache);
+            pool.verify();
+            group.bench_function(
+                BenchmarkId::new(
+                    format!("{}/cheap_u64/cache", keys.name()),
+                    format!("workers_{workers}"),
+                ),
+                |b| {
+                    b.iter_custom(|iterations| (0..iterations).map(|_| pool.run(false).0).sum());
+                },
+            );
+        }
         for compute in [Compute::Cheap, Compute::NumericReduce] {
             for keys in [Keys::Distinct, Keys::Same] {
                 for operation in [Operation::Cache, Operation::ComputeOnly] {
@@ -480,7 +497,10 @@ fn concurrent_shard_candidate(c: &mut Criterion) {
     for workers in WORKERS {
         let budget = CacheBudget::weight_units(BUDGET_BYTES / VALUE_BYTES);
         for (name, cache) in [
-            ("single", CalculationCache::new(budget)),
+            (
+                "single",
+                CalculationCache::with_single_shard_for_benchmark(budget),
+            ),
             (
                 "sharded",
                 CalculationCache::with_unit_weight_shards_for_benchmark(budget),

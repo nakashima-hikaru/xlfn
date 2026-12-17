@@ -126,11 +126,10 @@ miri-cache-ownership:
     CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- cache::tests::miri_
     CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-tree-borrows" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- cache::tests::miri_
 
-# Resident pointer tags preserve provenance and release ownership exactly once.
+# Moving dense slots preserves provenance and releases each pin exactly once.
 miri-cache-resident-entry:
-    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-strict-provenance" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- cache::resident_index::tests
-    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-tree-borrows" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- cache::resident_index::tests
-    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- miri_unit_weight_eviction
+    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-strict-provenance" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- cache::resident_index::tests cache::singleflight_tests::miri_
+    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-tree-borrows" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- cache::resident_index::tests cache::singleflight_tests::miri_
 
 # Non-owning TLS endpoint references must survive owner moves and reject reuse
 # after owner destruction under both aliasing models.

@@ -194,7 +194,7 @@ fn owned_and_borrowed_versioned_hashes_match() {
                 index.prepare(&owned.as_ref()).fingerprint(),
                 index.prepare(&borrowed).fingerprint(),
             );
-            assert!(quick_cache::Equivalent::equivalent(&borrowed, &owned));
+            assert!(borrowed.matches(&owned));
         }
     }
 }
@@ -325,7 +325,12 @@ fn borrowed_and_owned_misses_share_singleflight_even_without_residency() {
                     .unwrap()
             });
             started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-            let flight = Arc::clone(cache.flights.shard(hash).lock().get(hash, &key).unwrap());
+            let flight = cache
+                .flights
+                .shard(hash)
+                .lock()
+                .enroll(hash, &key.as_ref())
+                .unwrap();
             let borrowed = scope.spawn(|| {
                 *cache
                     .get_or_try_insert_borrowed("key", || panic!("borrowed follower"))
@@ -336,12 +341,12 @@ fn borrowed_and_owned_misses_share_singleflight_even_without_residency() {
                     .get_or_try_insert_with("key".to_owned(), || panic!("owned follower"))
                     .unwrap()
             });
-            // Leader, registry, observer, and both enrolled followers.
+            // Registry, observer, and both enrolled followers.
             let deadline = Instant::now() + Duration::from_secs(5);
-            while Arc::strong_count(&flight) < 5 && Instant::now() < deadline {
+            while Arc::strong_count(&flight) < 4 && Instant::now() < deadline {
                 std::thread::yield_now();
             }
-            let enrolled = Arc::strong_count(&flight) >= 5;
+            let enrolled = Arc::strong_count(&flight) >= 4;
             release_tx.send(()).unwrap();
             assert_eq!(leader.join().unwrap(), 7);
             assert_eq!(borrowed.join().unwrap(), 7);

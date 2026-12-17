@@ -350,7 +350,7 @@ fn panicking_initializers_drain_retired_values_after_unwinding() {
     struct DeferredDrop(Arc<AtomicUsize>);
     impl Drop for DeferredDrop {
         fn drop(&mut self) {
-            assert_eq!(ACTIVE_CACHE_INITIALIZATION_DEPTH.get(), 0);
+            assert!(!initializing());
             self.0.fetch_add(1, Ordering::SeqCst);
         }
     }
