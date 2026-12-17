@@ -2,7 +2,10 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const FLAG_BITS: u32 = 4;
+const FLAG_BITS: u32 = 5;
+// Monotone for a generation. Registration sets this while holding the
+// waiter mutex, before making any waiter visible to the source.
+const WAITERS_ACTIVE: u64 = 1 << 4;
 const CANCELLED: u64 = 1 << 2;
 const RELEASED: u64 = 1 << 3;
 #[cfg(feature = "async")]
@@ -82,9 +85,10 @@ impl<const BITS: u32, A: StateWord> SlotState<BITS, A> {
         Snapshot(self.0.load(Ordering::Acquire))
     }
 
-    // The allocator holds the waiter lock and owns the slot taken from its
-    // freelist. A late delivery may finish the old generation before this
-    // reset. Its full-word CAS cannot affect the new generation afterwards.
+    // The allocator exclusively owns the slot taken from the freelist.
+    // Release detached any waiters and reset their id before returning the
+    // index. A late delivery can still finish the old generation before
+    // reset, but its full-word CAS cannot affect the new generation.
     pub(super) fn recycle(&self) -> Option<u64> {
         let current = self.load();
         let generation = current.generation();
@@ -96,6 +100,28 @@ impl<const BITS: u32, A: StateWord> SlotState<BITS, A> {
             (word & RELEASED != 0).then_some(next << FLAG_BITS)
         })
         .then_some(next)
+    }
+
+    // Caller holds the waiter mutex. Win the same modification order as
+    // release_unobserved, or reject registration without touching the map.
+    // Once active, release also needs this mutex until the slot is recycled.
+    pub(super) fn register_waiters(&self, generation: u64) -> bool {
+        let snapshot = self.load();
+        if snapshot.is_cancelled(generation) {
+            return false;
+        }
+        if snapshot.0 & WAITERS_ACTIVE != 0 {
+            return true;
+        }
+        self.update(generation, |word| {
+            (word & CANCELLED == 0).then_some(word | WAITERS_ACTIVE)
+        })
+    }
+
+    pub(super) fn release_unobserved(&self, generation: u64) -> bool {
+        self.update(generation, |word| {
+            (word & (WAITERS_ACTIVE | RELEASED) == 0).then_some(word | CANCELLED | RELEASED)
+        })
     }
 
     pub(super) fn cancel(&self, generation: u64, release: bool) -> bool {
@@ -216,15 +242,22 @@ mod tests {
             let registering = Arc::clone(&slot);
             let waiter = thread::spawn(move || {
                 let mut registered = registering.1.lock().unwrap();
-                *registered = !registering.0.load().is_cancelled(1);
+                *registered = registering.0.register_waiters(1);
                 *registered
             });
-            let woke = {
+            let woke = if slot.0.release_unobserved(1) {
+                false
+            } else {
                 let mut registered = slot.1.lock().unwrap();
                 assert!(slot.0.cancel(1, true));
                 std::mem::take(&mut *registered)
             };
+            // An unobserved slot can even recycle while a stale waiter has
+            // acquired the waiter mutex but not yet claimed the generation.
+            assert_eq!(slot.0.recycle(), Some(2));
             assert_eq!(waiter.join().unwrap(), woke);
+            assert!(!*slot.1.lock().unwrap());
+            assert!(slot.0.release_unobserved(2));
         });
     }
 }

@@ -425,12 +425,40 @@ impl HandleRegistry {
         let removal = self.bindings.begin_removal(verified.id)?;
         let reusable = removal.commit();
         on_linearized(reusable);
+        self.record_removal(operation);
+        Ok(reusable)
+    }
+
+    fn record_removal(&self, operation: &'static str) {
         let _ = crate::panic_boundary::catch_no_unwind(std::panic::AssertUnwindSafe(|| {
             tracing::trace!(operation, "handle binding retired");
         }));
         #[cfg(any(test, feature = "refinement"))]
         self.record_shutdown_event(crate::shutdown_trace::ShutdownEvent::RemoveHandle);
-        Ok(reusable)
+    }
+
+    pub(super) fn remove_batch<'a>(
+        &self,
+        tokens: impl Iterator<Item = &'a str>,
+        operation: &'static str,
+        mut observe: impl FnMut(usize, bool),
+    ) {
+        // Use the very same parser and authentication order as the
+        // individual removal. Only amortize writer entry and maintenance.
+        let address = std::ptr::from_ref(self).addr();
+        let verified: Vec<_> = tokens
+            .map(|token| self.codec.parse(address, HandleToken::new(token)).ok())
+            .collect();
+        if !self.is_open() {
+            return;
+        }
+        let results = self.bindings.withdraw_verified_batch(&verified);
+        for (index, result) in results.into_iter().enumerate() {
+            if let Some(reusable) = result {
+                observe(index, reusable);
+                self.record_removal(operation);
+            }
+        }
     }
 
     pub(crate) fn cleanup_result(&self) -> XllResult<()> {

@@ -13,7 +13,7 @@ use std::cell::Cell;
 use std::marker::PhantomData;
 use std::mem::{ManuallyDrop, MaybeUninit};
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use xlfn_sys::FP12;
 
 mod process;
@@ -90,8 +90,13 @@ const FP_OFFSET: usize = std::mem::offset_of!(NumericBlock, fp);
 const VALUES_OFFSET: usize = FP_OFFSET + std::mem::offset_of!(FP12, array);
 const _: () = assert!(std::mem::align_of::<NumericBlock>() == std::mem::align_of::<FP12>());
 
-static MODULE_BYTES: CachePadded<AtomicUsize> = CachePadded::new(AtomicUsize::new(0));
-static MODULE_BUFFERS: CachePadded<AtomicUsize> = CachePadded::new(AtomicUsize::new(0));
+// Private to this image, unlike the versioned cross-XLL process mapping.
+// The low half is charged bytes, the high half is the number of blocks.
+// Every block occupies at least one byte. Thus both components are bounded
+// by the same limit, and release of a matching charge cannot borrow across
+// halves. This counter conveys no pointer ownership or publication ordering.
+const _: () = assert!(MAX_MODULE_NUMERIC_RETURN_BYTES < u32::MAX as usize);
+static MODULE_CHARGE: CachePadded<ModuleCharge> = CachePadded::new(ModuleCharge(AtomicU64::new(0)));
 static MODULE_PEAK_BYTES: CachePadded<AtomicUsize> = CachePadded::new(AtomicUsize::new(0));
 
 #[derive(Clone, Copy)]
@@ -170,12 +175,13 @@ pub struct NumericReturnMemoryMetrics {
 /// protocol is incompatible. Unavailable accounting is never reported as zero.
 pub fn numeric_return_memory_metrics() -> XllResult<NumericReturnMemoryMetrics> {
     let stats = THREAD_STATS.get();
+    let (module_published_bytes, module_published_buffers) = MODULE_CHARGE.snapshot();
     let mut metrics = NumericReturnMemoryMetrics {
         thread_published_bytes: stats.bytes,
         thread_published_buffers: stats.buffers,
         thread_peak_published_bytes: stats.peak_bytes,
-        module_published_bytes: MODULE_BYTES.load(Ordering::Relaxed),
-        module_published_buffers: MODULE_BUFFERS.load(Ordering::Relaxed),
+        module_published_bytes,
+        module_published_buffers,
         module_peak_published_bytes: MODULE_PEAK_BYTES.load(Ordering::Relaxed),
         ..NumericReturnMemoryMetrics::default()
     };
@@ -247,8 +253,7 @@ unsafe fn reclaim_epoch(mut pointer: *mut NumericBlock) {
         // SAFETY: the outer entry establishes that Excel no longer reads this
         // node. No Rust owner remains after publication.
         if let Some(bytes) = unsafe { process::reclaim_detached_block(allocation) } {
-            MODULE_BYTES.fetch_sub(bytes, Ordering::Relaxed);
-            MODULE_BUFFERS.fetch_sub(1, Ordering::Relaxed);
+            MODULE_CHARGE.release(bytes);
         }
         // If HeapFree fails, keep both process and module charges. The block
         // is abandoned conservatively rather than reopening quota for it.
@@ -416,7 +421,10 @@ impl NumericArrayOutput {
             MAX_THREAD_NUMERIC_RETURN_BYTES,
             "<numeric thread retention>",
         )?;
-        reserve_module_bytes(bytes)?;
+        let module_bytes = MODULE_CHARGE.reserve(bytes)?;
+        if module_bytes > MODULE_PEAK_BYTES.load(Ordering::Relaxed) {
+            MODULE_PEAK_BYTES.fetch_max(module_bytes, Ordering::Relaxed);
+        }
 
         // From here to publication only primitive non-panicking operations
         // remain. The block becomes process owned and has no Rust drop.
@@ -437,7 +445,6 @@ impl NumericArrayOutput {
         stats.buffers += 1;
         stats.peak_bytes = stats.peak_bytes.max(thread_bytes);
         THREAD_STATS.set(stats);
-        MODULE_BUFFERS.fetch_add(1, Ordering::Relaxed);
         // SAFETY: this raw pointer covers the initialized FP12 header and
         // its complete validated array. The epoch retains its allocation.
         Ok(unsafe { pointer.cast::<u8>().add(FP_OFFSET).cast() })
@@ -567,29 +574,41 @@ fn enforce_limit(actual: usize, limit: usize, argument: &'static str) -> XllResu
     }
 }
 
-fn reserve_module_bytes(bytes: usize) -> XllResult<()> {
-    let mut current = MODULE_BYTES.load(Ordering::Relaxed);
-    loop {
-        let next = retained_bytes_after(
-            current,
-            bytes,
-            MAX_MODULE_NUMERIC_RETURN_BYTES,
-            "<numeric module retention>",
-        )?;
-        match MODULE_BYTES.compare_exchange_weak(
-            current,
-            next,
-            Ordering::Relaxed,
-            Ordering::Relaxed,
-        ) {
-            Ok(_) => {
-                if next > MODULE_PEAK_BYTES.load(Ordering::Relaxed) {
-                    MODULE_PEAK_BYTES.fetch_max(next, Ordering::Relaxed);
-                }
-                return Ok(());
+struct ModuleCharge(AtomicU64);
+
+impl ModuleCharge {
+    const ONE_BUFFER: u64 = 1 << 32;
+
+    fn snapshot(&self) -> (usize, usize) {
+        let charged = self.0.load(Ordering::Relaxed);
+        (charged as u32 as usize, (charged >> 32) as usize)
+    }
+
+    fn reserve(&self, bytes: usize) -> XllResult<usize> {
+        debug_assert!(bytes > 0);
+        let mut current = self.0.load(Ordering::Relaxed);
+        loop {
+            let next = retained_bytes_after(
+                current as u32 as usize,
+                bytes,
+                MAX_MODULE_NUMERIC_RETURN_BYTES,
+                "<numeric module retention>",
+            )?;
+            match self.0.compare_exchange_weak(
+                current,
+                current + Self::ONE_BUFFER + bytes as u64,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return Ok(next),
+                Err(observed) => current = observed,
             }
-            Err(observed) => current = observed,
         }
+    }
+
+    fn release(&self, bytes: usize) {
+        self.0
+            .fetch_sub(Self::ONE_BUFFER + bytes as u64, Ordering::Relaxed);
     }
 }
 
@@ -1135,6 +1154,38 @@ mod tests {
         assert_eq!(unsafe { values(previous) }, &[7.0]);
         drop(call);
         drop(Fp12CallGuard::enter());
+    }
+
+    #[test]
+    fn packed_charge_preserves_exact_quota_and_rejected_reservations() {
+        let charge = ModuleCharge(AtomicU64::new(0));
+        let last = MAX_MODULE_NUMERIC_RETURN_BYTES - 8;
+        charge.reserve(last).unwrap();
+        assert_eq!(charge.reserve(8).unwrap(), MAX_MODULE_NUMERIC_RETURN_BYTES);
+        assert!(charge.reserve(1).is_err());
+        assert_eq!(charge.snapshot(), (MAX_MODULE_NUMERIC_RETURN_BYTES, 2));
+        charge.release(last);
+        assert_eq!(charge.snapshot(), (8, 1));
+        charge.release(8);
+        assert_eq!(charge.snapshot(), (0, 0));
+    }
+
+    #[test]
+    fn concurrent_module_snapshots_keep_charges_paired() {
+        let charge = ModuleCharge(AtomicU64::new(0));
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..1000 {
+                        charge.reserve(48).unwrap();
+                        let (bytes, count) = charge.snapshot();
+                        assert_eq!(bytes, 48 * count);
+                        charge.release(48);
+                    }
+                });
+            }
+        });
+        assert_eq!(charge.snapshot(), (0, 0));
     }
 
     #[test]

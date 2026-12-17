@@ -21,32 +21,41 @@ impl<H: SubscriptionHost> Rollback for PendingNotification<'_, H> {
     fn rollback(self) {
         let mut refresh = self.publish.refresh.lock();
         if let Some((signal, _)) = refresh.signal_calling_mut(self.ticket) {
-            self.publish.invalidate_notified_epoch();
+            self.publish.invalidate_covered_epoch();
             *signal = SignalState::Dormant;
         }
     }
 }
 
 impl<H: SubscriptionHost> PublishCore<H> {
-    pub(super) fn invalidate_notified_epoch(&self) {
-        self.notified_epoch.swap(u64::MAX, Ordering::AcqRel);
+    /// Caller holds the notification mutex. The swap (not a store) acquires
+    /// committed updates from the previous owner of coverage. When detached,
+    /// attach rescans them; when refreshing, completion or rollback does.
+    pub(super) fn cover_current_epoch(&self) {
+        let epoch = self.publish_epoch.load(Ordering::Acquire);
+        self.covered_epoch.swap(epoch, Ordering::AcqRel);
     }
 
-    pub(super) fn was_notified(&self, epoch: u64) -> bool {
-        epoch != u64::MAX && self.notified_epoch.load(Ordering::Relaxed) == epoch
+    pub(super) fn invalidate_covered_epoch(&self) {
+        self.covered_epoch.swap(u64::MAX, Ordering::AcqRel);
+    }
+
+    pub(super) fn notification_covered(&self, epoch: u64) -> bool {
+        epoch != u64::MAX && self.covered_epoch.load(Ordering::Relaxed) == epoch
     }
 
     pub(super) fn prepare_notification_for_known_update(
         &self,
         epoch: u64,
     ) -> XllResult<Option<NotificationAttempt<'_, H>>> {
-        // A successful RMW orders this committed update before invalidation
-        // by the next refresh. That refresh acquires the update before
-        // sampling ready shards. If invalidation has won, arbitrate with
-        // the refresh under its mutex instead of using the old notification.
-        if self.was_notified(epoch)
+        // A successful RMW releases committed values to the next coverage
+        // transition: refresh start, completion/rollback, or attachment.
+        // Each takes the mutex and acquires that chain before sampling ready
+        // shards. A failed RMW must instead arbitrate under that same mutex.
+        // A read-only epoch check here would not establish this handoff.
+        if self.notification_covered(epoch)
             && self
-                .notified_epoch
+                .covered_epoch
                 .compare_exchange(epoch, epoch, Ordering::AcqRel, Ordering::Relaxed)
                 .is_ok()
         {
@@ -65,12 +74,16 @@ impl<H: SubscriptionHost> PublishCore<H> {
         refresh: &mut RefreshState<H::Notifier>,
         has_updates: bool,
     ) -> XllResult<Option<NotificationAttempt<'_, H>>> {
+        if refresh.notifier.is_none() || matches!(refresh.phase, DeliveryPhase::Refreshing { .. }) {
+            self.cover_current_epoch();
+            return Ok(None);
+        }
         let prepared = refresh.prepare_notification(has_updates)?;
         Ok(prepared.map(|prepared| {
             let epoch = self.publish_epoch.load(Ordering::Acquire);
             let attempt = refresh.commit_notification(prepared);
             let ticket = attempt.ticket();
-            self.notified_epoch.store(epoch, Ordering::Release);
+            self.covered_epoch.store(epoch, Ordering::Release);
             NotificationAttempt {
                 pending: RollbackGuard::new(PendingNotification {
                     publish: self,
@@ -97,7 +110,7 @@ impl<H: SubscriptionHost> PublishCore<H> {
                 NotificationCompletion::Finished
             }
             Err(error) if !has_notifier => {
-                self.invalidate_notified_epoch();
+                self.invalidate_covered_epoch();
                 *signal = SignalState::Dormant;
                 NotificationCompletion::Failed(error)
             }
