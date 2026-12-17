@@ -25,8 +25,12 @@ impl<K: 'static, V> Removed<K, V> {
 
     pub(super) fn detach(&mut self, slot: Slot<K, V>) {
         self.pins.push(slot.pin);
+        self.push_key(slot.key);
+    }
+
+    pub(in crate::cache) fn push_key(&mut self, key: VersionedKey<K>) {
         if std::mem::needs_drop::<K>() {
-            self.keys.push(slot.key);
+            self.keys.push(key);
         }
     }
 

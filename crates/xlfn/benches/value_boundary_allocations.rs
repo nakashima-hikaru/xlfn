@@ -176,11 +176,28 @@ fn main() {
             pinned = new;
         });
         if !cfg!(feature = "refinement") {
-            // Only the flight and the new node allocate.
-            // The separately owned resident key is destroyed at the epilogue.
-            assert_eq!(eviction.allocations, MEASURED_CALLS * 2);
+            // With warmed tables, a solo leader only allocates its new node.
+            assert_eq!(eviction.allocations, MEASURED_CALLS);
             assert_eq!(eviction.deallocations, eviction.allocations);
             assert_eq!(eviction.reallocations, 0);
+        }
+
+        // Prebuild the caller's keys. Alternate two 8 KiB strings in a one-entry
+        // cache so the tables are warm, every lookup misses, and any extra
+        // resident-key clone is visible without counting caller allocations.
+        let cache = CalculationCache::new(xlfn::cache::CacheBudget::weight_units(1));
+        let mut input = (0..WARMUP_CALLS + 256)
+            .map(|i| if i % 2 == 0 { "a" } else { "b" }.repeat(8192))
+            .collect::<Vec<_>>()
+            .into_iter();
+        let cold = measure_calls("cache/owned_8192_miss", 256, || {
+            let key = input.next().unwrap();
+            black_box(cache.get_or_try_insert_with(key, || Ok(1_u64)).unwrap());
+        });
+        if !cfg!(feature = "refinement") {
+            assert_eq!(cold.allocations, 256);
+            assert_eq!(cold.deallocations, 512);
+            assert_eq!(cold.reallocations, 0);
         }
     }
     for cells in [1_000, 100_000] {

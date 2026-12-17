@@ -164,10 +164,9 @@ impl CacheRegistry {
 ///
 /// Keys must keep their equality and hash stable while stored. `Hash`, `Eq`,
 /// and `Borrow` on owned or borrowed keys must not reenter this cache, directly
-/// or through a registry: they may run while cache locks or read admission are held. `K::Clone` must
-/// preserve key identity and must not depend on starting another cache
-/// initialization on the same thread, because cloning may occur during
-/// publication of an initialized entry.
+/// or through a registry: they may run while cache locks or read admission
+/// are held. A leader moves its owned key into residency. Borrowed misses
+/// may call `ToOwned` outside those locks; the result must preserve key identity.
 ///
 /// Reclamation of removed keys and values runs outside cache coordination
 /// locks. Ordinary maintenance also defers their destruction while an

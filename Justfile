@@ -128,8 +128,8 @@ miri-cache-ownership:
 
 # Moving dense slots preserves provenance and releases each pin exactly once.
 miri-cache-resident-entry:
-    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-strict-provenance" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- cache::resident_index::tests
-    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-tree-borrows" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- cache::resident_index::tests
+    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-strict-provenance" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- cache::resident_index::tests cache::singleflight_tests::miri_
+    CARGO_BUILD_WARNINGS=allow RUSTFLAGS="-A deprecated" MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-tree-borrows" cargo +{{miri-toolchain}} miri test -p xlfn-services --no-default-features --features cache --lib --locked -- cache::resident_index::tests cache::singleflight_tests::miri_
 
 # Non-owning TLS endpoint references must survive owner moves and reject reuse
 # after owner destruction under both aliasing models.

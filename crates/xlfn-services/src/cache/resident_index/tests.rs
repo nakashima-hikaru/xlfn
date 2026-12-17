@@ -162,7 +162,7 @@ fn miri_owned_slots_survive_moves_eviction_and_backend_drop() {
         let operation = super::super::CacheOperationGuard::enter();
         insert(&index, &mut nodes, 1, 1);
         let key = TrackedKey::new(0, &drops);
-        let request = index.prepare(&VersionedKeyRef {
+        let mut request = index.prepare(&VersionedKeyRef {
             epoch: 0,
             key: &key,
         });
@@ -226,7 +226,7 @@ fn check_accounting<K: 'static, V>(index: &ResidentIndex<K, V>) {
     let mut credit = index.free.load(Ordering::Relaxed);
     let mut count = 0;
     for shard in &index.shards {
-        let s = shard.read();
+        let s = shard.state.read();
         assert_eq!(s.slots.len(), s.table.len());
         let mut used = 0;
         for (i, slot) in s.slots.iter().enumerate() {
@@ -267,6 +267,13 @@ fn miri_single_shard_can_borrow_the_entire_budget_and_return_it() {
     assert_eq!(cache.used_weight(), 64);
     assert_eq!(*cache.get(&other).unwrap(), 64);
     check_accounting(&cache.index);
+    // Taking one unit from the other shard evicts the heavy item. The 63
+    // surplus units must be usable immediately, not stuck in the donor.
+    for key in (0..).filter(|key| shard(key) == 0).take(64) {
+        drop(cache.get_or_try_insert_with(key, || Ok(1)).unwrap());
+    }
+    assert_eq!(cache.len(), 64);
+    check_accounting(&cache.index);
     cache.clear();
     assert!(cache.is_empty());
     assert_eq!(cache.index.free.load(Ordering::Relaxed), 64);
@@ -285,7 +292,7 @@ fn miri_clock_saturates_hits_and_prefers_unreferenced_slots() {
         assert_eq!(*cache.get(&0).unwrap(), 0);
     }
     assert_eq!(
-        cache.index.shards[0].read().slots[0]
+        cache.index.shards[0].state.read().slots[0]
             .references
             .load(Ordering::Relaxed),
         2
@@ -341,16 +348,19 @@ fn concurrent_weighted_transfers_and_clear_never_overdraw_or_lose_pins() {
             scope.spawn(move || {
                 for i in 0..1024 {
                     let key = i * 8 + t;
-                    let w = if key % 37 == 0 {
-                        CAP
-                    } else {
-                        1 + (key * 107 % 113)
+                    let w = match key % 37 {
+                        0 => CAP,
+                        1 => CAP + 1,
+                        _ => 1 + (key * 107 % 113),
                     };
                     let lease = cache.get_or_try_insert_with(key, || Ok(Probe(w))).unwrap();
                     if key % 173 == 0 {
                         cache.clear();
                     }
                     assert_eq!(lease.0, w);
+                    if w > CAP {
+                        assert!(cache.get(&key).is_none());
+                    }
                     if i % 13 == 0 {
                         assert!(cache.used_weight() <= CAP);
                     }
@@ -365,4 +375,82 @@ fn concurrent_weighted_transfers_and_clear_never_overdraw_or_lose_pins() {
     // The grace-period counter does not include never-published nodes
     // (clear can overtake a computation). Count all value drops directly.
     assert_eq!(DROPS.load(Ordering::Relaxed), 8 * 1024);
+}
+
+#[test]
+fn miri_miss_recheck_skips_only_unchanged_unsaturated_publications() {
+    let cache = CalculationCache::<u64, u64>::new(CacheBudget::weight_units(4));
+    let seq = &cache.index.shards[0].published;
+    seq.store(u64::MAX - 1, Ordering::Relaxed);
+    let mut request = cache.index.prepare(&VersionedKeyRef { epoch: 0, key: &7 });
+    assert!(!request.unchanged_miss());
+    assert!(request.get(&7).is_none());
+    assert!(request.unchanged_miss());
+    drop(cache.get_or_try_insert_with(7, || Ok(77)).unwrap());
+    assert!(!request.unchanged_miss());
+    assert_eq!(seq.load(Ordering::Relaxed), u64::MAX);
+    assert!(request.get(&7).is_some());
+    assert!(!request.unchanged_miss());
+    cache.clear();
+    assert!(request.get(&7).is_none());
+    assert!(!request.unchanged_miss());
+    drop(cache.get_or_try_insert_with(8, || Ok(88)).unwrap());
+    assert_eq!(seq.load(Ordering::Relaxed), u64::MAX);
+}
+
+#[test]
+#[cfg(not(miri))]
+fn simultaneous_chunk_refills_use_the_full_budget_before_evicting() {
+    const THREADS: usize = 16;
+    const CAPACITY: usize = 4096;
+    let cache = CalculationCache::<usize, usize>::new(CacheBudget::weight_units(CAPACITY));
+    let barrier = std::sync::Barrier::new(THREADS);
+    std::thread::scope(|scope| {
+        for worker in 0..THREADS {
+            let cache = &cache;
+            let barrier = &barrier;
+            scope.spawn(move || {
+                barrier.wait();
+                for i in (worker..CAPACITY).step_by(THREADS) {
+                    drop(cache.get_or_try_insert_with(i, || Ok(i)).unwrap());
+                }
+            });
+        }
+    });
+    check_accounting(&cache.index);
+    assert_eq!(cache.len(), CAPACITY);
+    for i in 0..CAPACITY {
+        assert_eq!(*cache.get(&i).unwrap(), i);
+    }
+}
+
+#[test]
+#[cfg(not(miri))]
+fn simultaneous_hits_do_not_overflow_the_clock_counter() {
+    let cache = CalculationCache::<u64, u64>::new(CacheBudget::weight_units(8));
+    drop(cache.get_or_try_insert_with(7, || Ok(7)).unwrap());
+    // Reset the counter only between rounds. With a non-atomic
+    // check-then-increment several readers could go past two.
+    const READERS: usize = 8;
+    let sync = std::sync::Barrier::new(READERS + 1);
+    let shard = &cache.index.shards[0].state;
+    std::thread::scope(|scope| {
+        for _ in 0..READERS {
+            scope.spawn(|| {
+                for _ in 0..64 {
+                    sync.wait();
+                    drop(cache.get(&7).unwrap());
+                    sync.wait();
+                }
+            });
+        }
+        let mut valid = true;
+        for _ in 0..64 {
+            *shard.write().slots[0].references.get_mut() = 0;
+            sync.wait();
+            sync.wait();
+            valid &= shard.read().slots[0].references.load(Ordering::Relaxed) == 2;
+        }
+        assert!(valid);
+    });
 }

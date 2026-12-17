@@ -894,98 +894,109 @@ impl<V> CacheNode<V> {
 
 enum FlightState<V> {
     Pending,
-    // The shared Flight owns the error; followers clone its value, not its owner.
-    // Keep it boxed so large error variants do not enlarge every flight.
-    Finished(Result<(FlightAnchor<V>, u64), Box<XllError>>),
+    Finished(Result<FlightAnchor<V>, Box<XllError>>),
     Retry,
 }
 
-struct Flight<K: 'static, V> {
-    key: Option<VersionedKey<K>>,
-    hash: u64,
-    report: CachePanicReporter,
+/// Only a follower needs an allocation or a wait queue. A solo leader moves
+/// the registered key into residency without acquiring a result anchor.
+struct FlightWaiter<V> {
     state: Mutex<FlightState<V>>,
     changed: Condvar,
 }
 
-impl<K: 'static, V> Flight<K, V> {
-    #[cfg(test)]
-    fn new(key: VersionedKey<K>, hash: u64) -> Self {
-        Self::with_reporter(key, hash, ignore_cache_panic)
-    }
-
-    fn with_reporter(key: VersionedKey<K>, hash: u64, report: CachePanicReporter) -> Self {
+impl<V> FlightWaiter<V> {
+    fn new() -> Self {
         Self {
-            key: Some(key),
-            hash,
-            report,
             state: Mutex::new(FlightState::Pending),
             changed: Condvar::new(),
         }
     }
 
-    fn key(&self) -> &VersionedKey<K> {
-        self.key.as_ref().expect("flight owns its key until Drop")
+    fn finish(&self, result: FlightState<V>) {
+        *self.state.lock() = result;
+        self.changed.notify_all();
     }
 }
 
-impl<K: 'static, V> Drop for Flight<K, V> {
-    fn drop(&mut self) {
-        if let Some(key) = self.key.take() {
-            resident_index::retire_single_key(key, self.report);
-        }
-    }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct FlightId {
+    hash: u64,
+    ticket: u64,
 }
 
-/// Key equality is needed only while admitting a caller. Once registered,
-/// the leader owns an allocation identity and its already-computed hash.
-/// Cleanup must not invoke user Hash/Eq, including while unwinding from one
-/// of those callbacks. `HashTable` restricts this table to explicit hash and
-/// equality callbacks.
-struct FlightSet<K: 'static, V> {
-    entries: HashTable<Arc<Flight<K, V>>>,
+struct FlightEntry<K, V> {
+    id: FlightId,
+    key: VersionedKey<K>,
+    waiter: Option<Arc<FlightWaiter<V>>>,
 }
 
-impl<K: 'static, V> Default for FlightSet<K, V> {
+enum Admission<V> {
+    Lead(FlightId),
+    Follow(Arc<FlightWaiter<V>>),
+}
+
+/// Key equality is needed only for enrollment. The leader retains a unique
+/// ticket scoped to the shard, stable even across growth or a full hash
+/// collision. No user Hash/Eq on relocation, completion or unwind cleanup.
+struct FlightSet<K, V> {
+    entries: HashTable<FlightEntry<K, V>>,
+    next: u64,
+}
+
+impl<K, V> Default for FlightSet<K, V> {
     fn default() -> Self {
         Self {
             entries: HashTable::new(),
+            next: 0,
         }
     }
 }
 
-impl<K: 'static, V> FlightSet<K, V> {
-    fn get_borrowed<Q>(&self, hash: u64, key: &VersionedKeyRef<'_, Q>) -> Option<&Arc<Flight<K, V>>>
+impl<K, V> FlightSet<K, V> {
+    fn enroll<Q>(&mut self, hash: u64, key: &VersionedKeyRef<'_, Q>) -> Option<Arc<FlightWaiter<V>>>
     where
         K: std::borrow::Borrow<Q>,
         Q: Eq + ?Sized,
     {
-        self.entries.find(hash, |flight| key.matches(flight.key()))
-    }
-
-    #[cfg(test)]
-    fn get(&self, hash: u64, key: &VersionedKey<K>) -> Option<&Arc<Flight<K, V>>>
-    where
-        K: Eq,
-    {
-        self.get_borrowed(hash, &key.as_ref())
+        let entry = self.entries.find_mut(hash, |entry| {
+            entry.id.hash == hash && key.matches(&entry.key)
+        })?;
+        Some(Arc::clone(
+            entry
+                .waiter
+                .get_or_insert_with(|| Arc::new(FlightWaiter::new())),
+        ))
     }
 
     /// The caller already established absence while holding the table lock.
-    fn insert_unique(&mut self, flight: Arc<Flight<K, V>>) {
-        let hash = flight.hash;
-        self.entries
-            .insert_unique(hash, flight, |registered| registered.hash);
+    fn insert_unique(&mut self, hash: u64, key: VersionedKey<K>) -> FlightId {
+        let id = FlightId {
+            hash,
+            ticket: self.next,
+        };
+        self.next = self
+            .next
+            .checked_add(1)
+            .unwrap_or_else(|| xlfn_common::invariant::fail_stop());
+        self.entries.insert_unique(
+            hash,
+            FlightEntry {
+                id,
+                key,
+                waiter: None,
+            },
+            |entry| entry.id.hash,
+        );
+        id
     }
 
-    fn remove(&mut self, flight: &Arc<Flight<K, V>>) -> Option<Arc<Flight<K, V>>> {
-        match self
+    fn remove(&mut self, id: FlightId) -> Option<FlightEntry<K, V>> {
+        let entry = self
             .entries
-            .find_entry(flight.hash, |registered| Arc::ptr_eq(registered, flight))
-        {
-            Ok(entry) => Some(entry.remove().0),
-            Err(_) => None,
-        }
+            .find_entry(id.hash, |entry| entry.id == id)
+            .ok()?;
+        Some(entry.remove().0)
     }
 }
 
@@ -1018,12 +1029,14 @@ impl<K: 'static, V> FlightRegistry<K, V> {
         &self.shards[Self::shard_index(hash)]
     }
 
-    fn clear(&self) {
+    fn clear(&self, report: CachePanicReporter) {
         for shard in &self.shards {
             let detached = std::mem::take(&mut *shard.lock());
             // Owner destruction has exclusive access, but still keep all key
             // and final-anchor destruction outside a coordination lock.
-            drop(detached);
+            for entry in detached.entries {
+                resident_index::retire_single_key(entry.key, report);
+            }
         }
     }
 
@@ -1049,7 +1062,9 @@ where
     V: Send + Sync + 'static,
 {
     cache: &'a CalculationCache<K, V>,
-    flight: &'a Arc<Flight<K, V>>,
+    id: FlightId,
+    // Once detached, keep rollback authority through a panicking publication.
+    waiter: Option<Arc<FlightWaiter<V>>>,
 }
 
 impl<'a, K, V> LeaderGuard<'a, K, V>
@@ -1057,42 +1072,53 @@ where
     K: Clone + Eq + Hash + Send + Sync + 'static,
     V: Send + Sync + 'static,
 {
-    fn new(cache: &'a CalculationCache<K, V>, flight: &'a Arc<Flight<K, V>>) -> Self {
+    fn new(cache: &'a CalculationCache<K, V>, id: FlightId) -> Self {
         Self {
-            pending: RollbackGuard::new(PendingFlight { cache, flight }),
+            pending: RollbackGuard::new(PendingFlight {
+                cache,
+                id,
+                waiter: None,
+            }),
         }
     }
 
-    /// Publish before detaching the flight, consuming the only completion
-    /// authority. Abandonment instead detaches before inviting a retry.
-    fn complete(self, result: Result<(FlightAnchor<V>, u64), Box<XllError>>) {
-        let pending = self.pending.get();
+    fn complete(
+        mut self,
+        request: &PreparedResident<'_, K, V>,
+        publish: bool,
+        outcome: Result<&CreatorPinGuard<'_, V>, &XllError>,
+        removed: &mut Removed<K, V>,
+    ) {
+        let pending = self.pending.get_mut();
+        let mut flights = pending.cache.flights.shard(pending.id.hash).lock();
+        let entry = flights
+            .remove(pending.id)
+            .expect("the leader owns one flight");
+        pending.waiter = entry.waiter;
+        // Hold the same coordination lock used by a miss recheck across the
+        // move. No other caller can observe both a missing key and no flight.
+        if let Ok(creator) = outcome
+            && publish
         {
-            let mut state = pending.flight.state.lock();
-            *state = FlightState::Finished(result);
+            let pin = ResidentPin::acquire(creator);
+            let pointer = pin.observe();
+            let epoch = entry.key.epoch;
+            request.insert(entry.key, pin, removed);
+            pending.cache.generation.discard_if_stale(epoch, || {
+                request.invalidate(pointer, removed);
+            });
+        } else {
+            removed.push_key(entry.key);
         }
-        pending.flight.changed.notify_all();
+        drop(flights);
 
-        let removed = pending.detach();
-        debug_assert!(removed.is_some(), "the leader owns one registered flight");
+        if let Some(waiter) = &pending.waiter {
+            let result = outcome
+                .map(FlightAnchor::acquire)
+                .map_err(|err| Box::new(err.clone()));
+            waiter.finish(FlightState::Finished(result));
+        }
         let _ = self.pending.complete();
-        // The leader retains its own Arc. Even the table's reference is
-        // released after unlocking, independently of key/value destruction.
-        drop(removed);
-    }
-}
-
-impl<K, V> PendingFlight<'_, K, V>
-where
-    K: Clone + Eq + Hash + Send + Sync + 'static,
-    V: Send + Sync + 'static,
-{
-    fn detach(&self) -> Option<Arc<Flight<K, V>>> {
-        self.cache
-            .flights
-            .shard(self.flight.hash)
-            .lock()
-            .remove(self.flight)
     }
 }
 
@@ -1102,16 +1128,25 @@ where
     V: Send + Sync + 'static,
 {
     fn rollback(self) {
-        // A retry may immediately register a new flight for this key.
-        // Remove the abandoned identity before waking its followers.
-        drop(self.detach());
-        {
-            let mut state = self.flight.state.lock();
-            if matches!(*state, FlightState::Pending) {
-                *state = FlightState::Retry;
+        // Remove the abandoned identity before waking any followers. During
+        // publication the table entry is already gone; in that case the
+        // guard itself has retained the waiter. Never touch a retry's entry.
+        if let Some(waiter) = self.waiter {
+            waiter.finish(FlightState::Retry);
+        } else {
+            let abandoned = self
+                .cache
+                .flights
+                .shard(self.id.hash)
+                .lock()
+                .remove(self.id);
+            if let Some(entry) = abandoned {
+                if let Some(waiter) = entry.waiter {
+                    waiter.finish(FlightState::Retry);
+                }
+                resident_index::retire_single_key(entry.key, self.cache.report);
             }
         }
-        self.flight.changed.notify_all();
     }
 }
 
@@ -1474,10 +1509,9 @@ pub struct CacheResidentStats {
 ///
 /// Keys must keep their equality and hash stable while stored. `Hash`, `Eq`,
 /// and `Borrow` on owned or borrowed keys must not reenter this cache, directly
-/// or through a registry: they may run while cache locks or read admission are held. `K::Clone` must
-/// preserve key identity and must not depend on starting another cache
-/// initialization on the same thread, because cloning may occur during
-/// publication of an initialized entry.
+/// or through a registry: they may run while cache locks or read admission
+/// are held. A leader moves its owned key into residency. Borrowed misses
+/// may call `ToOwned` outside those locks; the result must preserve key identity.
 ///
 /// Reclamation of removed keys and values runs outside cache coordination
 /// locks. Ordinary maintenance also defers their destruction while an
@@ -1723,12 +1757,12 @@ where
     {
         let operation = CacheOperationGuard::enter();
         let epoch = self.generation.snapshot();
-        let resident = self.index.prepare(&VersionedKeyRef { epoch, key });
+        let mut resident = self.index.prepare(&VersionedKeyRef { epoch, key });
         let lease = self
             .domain
             .enter()
             .ok()
-            .and_then(|permit| self.get_prepared(key, epoch, &resident, permit));
+            .and_then(|permit| self.get_prepared(key, epoch, &mut resident, permit));
         // On hits the permit's ReaderMaintenance has already run. Rollback
         // on a failed pin can enqueue debt *after* leaving the read domain.
         if lease.is_none() {
@@ -1748,12 +1782,12 @@ where
         K: std::borrow::Borrow<Q>,
         Q: Hash + Eq + ?Sized,
     {
-        let resident = self.index.prepare(&VersionedKeyRef { epoch, key });
+        let mut resident = self.index.prepare(&VersionedKeyRef { epoch, key });
         let lease = self
             .domain
             .enter()
             .ok()
-            .and_then(|permit| self.get_prepared(key, epoch, &resident, permit));
+            .and_then(|permit| self.get_prepared(key, epoch, &mut resident, permit));
         (resident, lease)
     }
 
@@ -1762,7 +1796,7 @@ where
         &'a self,
         key: &Q,
         epoch: u64,
-        resident: &PreparedResident<'_, K, V>,
+        resident: &mut PreparedResident<'_, K, V>,
         permit: CacheDomainPermit<'_, V>,
     ) -> Option<CacheLease<'a, V>>
     where
@@ -1923,7 +1957,7 @@ where
     {
         let mut compute_opt = Some(compute);
         let mut weight_opt = Some(weight);
-        let (resident_request, hit) = self.first_lookup(key.get(), epoch);
+        let (mut resident_request, hit) = self.first_lookup(key.get(), epoch);
         if let Some(lease) = hit {
             return Ok(lease);
         }
@@ -1937,83 +1971,81 @@ where
         // the flight table still checks epoch and Eq after a fingerprint match.
         let hash = resident_request.fingerprint();
         'outer: loop {
-            let (flight, is_leader) =
+            let admission = {
+                let lookup = key.get();
+                let mut flights = self.flights.shard(hash).lock();
+                if !resident_request.unchanged_miss()
+                    && let Some(lease) = self.domain.enter().ok().and_then(|permit| {
+                        self.get_prepared(lookup, epoch, &mut resident_request, permit)
+                    })
                 {
-                    let lookup = key.get();
-                    let mut flights = self.flights.shard(hash).lock();
-                    if let Some(lease) = self.domain.enter().ok().and_then(|permit| {
-                        self.get_prepared(lookup, epoch, &resident_request, permit)
-                    }) {
-                        drop(flights);
-                        return Ok(lease);
-                    }
-                    let query = VersionedKeyRef { epoch, key: lookup };
-                    if let Some(flight) = flights.get_borrowed(hash, &query) {
-                        (Arc::clone(flight), false)
-                    } else if let Some(owned) = key.take_owned() {
-                        let flight = Arc::new(Flight::with_reporter(
-                            VersionedKey { epoch, key: owned },
-                            hash,
-                            self.report,
-                        ));
-                        flights.insert_unique(Arc::clone(&flight));
-                        (flight, true)
-                    } else {
-                        drop(flights);
-                        key.make_owned();
-                        continue 'outer;
-                    }
-                };
+                    drop(flights);
+                    return Ok(lease);
+                }
+                let query = VersionedKeyRef { epoch, key: lookup };
+                if let Some(waiter) = flights.enroll(hash, &query) {
+                    Admission::Follow(waiter)
+                } else if let Some(owned) = key.take_owned() {
+                    Admission::Lead(flights.insert_unique(hash, VersionedKey { epoch, key: owned }))
+                } else {
+                    drop(flights);
+                    key.make_owned();
+                    continue 'outer;
+                }
+            };
 
-            if !is_leader {
-                let mut state = flight.state.lock();
-                let (node_ptr, _w) = loop {
-                    match &*state {
-                        FlightState::Pending => flight.changed.wait(&mut state),
-                        FlightState::Finished(Ok((anchor, weight))) => {
-                            break (anchor.observe(), *weight);
+            let id = match admission {
+                Admission::Lead(id) => id,
+                Admission::Follow(flight) => {
+                    let mut state = flight.state.lock();
+                    let node_ptr = loop {
+                        match &*state {
+                            FlightState::Pending => flight.changed.wait(&mut state),
+                            FlightState::Finished(Ok(anchor)) => {
+                                break anchor.observe();
+                            }
+                            FlightState::Finished(Err(err)) => {
+                                let error = (**err).clone();
+                                drop(state);
+                                self.maintain_values(false);
+                                return Err(error);
+                            }
+                            FlightState::Retry => {
+                                drop(state);
+                                // Do NOT update request epoch! Stale requests must not be promoted to newer generations.
+                                continue 'outer;
+                            }
                         }
-                        FlightState::Finished(Err(err)) => {
-                            let error = (**err).clone();
-                            drop(state);
+                    };
+                    drop(state);
+
+                    #[cfg(test)]
+                    if let Some(hook) = &self.follower_hook {
+                        hook();
+                    }
+
+                    // SAFETY: node_ptr points to an allocated CacheNode kept alive by the flight's anchor pin.
+                    let node = unsafe { node_ptr.0.as_ref() };
+                    match node.try_acquire_pin() {
+                        Ok(true) => {
                             self.maintain_values(false);
-                            return Err(error);
+                            return Ok(CacheLease {
+                                node: node_ptr.0,
+                                _marker: PhantomData,
+                            });
                         }
-                        FlightState::Retry => {
-                            drop(state);
-                            // Do NOT update request epoch! Stale requests must not be promoted to newer generations.
+                        Ok(false) => {
+                            // Node pins became 0; retry without mutating the request epoch.
                             continue 'outer;
                         }
+                        Err(PinOverflow) => xlfn_common::invariant::fail_stop(),
                     }
-                };
-                drop(state);
-
-                #[cfg(test)]
-                if let Some(hook) = &self.follower_hook {
-                    hook();
                 }
-
-                // SAFETY: node_ptr points to an allocated CacheNode kept alive by the flight's anchor pin.
-                let node = unsafe { node_ptr.0.as_ref() };
-                match node.try_acquire_pin() {
-                    Ok(true) => {
-                        self.maintain_values(false);
-                        return Ok(CacheLease {
-                            node: node_ptr.0,
-                            _marker: PhantomData,
-                        });
-                    }
-                    Ok(false) => {
-                        // Node pins became 0; retry without mutating the request epoch.
-                        continue 'outer;
-                    }
-                    Err(PinOverflow) => xlfn_common::invariant::fail_stop(),
-                }
-            }
+            };
 
             // Leader path
+            let guard = LeaderGuard::new(self, id);
             let _active = ActiveCacheGuard::enter()?;
-            let guard = LeaderGuard::new(self, &flight);
 
             let compute_fn = compute_opt.take().expect("compute called once");
             let weight_fn = weight_opt.take().expect("weight called once");
@@ -2029,7 +2061,7 @@ where
                     let current_epoch = self.generation.snapshot();
                     let publish = self.weight_budget != 0
                         && measured <= self.weight_budget
-                        && current_epoch == flight.key().epoch;
+                        && current_epoch == epoch;
 
                     let w = u64::try_from(measured).unwrap_or(u64::MAX).max(1);
                     // 1. Allocate node with 1 pin (for creator).
@@ -2040,47 +2072,34 @@ where
                         resident: AtomicBool::new(publish),
                         published: publish,
                         weight: w,
-                        generation: flight.key().epoch,
+                        generation: epoch,
                         domain: NonNull::from(&*self.domain),
                     });
                     // Transfer allocation ownership to the pin/reclamation protocol.
                     let creator_guard = CreatorPinGuard::new(node);
 
                     let mut removed = Removed::new(self.report);
-                    // 2. Publish resident first, if eligible. Before running
-                    // user callbacks the creator and resident own separate pins.
-                    if publish {
-                        let resident = ResidentPin::acquire(&creator_guard);
-                        let pointer = resident.observe();
-                        resident_request.insert(flight.key().clone(), resident, &mut removed);
-                        self.generation.discard_if_stale(epoch, || {
-                            resident_request.invalidate(pointer, &mut removed);
-                        });
-                    }
-
-                    // 3. Publish result to followers.
-                    // Increment pins for Flight, transferring 1 pin to FlightState::Finished.
-                    // SAFETY: creator_guard retains the new allocation.
-                    let anchor = FlightAnchor::acquire(&creator_guard);
-                    // 4. Completion publishes before removing registration.
-                    guard.complete(Ok((anchor, w)));
+                    guard.complete(&resident_request, publish, Ok(&creator_guard), &mut removed);
 
                     removed.release_pins();
+                    // All coordination has ended; the creator pin remains
+                    // live even across reentrant eviction. Retiring an old
+                    // value now needs no deferred batch unless nested.
                     drop(_active);
-                    self.maintain_values(true);
                     drop(operation);
+                    self.maintain_values(true);
                     drop(removed);
 
-                    // 5. Creator pin transfers seamlessly to returned CacheLease.
+                    // Creator pin transfers seamlessly to returned CacheLease.
                     return Ok(creator_guard.into_lease());
                 }
                 Err(err) => {
-                    let error = Box::new(err.clone());
-                    guard.complete(Err(error));
-
+                    let mut removed = Removed::new(self.report);
+                    guard.complete(&resident_request, false, Err(&err), &mut removed);
                     drop(_active);
+                    drop(operation);
                     self.maintain_values(true);
-
+                    drop(removed);
                     return Err(err);
                 }
             }
@@ -2094,7 +2113,7 @@ where
     V: Send + Sync + 'static,
 {
     fn drop(&mut self) {
-        self.flights.clear();
+        self.flights.clear(self.report);
         let closed = self.domain.seal();
         // Drop has exclusive access. Clear synchronously releases all
         // residency pins before key destruction and the final node drain.
@@ -2105,7 +2124,7 @@ where
 }
 
 #[cfg(test)]
-fn observe_pending_flight<K, V>(cache: &CalculationCache<K, V>, key: K) -> Arc<Flight<K, V>>
+fn observe_pending_flight<K, V>(cache: &CalculationCache<K, V>, key: K) -> Arc<FlightWaiter<V>>
 where
     K: Clone + Eq + Hash + Send + Sync + 'static,
     V: Send + Sync + 'static,
@@ -2115,17 +2134,22 @@ where
         key,
     };
     let hash = cache.index.prepare(&key.as_ref()).fingerprint();
-    Arc::clone(cache.flights.shard(hash).lock().get(hash, &key).unwrap())
+    cache
+        .flights
+        .shard(hash)
+        .lock()
+        .enroll(hash, &key.as_ref())
+        .unwrap()
 }
 
 #[cfg(test)]
-fn followers_enrolled<K, V>(flight: &Arc<Flight<K, V>>, followers: usize) -> bool {
-    // Registry, leader and observer hold three references while the leader is pending.
+fn followers_enrolled<V>(flight: &Arc<FlightWaiter<V>>, followers: usize) -> bool {
+    // Registry and observer hold two references while the leader is pending.
     let deadline = Instant::now() + std::time::Duration::from_secs(10);
-    while Arc::strong_count(flight) < 3 + followers && Instant::now() < deadline {
+    while Arc::strong_count(flight) < 2 + followers && Instant::now() < deadline {
         std::thread::yield_now();
     }
-    Arc::strong_count(flight) >= 3 + followers
+    Arc::strong_count(flight) >= 2 + followers
 }
 
 #[cfg(test)]
@@ -2336,7 +2360,7 @@ mod tests {
     }
 
     #[test]
-    fn cache_miss_clones_only_the_resident_key() {
+    fn cache_miss_moves_the_resident_key() {
         let clones = Arc::new(AtomicUsize::new(0));
         let cache = CalculationCache::<CloneCountedKey, u32>::new(
             crate::cache::CacheBudget::weight_units(8),
@@ -2349,12 +2373,10 @@ mod tests {
             .get_or_try_insert_weighted(key, |_| 1, || Ok(7))
             .unwrap();
         assert_eq!(*lease, 7);
-        // The cache takes ownership of the caller's key for retry/invalidation;
-        // only the resident key needs a copy, including heap-backed keys.
-        assert_eq!(clones.load(Ordering::SeqCst), 1);
+        assert_eq!(clones.load(Ordering::SeqCst), 0);
         cache.clear();
         assert_eq!(*lease, 7);
-        assert_eq!(clones.load(Ordering::SeqCst), 1);
+        assert_eq!(clones.load(Ordering::SeqCst), 0);
     }
 
     #[test]
@@ -2372,7 +2394,7 @@ mod tests {
                 .get_or_try_insert_weighted(key1, |_| 1, || Ok(7))
                 .unwrap(),
         );
-        assert_eq!(clones.load(Ordering::SeqCst), 1);
+        assert_eq!(clones.load(Ordering::SeqCst), 0);
 
         let key2 = CloneCountedKey {
             value: 1,
@@ -2382,7 +2404,7 @@ mod tests {
             .get_or_try_insert_weighted(key2, |_| 1, || unreachable!())
             .unwrap();
         assert_eq!(*lease, 7);
-        assert_eq!(clones.load(Ordering::SeqCst), 1);
+        assert_eq!(clones.load(Ordering::SeqCst), 0);
     }
 
     #[test]
@@ -2445,8 +2467,7 @@ mod tests {
             );
         });
 
-        // Exactly 1 clone was performed across both leader and follower: by resident index insertion.
-        assert_eq!(clones.load(Ordering::SeqCst), 1);
+        assert_eq!(clones.load(Ordering::SeqCst), 0);
     }
 
     #[test]

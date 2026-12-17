@@ -54,10 +54,16 @@ assert_eq!(*cache.get(text).unwrap(), *value);
 These methods also work with other `K: Borrow<Q>` key pairs when their hashes
 and equality agree. Insertion additionally requires `Q: ToOwned<Owned = K>`.
 The generation is captured before lookup and key ownership conversion, so a
-concurrent clear cannot promote the request into a newer generation. Joining
-an in-flight computation after a resident miss still creates an owned key.
+concurrent clear cannot promote the request into a newer generation. A
+borrowed follower that finds a pending initializer can join without copying
+the key. Otherwise ownership conversion runs outside cache locks, followed
+by a recheck. The leader moves its owned key into the resident table.
 
 The weight budget is an abstract integer. It can represent approximate bytes, external-resource units, or another monotone cost, and the cache applies its construction-time policy to every insertion. `new(budget)` uses unit weights. Zero is normalized to a minimum positive cache weight. A value heavier than the entire budget is returned but not retained.
+
+The resident policy uses a sharded CLOCK with one shared integer budget.
+A single entry may use that entire budget. Hits earn up to two passes when
+choosing an eviction victim. Eviction order is not part of the API.
 
 `len()` and `used_weight()` report current residency. A live `CacheLease` keeps
 its value readable even after eviction or `clear()`.
@@ -180,8 +186,9 @@ already-cached values is supported. Compute lower layers directly or resolve
 their cache dependencies before entering the initializer.
 
 Keys must keep equality and hashing stable while stored. `Hash`, `Eq`, and
-`Clone` and borrowed-key `ToOwned` must not start another cache initialization; recursive access can
-deadlock.
+`Borrow` must not reenter this cache, even through a registry. They may run
+under cache locks or read admission. Borrowed-key `ToOwned` must preserve
+the same equality and hash.
 
 The compute and weight functions execute application code. They must:
 

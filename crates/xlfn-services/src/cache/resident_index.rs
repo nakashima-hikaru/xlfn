@@ -14,7 +14,7 @@ use foldhash::quality::RandomState;
 use hashbrown::HashTable;
 use std::borrow::Borrow;
 use std::hash::{BuildHasher, Hash};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 mod key_retirement;
 pub(super) use key_retirement::{Removed, retire_single_key};
@@ -179,17 +179,26 @@ impl<K: 'static, V> Shard<K, V> {
     }
 }
 
-type Partition<K, V> = CachePadded<RwLock<Shard<K, V>>>;
+struct Partition<K, V> {
+    state: RwLock<Shard<K, V>>,
+    published: AtomicU64,
+}
+
+// On first pressure drain the unspent chunk tails. A concurrent refill must
+// wait for that sweep before evicting, even if it already has local credit.
+const CHUNK: u8 = 0;
+const SWEEP: u8 = 1;
+const EXACT: u8 = 2;
 
 /// Local used <= local credit; sum(credits) + free = capacity. During a
 /// transfer only, include the credits held by the transferring thread.
 /// A normal local admission does not modify any global counter.
 pub(super) struct ResidentIndex<K: 'static, V> {
-    shards: Box<[Partition<K, V>]>,
+    shards: Box<[CachePadded<Partition<K, V>>]>,
     capacity: u64,
     chunk: u64,
     free: CachePadded<AtomicU64>,
-    pressure: AtomicBool,
+    mode: AtomicU8,
     transfer: Mutex<()>,
     hash_builder: RandomState,
     report: CachePanicReporter,
@@ -214,12 +223,21 @@ impl<K: 'static, V> ResidentIndex<K, V> {
         let chunk = (capacity / (count as u64 * 8)).clamp(1, 1024);
         Self {
             shards: (0..count)
-                .map(|_| CachePadded::new(RwLock::new(Shard::new(local))))
+                .map(|_| {
+                    CachePadded::new(Partition {
+                        state: RwLock::new(Shard::new(local)),
+                        published: AtomicU64::new(0),
+                    })
+                })
                 .collect(),
             capacity,
             chunk,
             free: CachePadded::new(AtomicU64::new(capacity - local)),
-            pressure: AtomicBool::new(count == 1 || chunk == 1),
+            mode: AtomicU8::new(if count == 1 || chunk == 1 {
+                EXACT
+            } else {
+                CHUNK
+            }),
             transfer: Mutex::new(()),
             hash_builder: RandomState::default(),
             report,
@@ -238,6 +256,7 @@ impl<K: 'static, V> ResidentIndex<K, V> {
             epoch: key.epoch,
             hash,
             shard,
+            missed_at: u64::MAX,
         }
     }
 
@@ -273,15 +292,19 @@ impl<K: 'static, V> ResidentIndex<K, V> {
         weight: u64,
         removed: &mut Removed<K, V>,
     ) -> RwLockWriteGuard<'_, Shard<K, V>> {
-        let mut shard = self.shards[index].write();
+        let mut shard = self.shards[index].state.write();
         let need = weight.saturating_sub(shard.spare());
         if need == 0 || self.shards.len() == 1 {
             return shard;
         }
-        let pressure = self.pressure.load(Ordering::Relaxed);
-        let granted = self.withdraw(if pressure { need } else { need.max(self.chunk) });
+        let mode = self.mode.load(Ordering::Relaxed);
+        let granted = self.withdraw(if mode == CHUNK {
+            need.max(self.chunk)
+        } else {
+            need
+        });
         shard.credit += granted;
-        if granted >= need || (pressure && shard.credit >= weight) {
+        if granted >= need || (mode == EXACT && shard.credit >= weight) {
             return shard;
         }
         drop(shard);
@@ -299,12 +322,14 @@ impl<K: 'static, V> ResidentIndex<K, V> {
         // Reclaim unused chunk tails before the first eviction. Until clear,
         // refills take only the exact shortfall. Acquiring every shard in turn
         // orders this change with any concurrent chunk withdrawals.
-        if !self.pressure.swap(true, Ordering::Relaxed) {
+        if self.mode.load(Ordering::Relaxed) == CHUNK {
+            self.mode.store(SWEEP, Ordering::Relaxed);
             for shard in &self.shards {
-                self.release_spare(&mut shard.write());
+                self.release_spare(&mut shard.state.write());
             }
+            self.mode.store(EXACT, Ordering::Release);
         }
-        let mut target = self.shards[index].write();
+        let mut target = self.shards[index].state.write();
         target.credit += self.withdraw(weight.saturating_sub(target.spare()));
         if target.credit >= weight {
             return target;
@@ -316,18 +341,23 @@ impl<K: 'static, V> ResidentIndex<K, V> {
         drop(target);
         let mut remaining = wanted;
         for offset in 1..self.shards.len() {
-            let mut donor = self.shards[(index + offset) % self.shards.len()].write();
+            let mut donor = self.shards[(index + offset) % self.shards.len()]
+                .state
+                .write();
             let take = remaining.min(donor.credit);
             let limit = donor.credit - take;
             donor.trim(limit, removed);
             donor.credit = limit;
+            // A single heavy eviction can free more than the requested
+            // transfer. Do not strand the difference in an idle shard.
+            self.release_spare(&mut donor);
             remaining -= take;
             if remaining == 0 {
                 break;
             }
         }
         assert_eq!(remaining, 0, "one entry may use the entire budget");
-        let mut target = self.shards[index].write();
+        let mut target = self.shards[index].state.write();
         target.credit += wanted;
         target
     }
@@ -336,14 +366,20 @@ impl<K: 'static, V> ResidentIndex<K, V> {
         let mut removed = Removed::new(self.report);
         let transfer = self.transfer.lock();
         for partition in &self.shards {
-            let mut shard = partition.write();
+            let mut shard = partition.state.write();
             shard.invalidate(before, &mut removed);
             if self.shards.len() != 1 {
                 self.release_spare(&mut shard);
             }
         }
-        self.pressure
-            .store(self.shards.len() == 1 || self.chunk == 1, Ordering::Relaxed);
+        self.mode.store(
+            if self.shards.len() == 1 || self.chunk == 1 {
+                EXACT
+            } else {
+                CHUNK
+            },
+            Ordering::Relaxed,
+        );
         drop(transfer);
         // Detach pins before the caller starts its grace period. Key Drop
         // still belongs to the caller, after releasing the outer clear lock.
@@ -363,7 +399,7 @@ impl<K: 'static, V> ResidentIndex<K, V> {
         // Prevent counting the same credits twice across a transfer or clear.
         // Local claims only grow credit and are bounded by the free pool.
         let _transfer = self.transfer.lock();
-        self.shards.iter().map(|s| observe(&s.read())).sum()
+        self.shards.iter().map(|s| observe(&s.state.read())).sum()
     }
 
     pub(super) fn resident_count(&self) -> u64 {
@@ -388,7 +424,7 @@ impl<K: 'static, V> Drop for ResidentIndex<K, V> {
         // Also cover standalone ownership: contain panics per key, even when
         // the enclosing cache is absent. Normally clear() has emptied it.
         for partition in &mut self.shards {
-            let shard = partition.get_mut();
+            let shard = partition.state.get_mut();
             if !shard.slots.is_empty() {
                 let mut removed = Removed::new(self.report);
                 shard.invalidate(None, &mut removed);
@@ -402,6 +438,7 @@ pub(super) struct PreparedResident<'a, K: 'static, V> {
     epoch: u64,
     hash: u64,
     shard: usize,
+    missed_at: u64,
 }
 
 impl<K: Eq + 'static, V> PreparedResident<'_, K, V> {
@@ -410,7 +447,7 @@ impl<K: Eq + 'static, V> PreparedResident<'_, K, V> {
     }
 
     #[inline]
-    pub(super) fn get<Q>(&self, key: &Q) -> Option<NodePtr<V>>
+    pub(super) fn get<Q>(&mut self, key: &Q) -> Option<NodePtr<V>>
     where
         K: Borrow<Q>,
         Q: Eq + ?Sized,
@@ -419,9 +456,29 @@ impl<K: Eq + 'static, V> PreparedResident<'_, K, V> {
             epoch: self.epoch,
             key,
         };
-        let shard = self.index.shards[self.shard].read();
-        let i = shard.find(self.hash, |slot| key.matches(&slot.key))?;
-        Some(shard.slots[i].hit())
+        let partition = &self.index.shards[self.shard];
+        let shard = partition.state.read();
+        if let Some(i) = shard.find(self.hash, |slot| key.matches(&slot.key)) {
+            // A later pin failure is not a witnessed absence.
+            self.missed_at = u64::MAX;
+            Some(shard.slots[i].hit())
+        } else {
+            self.missed_at = partition.published.load(Ordering::Relaxed);
+            None
+        }
+    }
+
+    /// Only consulted under the flight lock. Every same-key publication
+    /// holds that lock from detachment through the sequence update. Thus a
+    /// changed generation here requires another guarded lookup, while equal
+    /// (unsaturated) counters prove that no hit could have appeared.
+    #[inline]
+    pub(super) fn unchanged_miss(&self) -> bool {
+        self.missed_at != u64::MAX
+            && self.index.shards[self.shard]
+                .published
+                .load(Ordering::Acquire)
+                == self.missed_at
     }
 
     pub(super) fn insert(
@@ -451,10 +508,17 @@ impl<K: Eq + 'static, V> PreparedResident<'_, K, V> {
             },
             removed,
         );
+        // Writers serialize under the shard lock. Saturation disables this
+        // optimization permanently instead of ever reusing an old identity.
+        let seq = &self.index.shards[self.shard].published;
+        seq.store(
+            seq.load(Ordering::Relaxed).saturating_add(1),
+            Ordering::Release,
+        );
     }
 
     pub(super) fn invalidate(&self, node: NodePtr<V>, removed: &mut Removed<K, V>) {
-        let mut shard = self.index.shards[self.shard].write();
+        let mut shard = self.index.shards[self.shard].state.write();
         if let Some(i) = shard.find(self.hash, |slot| slot.pin.observe().0 == node.0) {
             shard.remove(i, removed);
         }
