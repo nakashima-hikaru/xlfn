@@ -22,7 +22,7 @@ the repository does not keep results from individual machines.
 | `array_numeric_output`, `array_string_output`, `value_boundary_allocations` | Numeric/string returns and conversion/registration allocation budgets |
 | `sync_boundary` | Synchronous UDF admission, return, and error boundary overhead |
 | `handle_prepare`, `handle_lookup` | Handle publication and token lookup |
-| `cache_registry`, `cache_miss_concurrency` | Endpoint lookup, borrowed keys, and concurrent single-flight misses |
+| `cache_registry`, `cache_miss_concurrency` | Endpoint lookup, borrowed keys, shared/per-worker hot hits, and concurrent single-flight misses |
 | `async_spawn`, `async_task_drain_allocations`, `async_pending_allocations` | Task spawning, rescheduling, cancellation, and drain allocation budgets |
 | `rtd_prepare_allocations`, `rtd_connection_allocations`, `rtd_publish`, `rtd_publish_allocations`, `rtd_refresh` | Subscription allocation budgets, publication, and refresh |
 
@@ -49,7 +49,9 @@ just bench-one-filter async_spawn '^async_spawn/mixed_reschedule_and_drain/' 'be
 
 The scalar admission group compares the producer gate with the read-only
 check used for primitive numeric returns. The cache group compares a
-single-shard control with the production, shared-budget CLOCK index. The mixed
+single-shard control with the production, shared-budget CLOCK index. In
+`cache_miss_concurrency`, `hot_shared` reads one prewarmed key across all
+workers; `hot_per_worker` reads a different prewarmed key on each worker. The mixed
 executor group submits short ready tasks alongside tasks that wake themselves.
 
 Criterion targets normally measure for ten seconds per case.
