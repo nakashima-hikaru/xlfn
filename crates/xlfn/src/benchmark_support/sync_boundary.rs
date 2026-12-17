@@ -159,7 +159,9 @@ impl SyncBoundaryWorkerPool {
                         SyncBenchKind::ReturnTrackerOnly => {
                             for _ in 0..iterations_per_thread {
                                 let producer = r
-                                    .enter_return_producer()
+                                    .enter_return_producer(
+                                        quiescent::drain_gate::current_thread_stripe(),
+                                    )
                                     .expect("return admission must be open for benchmark");
                                 std::hint::black_box(&producer);
                                 drop(producer);

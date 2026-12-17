@@ -262,8 +262,9 @@ impl ReturnProtocol {
 
     pub(crate) fn enter_producer(
         &'static self,
+        stripe: usize,
     ) -> Option<crate::return_abi::ReturnProducerGuard<'static>> {
-        self.returns.try_enter_producer()
+        self.returns.try_enter_producer_on(stripe)
     }
 
     #[cfg(test)]

@@ -36,7 +36,7 @@ pub trait ExcelCellSink {
     fn push_error(&mut self, value: crate::ExcelError) -> XllResult<()>;
 }
 
-/// Identifies a return type whose encoding always produces a number or an error.
+/// Identifies a return type whose encoding always produces a number, boolean or error.
 #[doc(hidden)]
 pub struct DetachedNumeric<T>(std::marker::PhantomData<fn(T) -> T>);
 

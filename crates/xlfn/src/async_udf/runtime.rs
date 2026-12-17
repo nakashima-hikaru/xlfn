@@ -226,7 +226,13 @@ impl<E: AsyncExecutor> AsyncRuntime<E> {
     }
 
     pub(crate) fn current_epoch(&self) -> CalculationEpoch {
-        self.registry().current_epoch()
+        // No rotation can be published before the registry exists. A racing
+        // first initialization can therefore be observed as the initial epoch.
+        self.registry
+            .get()
+            .map_or(CalculationEpoch::INITIAL, |registry| {
+                registry.current_epoch()
+            })
     }
 
     pub(crate) fn snapshot_calculation(&self) -> RuntimeCalculationSnapshot<'_, E> {
@@ -504,6 +510,17 @@ mod close_tests {
     }
 
     struct Executor(Arc<Counters>);
+
+    #[test]
+    fn synchronous_epoch_reads_do_not_materialize_a_task_registry() {
+        let runtime = AsyncRuntime::<Executor>::new();
+        assert_eq!(runtime.current_epoch(), CalculationEpoch::INITIAL);
+        assert!(runtime.registry.get().is_none());
+        let registry = runtime.registry();
+        #[cfg(feature = "async-builtin")]
+        registry.set_stopped_epoch(CalculationEpoch::INITIAL.checked_next().unwrap());
+        assert_eq!(runtime.current_epoch(), registry.current_epoch());
+    }
 
     impl Drop for Executor {
         fn drop(&mut self) {

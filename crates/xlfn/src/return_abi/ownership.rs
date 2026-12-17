@@ -1,16 +1,9 @@
 //! Excel-owned return-obligation ownership and quiescence accounting.
 
 use crate::XllResult;
-use quiescent::drain_gate::{
-    DEFAULT_STRIPE_COUNT, StripedDrainGate, StripedDrainPermit, current_thread_stripe,
-};
+use quiescent::drain_gate::{DEFAULT_STRIPE_COUNT, StripedDrainGate, StripedDrainPermit};
 
 const RETURN_STRIPE_COUNT: usize = DEFAULT_STRIPE_COUNT;
-
-#[inline]
-fn current_return_stripe() -> usize {
-    current_thread_stripe()
-}
 
 pub(crate) struct ReturnTracker {
     gate: StripedDrainGate<RETURN_STRIPE_COUNT>,
@@ -120,8 +113,15 @@ impl ReturnTracker {
         drop(self.gate.control().seal());
     }
 
+    #[cfg(test)]
     pub(crate) fn try_enter_producer(&self) -> Option<ReturnProducerGuard<'_>> {
-        let stripe_index = current_return_stripe();
+        self.try_enter_producer_on(quiescent::drain_gate::current_thread_stripe())
+    }
+
+    pub(crate) fn try_enter_producer_on(
+        &self,
+        stripe_index: usize,
+    ) -> Option<ReturnProducerGuard<'_>> {
         let permit = self.gate.try_enter(stripe_index).ok()?;
         Some(ReturnProducerGuard {
             obligation: ReturnObligation {

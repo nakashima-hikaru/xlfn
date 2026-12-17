@@ -2291,6 +2291,8 @@ impl IntoExcel for f64 {
 }
 
 impl IntoExcel for bool {
+    detached_numeric_output!();
+
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         Ok(ExcelCellOutput::Boolean(self))
     }
@@ -2398,6 +2400,8 @@ impl IntoExcel for isize {
 }
 
 impl IntoExcel for ExcelSerialDate {
+    detached_numeric_output!();
+
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         IntoExcel::into_excel(self.serial)
     }
@@ -2438,6 +2442,8 @@ impl IntoExcel for std::borrow::Cow<'_, XlStr> {
 }
 
 impl IntoExcel for ExcelError {
+    detached_numeric_output!();
+
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         Ok(ExcelCellOutput::Error(self))
     }
