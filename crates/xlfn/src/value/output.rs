@@ -33,6 +33,10 @@ pub trait ExcelCellSink {
     }
     fn push_bool(&mut self, value: bool) -> XllResult<()>;
     fn push_xl_str(&mut self, value: &crate::text::XlStr) -> XllResult<()>;
+    // Optional capacity hint. The sink still admits and accounts for every
+    // cell separately; an invalid hint must not change error precedence.
+    fn reserve_xl_strings(&mut self, _lengths: impl ExactSizeIterator<Item = usize>) {}
+
     fn push_error(&mut self, value: crate::ExcelError) -> XllResult<()>;
 }
 

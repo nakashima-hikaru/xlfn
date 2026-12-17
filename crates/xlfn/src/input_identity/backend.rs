@@ -1,8 +1,10 @@
 use crate::error::InputError;
 use crate::{XllError, XllResult};
+use arrayvec::ArrayVec;
 use std::cell::Cell;
 
 const INLINE_ARGUMENT_BYTES: usize = 128;
+const INLINE_ROOT_BYTES: usize = 512;
 const HASH_BUFFER_BYTES: usize = 4_096;
 const INPUT_FINGERPRINT_DOMAIN: &[u8] = b"xlfn-input-v3\0";
 
@@ -37,10 +39,7 @@ enum ArgumentEncoding {
 /// through the Rust parameter type. Small arguments are kept inline and large
 /// arguments promote to a digest without changing the encoded bytes.
 enum ArgumentSink {
-    Inline {
-        bytes: [u8; INLINE_ARGUMENT_BYTES],
-        len: usize,
-    },
+    Inline(ArrayVec<u8, INLINE_ARGUMENT_BYTES>),
     Hashed(HashedScratch),
 }
 
@@ -120,10 +119,7 @@ pub struct InputIdentityEncoder {
 impl InputIdentityEncoder {
     pub(crate) fn new(argument: &'static str) -> Self {
         Self {
-            sink: ArgumentSink::Inline {
-                bytes: [0; INLINE_ARGUMENT_BYTES],
-                len: 0,
-            },
+            sink: ArgumentSink::Inline(ArrayVec::new()),
             spare: HashedScratch::default(),
             error: None,
             argument,
@@ -131,6 +127,7 @@ impl InputIdentityEncoder {
     }
 
     /// Adds a caller-defined one-byte variant tag.
+    #[inline]
     pub fn tag(&mut self, tag: u8) {
         self.write(&[tag]);
     }
@@ -229,10 +226,8 @@ impl InputIdentityEncoder {
                 }
             };
             let bytes = value.to_bits().to_le_bytes();
-            if let ArgumentSink::Inline { bytes: buffer, len } = &mut self.sink {
-                if *len + bytes.len() <= INLINE_ARGUMENT_BYTES {
-                    buffer[*len..*len + bytes.len()].copy_from_slice(&bytes);
-                    *len += bytes.len();
+            if let ArgumentSink::Inline(buffer) = &mut self.sink {
+                if buffer.try_extend_from_slice(&bytes).is_ok() {
                     continue;
                 }
                 self.promote_to_hashed();
@@ -273,12 +268,22 @@ impl InputIdentityEncoder {
     /// Adds a little-endian `u64`.
     #[inline]
     pub fn u64(&mut self, value: u64) {
+        // A numeric grid normally stays in the same hash block for
+        // hundreds of cells. Only block transitions need the full writer.
+        if let ArgumentSink::Hashed(scratch) = &mut self.sink
+            && self.error.is_none()
+        {
+            let state = scratch.state_mut();
+            if state.buffered <= HASH_BUFFER_BYTES - 8 {
+                state.buffer[state.buffered..state.buffered + 8]
+                    .copy_from_slice(&value.to_le_bytes());
+                state.buffered += 8;
+                return;
+            }
+        }
         self.write_u64(value);
     }
 
-    // Preserve a fixed-width numeric body even when strings share the byte
-    // writer. This boundary also keeps buffer-management code out of each
-    // numeric caller while write itself specializes the eight-byte copy.
     #[inline(never)]
     fn write_u64(&mut self, value: u64) {
         self.write(&value.to_le_bytes());
@@ -298,31 +303,22 @@ impl InputIdentityEncoder {
             return;
         }
 
-        let needs_promotion = match &self.sink {
-            ArgumentSink::Inline { len, .. } => len
-                .checked_add(bytes.len())
-                .is_none_or(|total| total > INLINE_ARGUMENT_BYTES),
-            ArgumentSink::Hashed(_) => false,
-        };
-        if needs_promotion {
+        if let ArgumentSink::Inline(buffer) = &mut self.sink {
+            if buffer.try_extend_from_slice(bytes).is_ok() {
+                return;
+            }
             self.promote_to_hashed();
         }
-
-        match &mut self.sink {
-            ArgumentSink::Inline { bytes: buffer, len } => {
-                buffer[*len..*len + bytes.len()].copy_from_slice(bytes);
-                *len += bytes.len();
-            }
-            ArgumentSink::Hashed(state) => {
-                let state = state.state_mut();
-                Self::write_hashed(
-                    &mut state.hasher,
-                    &mut state.buffer,
-                    &mut state.buffered,
-                    bytes,
-                );
-            }
-        }
+        let ArgumentSink::Hashed(scratch) = &mut self.sink else {
+            unreachable!("long argument must be hashed");
+        };
+        let state = scratch.state_mut();
+        Self::write_hashed(
+            &mut state.hasher,
+            &mut state.buffer,
+            &mut state.buffered,
+            bytes,
+        );
     }
 
     // Promotion happens once per large argument, never for a scalar. Keeping
@@ -335,15 +331,15 @@ impl InputIdentityEncoder {
             &mut self.sink,
             ArgumentSink::Hashed(std::mem::take(&mut self.spare).activate()),
         );
-        let ArgumentSink::Inline { bytes, len } = previous else {
+        let ArgumentSink::Inline(bytes) = previous else {
             unreachable!("identity encoder promotes only from inline mode");
         };
         let ArgumentSink::Hashed(state) = &mut self.sink else {
             unreachable!("identity encoder promotion must create a hashed sink");
         };
         let state = state.state_mut();
-        state.buffer[..len].copy_from_slice(&bytes[..len]);
-        state.buffered = len;
+        state.buffer[..bytes.len()].copy_from_slice(&bytes);
+        state.buffered = bytes.len();
     }
 
     #[inline]
@@ -377,14 +373,14 @@ impl InputIdentityEncoder {
         *buffered = 0;
     }
 
-    fn finish_into(&mut self, root: &mut blake3::Hasher) -> XllResult<()> {
+    fn finish_into(&mut self, root: &mut impl RootWriter) -> XllResult<()> {
         match &self.error {
             Some(error) => Err(error.clone()),
             None => match &mut self.sink {
-                ArgumentSink::Inline { bytes, len } => {
+                ArgumentSink::Inline(bytes) => {
                     root.update(&[ArgumentEncoding::Inline as u8]);
-                    root.update(&(*len as u64).to_le_bytes());
-                    root.update(&bytes[..*len]);
+                    root.update(&(bytes.len() as u64).to_le_bytes());
+                    root.update(bytes);
                     Ok(())
                 }
                 ArgumentSink::Hashed(state) => {
@@ -403,7 +399,7 @@ impl InputIdentityEncoder {
         match self.error {
             Some(error) => Err(error),
             None => match self.sink {
-                ArgumentSink::Inline { len, .. } => Ok(ArgumentIdentity::Inline { len }),
+                ArgumentSink::Inline(bytes) => Ok(ArgumentIdentity::Inline { len: bytes.len() }),
                 ArgumentSink::Hashed(mut state) => {
                     let state = state.state_mut();
                     Self::flush_hashed(&mut state.hasher, &state.buffer, &mut state.buffered);
@@ -430,10 +426,69 @@ impl InputIdentityEncoder {
     }
 }
 
+// The root's inline boundary is a buffering detail, not a new frame.
+// Keep all input bytes identical, even when an argument or a name crosses
+// the boundary. ArrayVec writes only the initialized prefix.
+trait RootWriter {
+    fn update(&mut self, bytes: &[u8]);
+}
+
+#[cfg(test)]
+impl RootWriter for blake3::Hasher {
+    fn update(&mut self, bytes: &[u8]) {
+        blake3::Hasher::update(self, bytes);
+    }
+}
+
+#[allow(
+    clippy::large_enum_variant,
+    reason = "stack space already budgeted for the streaming hasher; do not allocate on promotion"
+)]
+enum FingerprintRoot {
+    Inline(ArrayVec<u8, INLINE_ROOT_BYTES>),
+    Streaming(blake3::Hasher),
+}
+
+impl RootWriter for FingerprintRoot {
+    #[inline]
+    fn update(&mut self, bytes: &[u8]) {
+        if let Self::Inline(buffer) = self
+            && buffer.try_extend_from_slice(bytes).is_ok()
+        {
+            return;
+        }
+        self.stream(bytes);
+    }
+}
+
+impl FingerprintRoot {
+    #[inline(never)]
+    fn stream(&mut self, bytes: &[u8]) {
+        match self {
+            Self::Inline(buffer) => {
+                let mut hasher = blake3::Hasher::new();
+                hasher.update(buffer);
+                hasher.update(bytes);
+                *self = Self::Streaming(hasher);
+            }
+            Self::Streaming(hasher) => {
+                hasher.update(bytes);
+            }
+        }
+    }
+
+    fn finalize(&self) -> blake3::Hash {
+        match self {
+            Self::Inline(buffer) => blake3::hash(buffer),
+            Self::Streaming(hasher) => hasher.finalize(),
+        }
+    }
+}
+
 /// Builds one runtime-local input fingerprint.
 #[doc(hidden)]
 pub struct InputFingerprintBuilder {
-    root: blake3::Hasher,
+    root: FingerprintRoot,
     expected_arguments: usize,
     next_argument: usize,
     scratch: HashedScratch,
@@ -450,7 +505,7 @@ impl InputFingerprintBuilder {
         expected_arguments: usize,
         reuse_thread_scratch: bool,
     ) -> Self {
-        let mut root = blake3::Hasher::new();
+        let mut root = FingerprintRoot::Inline(ArrayVec::new());
         root.update(INPUT_FINGERPRINT_DOMAIN);
         root.update(&(expected_arguments as u64).to_le_bytes());
         Self {
@@ -487,7 +542,7 @@ impl InputFingerprintBuilder {
         });
         self.scratch = match encoder.sink {
             ArgumentSink::Hashed(state) => state,
-            ArgumentSink::Inline { .. } => encoder.spare,
+            ArgumentSink::Inline(_) => encoder.spare,
         };
         let value = result?;
         self.next_argument += 1;
@@ -1038,6 +1093,50 @@ mod tests {
             fingerprint(std::slice::from_ref(&pair)),
             reference_fingerprint(&[payload.as_slice()]),
         );
+    }
+
+    #[test]
+    fn miri_root_promotion_preserves_v3_framing_and_repeatable_finish() {
+        // v3 domain, arity, one name and one eight-byte inline argument.
+        const FIXED: usize = INPUT_FINGERPRINT_DOMAIN.len() + 8 + 1 + 8 + 8 + 1 + 8 + 8;
+        for total in [
+            INLINE_ROOT_BYTES - 1,
+            INLINE_ROOT_BYTES,
+            INLINE_ROOT_BYTES + 1,
+            2048,
+        ] {
+            static NAME: [u8; 2048] = [b'a'; 2048];
+            let name = std::str::from_utf8(&NAME[..total - FIXED]).unwrap();
+            let mut actual = InputFingerprintBuilder::new(1);
+            actual
+                .with_argument(0, name, |e| {
+                    e.f64(-0.0);
+                    Ok(())
+                })
+                .unwrap();
+            let mut expected = blake3::Hasher::new();
+            expected.update(INPUT_FINGERPRINT_DOMAIN);
+            expected.update(&1_u64.to_le_bytes());
+            expected.update(&[0xa0]);
+            expected.update(&0_u64.to_le_bytes());
+            expected.update(&(name.len() as u64).to_le_bytes());
+            expected.update(name.as_bytes());
+            expected.update(&[0]);
+            expected.update(&8_u64.to_le_bytes());
+            expected.update(&(-0.0_f64).to_le_bytes());
+            assert_eq!(
+                matches!(actual.root, FingerprintRoot::Inline(_)),
+                total <= INLINE_ROOT_BYTES
+            );
+            assert_eq!(
+                actual.finish_ref().unwrap().as_bytes(),
+                expected.finalize().as_bytes()
+            );
+            assert_eq!(
+                actual.finish().unwrap().as_bytes(),
+                expected.finalize().as_bytes()
+            );
+        }
     }
 
     #[test]

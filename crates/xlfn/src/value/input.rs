@@ -490,16 +490,29 @@ impl<'call> ExcelInputCells<'call> {
     // Owned preparation preserves its former prepared-size admission check;
     // MatrixRef preserves its eager path's output-only budget instead.
     #[inline(always)]
-    pub(super) fn borrowed_wrapped<T, P, D, const RETAINED_BUDGET: bool>(
+    pub(super) fn borrowed_wrapped<T, M, const RETAINED_BUDGET: bool>(
         self,
-        mut validate: impl FnMut(XlValueRef<'call>, &'static str) -> XllResult<()>,
-    ) -> XllResult<PreparedExcelSequence<'call, T, P, D>> {
-        let mut budget =
-            Self::wrapped_budget::<T, P, RETAINED_BUDGET>(self.grid.cells().len(), self.argument)?;
+        context: &mut DecodeCallContext<'_, 'call>,
+        identity: &mut M::Identity,
+    ) -> XllResult<PreparedParameterSequence<'call, T, M>>
+    where
+        M: InputMode,
+        T: ExcelParameter<'call, M>,
+    {
+        let mut budget = Self::wrapped_budget::<T, PreparedElement<'call, T, M>, RETAINED_BUDGET>(
+            self.grid.cells().len(),
+            self.argument,
+        )?;
         for cell in self.grid.cells() {
+            if let Some(number) = super::raw::plain_numeric_grid_cell(cell)
+                && let Some(decoded) = T::decode_plain_numeric_cell(number, self.argument, identity)
+            {
+                decoded?;
+                continue;
+            }
             let value = super::raw::checked_grid_cell(cell, self.argument)?;
             budget.include(value)?;
-            validate(value, self.argument)?;
+            T::decode(value, self.argument, context, identity)?;
         }
         Ok(PreparedExcelSequence {
             state: SequenceState::Borrowed(self),
@@ -621,12 +634,20 @@ pub type ReadyArgument<T> = PreparedArgument<T, !>;
 pub trait SequenceMaterializer<'call, T, P> {
     fn retained(value: P) -> XllResult<T>;
     fn borrowed(value: XlValueRef<'call>, argument: &'static str) -> XllResult<T>;
+
+    fn numeric(_number: f64, _argument: &'static str) -> Option<XllResult<T>> {
+        None
+    }
 }
 #[doc(hidden)]
 pub struct PrepareSequence<'call, T>(MaterializerMarker<'call, T>);
 impl<'call, T: PrepareExcel<'call>> SequenceMaterializer<'call, T, T::Prepared>
     for PrepareSequence<'call, T>
 {
+    #[inline]
+    fn numeric(number: f64, argument: &'static str) -> Option<XllResult<T>> {
+        T::__decode_plain_numeric_cell(number, argument)
+    }
     fn retained(value: T::Prepared) -> XllResult<T> {
         T::materialize(value)
     }
@@ -640,6 +661,10 @@ impl<'call, T: ExcelParameter<'call, M>, M: InputMode>
     SequenceMaterializer<'call, T, PreparedElement<'call, T, M>>
     for ParameterSequence<'call, T, M>
 {
+    #[inline]
+    fn numeric(number: f64, argument: &'static str) -> Option<XllResult<T>> {
+        T::numeric_value(number, argument)
+    }
     fn retained(value: PreparedElement<'call, T, M>) -> XllResult<T> {
         value.materialize()
     }
@@ -661,16 +686,25 @@ enum SequenceState<'call, P> {
 impl<'source, T, P, D: SequenceMaterializer<'source, T, P>>
     PreparedExcelSequence<'source, T, P, D>
 {
+    // The preparation pass already encoded identity. Materialization
+    // reuses only the pure conversion, including its finite-number check.
+    #[inline(always)]
+    fn materialize_cell(cell: &'source xlfn_sys::XLOPER12, argument: &'static str) -> XllResult<T> {
+        if let Some(value) = super::raw::plain_numeric_grid_cell(cell)
+            && let Some(decoded) = D::numeric(value, argument)
+        {
+            return decoded;
+        }
+        D::borrowed(super::raw::checked_grid_cell(cell, argument)?, argument)
+    }
+
     pub fn materialize(self) -> XllResult<Vec<T>> {
         match self.state {
             SequenceState::Retained(values) => values.into_iter().map(D::retained).collect(),
             SequenceState::Borrowed(cells) => {
                 let mut values = super::try_allocate_cells(cells.grid.cells().len())?;
                 for cell in cells.grid.cells() {
-                    values.push(D::borrowed(
-                        super::raw::checked_grid_cell(cell, cells.argument)?,
-                        cells.argument,
-                    )?);
+                    values.push(Self::materialize_cell(cell, cells.argument)?);
                 }
                 Ok(values)
             }
@@ -693,19 +727,11 @@ impl<'source, T, P, D: SequenceMaterializer<'source, T, P>>
                     D::retained(values.next().expect("prepared sequence keeps its length"))
                 })
             }
-            SequenceState::Borrowed(cells) => {
-                scope
-                    .scratch()
-                    .collect_copy(cells.grid.cells().len(), |index| {
-                        D::borrowed(
-                            super::raw::checked_grid_cell(
-                                &cells.grid.cells()[index],
-                                cells.argument,
-                            )?,
-                            cells.argument,
-                        )
-                    })
-            }
+            SequenceState::Borrowed(cells) => scope
+                .scratch()
+                .collect_copy(cells.grid.cells().len(), |index| {
+                    Self::materialize_cell(&cells.grid.cells()[index], cells.argument)
+                }),
         }
     }
 }
@@ -834,12 +860,20 @@ pub trait ExcelParameter<'call, M: InputMode>:
     ) -> XllResult<Self>;
 
     #[inline(always)]
-    fn decode_plain_numeric_cell(
-        _number: f64,
-        _argument: &'static str,
-        _identity: &mut M::Identity,
-    ) -> Option<XllResult<Self>> {
+    fn numeric_value(_number: f64, _argument: &'static str) -> Option<XllResult<Self>> {
         None
+    }
+
+    #[inline(always)]
+    fn decode_plain_numeric_cell(
+        number: f64,
+        argument: &'static str,
+        identity: &mut M::Identity,
+    ) -> Option<XllResult<Self>> {
+        // Only record a presence tag once we know the entire wrapped type
+        // accepts this shortcut. Unsupported types return None without writes.
+        Self::numeric_value(number, argument)
+            .map(|decoded| decoded.inspect(|value| value.encode_decoded(identity)))
     }
 
     fn encode_decoded(&self, identity: &mut M::Identity);
@@ -892,11 +926,7 @@ impl<'call, T: FromExcel<'call>> ExcelParameter<'call, PlainInputMode> for T {
     }
 
     #[inline(always)]
-    fn decode_plain_numeric_cell(
-        number: f64,
-        argument: &'static str,
-        _: &mut (),
-    ) -> Option<XllResult<Self>> {
+    fn numeric_value(number: f64, argument: &'static str) -> Option<XllResult<Self>> {
         T::__decode_plain_numeric_cell(number, argument)
     }
 
@@ -987,6 +1017,12 @@ where
         elements.materialize_borrowed(scope)
     }
 
+    #[inline(always)]
+    fn numeric_value(number: f64, argument: &'static str) -> Option<XllResult<Self>> {
+        T::__decode_plain_numeric_cell(number, argument)
+    }
+
+    #[inline]
     fn encode_decoded(&self, identity: &mut InputIdentityEncoder) {
         self.encode_input_identity(identity);
     }

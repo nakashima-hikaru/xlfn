@@ -1006,9 +1006,7 @@ where
     if T::borrowed_elements() {
         // Resource-free built-ins need validation and identity here, but no
         // transient tree of PreparedArgument wrappers for every cell.
-        cells.borrowed_wrapped::<_, _, _, RETAINED_BUDGET>(|value, argument| {
-            T::decode(value, argument, context, identity).map(drop)
-        })
+        cells.borrowed_wrapped::<T, M, RETAINED_BUDGET>(context, identity)
     } else {
         cells.retain(|value, argument| T::prepare_element(value, argument, context, identity))
     }
@@ -1029,6 +1027,10 @@ where
     type ParameterKind = T::ParameterKind;
     fn borrowed_elements() -> bool {
         T::borrowed_elements()
+    }
+    #[inline]
+    fn numeric_value(number: f64, argument: &'static str) -> Option<XllResult<Self>> {
+        T::numeric_value(number, argument).map(|value| value.map(Self::Value))
     }
     fn decode_borrowed_element(
         value: XlValueRef<'call>,
@@ -1175,6 +1177,10 @@ where
     type ParameterKind = T::ParameterKind;
     fn borrowed_elements() -> bool {
         T::borrowed_elements()
+    }
+    #[inline]
+    fn numeric_value(number: f64, argument: &'static str) -> Option<XllResult<Self>> {
+        T::numeric_value(number, argument).map(|value| value.map(Some))
     }
     fn decode_borrowed_element(
         value: XlValueRef<'call>,
@@ -1795,6 +1801,11 @@ where
 }
 
 impl<'call> FromExcel<'call> for ExcelCellValue {
+    #[inline]
+    fn __decode_plain_numeric_cell(number: f64, argument: &'static str) -> Option<XllResult<Self>> {
+        Some(validate_finite_number(number, argument).map(Self::Number))
+    }
+
     fn from_excel(
         value: XlValueRef<'call>,
         argument: crate::value::ArgumentName,
@@ -1857,6 +1868,11 @@ fn decode_cell_ref<'call>(
 }
 
 impl<'call> FromExcel<'call> for ExcelCellRef<'call> {
+    #[inline]
+    fn __decode_plain_numeric_cell(number: f64, argument: &'static str) -> Option<XllResult<Self>> {
+        Some(validate_finite_number(number, argument).map(Self::Number))
+    }
+
     fn from_excel(
         value: XlValueRef<'call>,
         argument: crate::value::ArgumentName,
@@ -1940,6 +1956,7 @@ impl<'call> PreparedExcelValueRef<'call> {
 }
 
 // Match ExcelCellValue's semantic tags without allocating.
+#[inline]
 fn validate_dynamic_cell<M: InputMode>(
     value: XlValueRef<'_>,
     argument: &'static str,
@@ -1947,7 +1964,10 @@ fn validate_dynamic_cell<M: InputMode>(
 ) -> XllResult<()> {
     match value.value_type() {
         XlValueType::Number | XlValueType::Integer => {
-            let number = f64::from_excel(value, argument.into())?;
+            let number = match raw::plain_numeric_grid_cell(value.raw) {
+                Some(number) => validate_finite_number(number, argument)?,
+                None => f64::from_excel(value, argument.into())?,
+            };
             M::tag(identity, 1);
             M::f64(identity, number);
         }
@@ -2411,6 +2431,17 @@ impl IntoExcel for ExcelSerialDate {
     }
 }
 
+fn write_text_cells<T: std::borrow::Borrow<XlStr>, S: output::ExcelCellSink>(
+    values: Vec<T>,
+    sink: &mut S,
+) -> XllResult<()> {
+    sink.reserve_xl_strings(values.iter().map(|value| value.borrow().len()));
+    for value in values {
+        sink.push_xl_str(value.borrow())?;
+    }
+    Ok(())
+}
+
 impl IntoExcel for XlString {
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         Ok(ExcelCellOutput::String(self))
@@ -2418,6 +2449,10 @@ impl IntoExcel for XlString {
 
     fn write_into<S: output::ExcelCellSink>(self, sink: &mut S) -> XllResult<()> {
         sink.push_xl_str(self.as_xl_str())
+    }
+
+    fn write_vec_into<S: output::ExcelCellSink>(values: Vec<Self>, sink: &mut S) -> XllResult<()> {
+        write_text_cells(values, sink)
     }
 }
 
@@ -2429,6 +2464,10 @@ impl IntoExcel for &XlStr {
     fn write_into<S: output::ExcelCellSink>(self, sink: &mut S) -> XllResult<()> {
         sink.push_xl_str(self)
     }
+
+    fn write_vec_into<S: output::ExcelCellSink>(values: Vec<Self>, sink: &mut S) -> XllResult<()> {
+        write_text_cells(values, sink)
+    }
 }
 
 impl IntoExcel for std::borrow::Cow<'_, XlStr> {
@@ -2438,6 +2477,10 @@ impl IntoExcel for std::borrow::Cow<'_, XlStr> {
 
     fn write_into<S: output::ExcelCellSink>(self, sink: &mut S) -> XllResult<()> {
         sink.push_xl_str(self.as_ref())
+    }
+
+    fn write_vec_into<S: output::ExcelCellSink>(values: Vec<Self>, sink: &mut S) -> XllResult<()> {
+        write_text_cells(values, sink)
     }
 }
 

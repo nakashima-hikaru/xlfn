@@ -1989,6 +1989,12 @@ mod tests {
             |_, _| panic!("sealed admission must reject before execution"),
         );
         assert_eq!(rejected, closing_error_pointer());
+        let mut ran = false;
+        let fp = udf_boundary_numeric_named(runtime, "fp", "FP", |_, _| {
+            ran = true;
+            numeric::NumericArrayOutput::from_f64(1, 1, &[4.0])
+        });
+        assert!(fp.is_null() && !ran);
         assert!(runtime.returns_are_quiescent());
         resume_tx.send(()).unwrap();
         assert_eq!(admitted.join().unwrap(), xlfn_sys::XLTYPE_NUM);
@@ -2030,13 +2036,6 @@ mod tests {
             numeric::NumericArrayOutput::from_f64(1, 1, &[4.0])
         });
         assert!(!fp.is_null());
-        runtime.seal_return_admission_for_test();
-        let mut ran = false;
-        let fp = udf_boundary_numeric_named(runtime, "fp", "FP", |_, _| {
-            ran = true;
-            numeric::NumericArrayOutput::from_f64(1, 1, &[4.0])
-        });
-        assert!(fp.is_null() && !ran);
         assert_eq!(crate::boundary::host::host_auto_remove(runtime), 1);
     }
 
