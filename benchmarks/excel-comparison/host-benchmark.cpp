@@ -23,7 +23,7 @@ struct Oper {
 };
 static_assert(offsetof(Oper, type) == 24 && sizeof(Oper) == 32);
 constexpr unsigned kNum = 1, kStr = 2, kBool = 4, kNil = 256, kInt = 2048;
-struct Registration { std::wstring proc, type; };
+struct Registration { std::wstring proc, type; double id; };
 static std::map<std::wstring, Registration> registrations;
 static std::mutex reg_mutex;
 static std::wstring dll_path;
@@ -85,8 +85,18 @@ extern "C" __declspec(dllexport) int WINAPI MdCallBack12(
         auto type = str(args[2]);
         if (name.empty() || proc.empty() || type.empty()) return 8;
         std::lock_guard lock(reg_mutex);
-        registrations[name] = {proc, type};
-        number(result, next_id++);
+        double id = next_id++;
+        registrations[name] = {proc, type, id};
+        number(result, id);
+        return 0;
+    }
+    case 257: { // xlfEvaluate: only the synthetic host's registration namespace
+        if (count != 1 || !args || kind(args[0]) != kStr) return 8;
+        auto name = str(args[0]);
+        std::lock_guard lock(reg_mutex);
+        auto it = registrations.find(name);
+        if (it == registrations.end()) integer(result, 29, 16); // #NAME?
+        else number(result, it->second.id);
         return 0;
     }
     case 201: // xlfUnregister

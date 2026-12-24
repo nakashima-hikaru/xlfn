@@ -223,3 +223,46 @@ This is an experimental scalar-boundary probe, not Excel: it omits the
 worksheet calculation engine, coercion, COM application object, async and RTD.
 No cross-implementation ratio is meaningful unless both registered exports
 actually execute and pass the same checksum.
+
+### Observed Windows CI results (without Excel)
+
+[Run #707](https://github.com/nakashima-hikaru/xlfn/actions/runs/51567356229)
+measured the verified XLLs at merge commit `496e607a81cfa6920ba9bea09b2f759c97513fe6`
+on Windows Server 2025 (AMD64 Family 25 Model 17 Stepping 1). All 11 OS-loader
+samples per image were recorded after warming the file cache. No outliers
+were removed. File sizes exclude PDBs and external runtimes.
+
+| XLL | File bytes | Median load (ms) | Min–max (ms) |
+| --- | ---: | ---: | ---: |
+| excel_dna/benchmark.xll | 6,713,344 | 2.384 | 2.280–93.939 |
+| excel_dna/registration-10.xll | 6,720,000 | 2.462 | 2.291–2.714 |
+| excel_dna/registration-100.xll | 6,750,720 | 2.366 | 2.322–2.583 |
+| excel_dna/registration-1000.xll | 7,031,808 | 2.375 | 2.286–171.296 |
+| excel_dna/registration-5000.xll | 8,413,184 | 2.469 | 2.347–2.823 |
+| excel_dna_managed/benchmark.xll | 1,171,456 | 2.381 | 2.246–3.057 |
+| xlfn/benchmark.xll | 2,606,592 | 0.989 | 0.923–1.136 |
+| xlfn/registration-10.xll | 2,642,944 | 0.966 | 0.906–1.047 |
+| xlfn/registration-100.xll | 2,790,400 | 1.022 | 0.945–1.156 |
+| xlfn/registration-1000.xll | 4,545,024 | 1.064 | 1.008–1.213 |
+| xlfn/registration-5000.xll | 12,355,584 | 1.452 | 1.360–2.470 |
+
+Actual registered scalar boundary, `BENCH.ID` (ns/call), from the same runner:
+three independent processes per implementation, 1,024 per-value correctness
+checks followed by 100,000 warmup calls, eleven 1,000,000-call timed batches
+per process. Each batch validates the checksum after the timer.
+
+| Implementation | Registered ABI | Timed samples | Median (ns) | Min–max (ns) |
+| --- | --- | ---: | ---: | ---: |
+| xlfn | unavailable | 0 | — | — |
+| excel_dna | QE$ | 33 | 772.82 | 757.53–834.27 |
+| excel_dna_managed | QE$ | 33 | 30.97 | 30.49–32.37 |
+
+The xlfn host probe stopped at its registration-name lookup (`xlfEvaluate`)
+because that callback was not yet implemented in the synthetic host; this is
+not a failure of xlfn in real Excel. No xlfn scalar comparison ratio can be
+inferred from this run. NativeAOT and managed both actually registered and
+executed the same scalar fixture, including its return ABI handling. The
+large difference is an observation for these exact packaged versions, not
+a general JIT-versus-AOT result; wrapper generation and runtime execution
+paths differ. The next host revision implements the registration namespace
+lookup, consistent with the xlfn test host, and repeats the comparison.
