@@ -470,6 +470,13 @@ fn main() {
             || mixed.run_borrowed_mixed_cells(),
         );
         if !cfg!(feature = "refinement") {
+            if cells == 1_000 {
+                assert_eq!(
+                    borrowed,
+                    Counts::default(),
+                    "warm borrowed mixed cells must reuse scratch"
+                );
+            }
             assert!(
                 borrowed.allocations + borrowed.reallocations
                     < owned.allocations + owned.reallocations,
@@ -500,21 +507,26 @@ fn main() {
                 prepared.requested_bytes <= 16 * 1024 * ARRAY_OUTPUT_CALLS,
                 "warm numeric MatrixRef preparation must use only the hash workspace",
             );
-            assert_eq!(
-                materialized.allocations,
-                prepared.allocations + ARRAY_OUTPUT_CALLS
-            );
-            assert_eq!(
-                materialized.deallocations,
-                prepared.deallocations + ARRAY_OUTPUT_CALLS,
-            );
-            assert_eq!(materialized.reallocations, prepared.reallocations);
-            assert!(
-                materialized.requested_bytes
-                    >= prepared.requested_bytes
-                        + ARRAY_OUTPUT_CALLS * cells * std::mem::size_of::<f64>(),
-                "preparation must avoid the typed numeric scratch buffer",
-            );
+            if cells == 1_000 {
+                // The resident call has warmed its one bounded TLS loan.
+                assert_eq!(materialized, prepared);
+            } else {
+                // An oversized worksheet buffer is deliberately not retained.
+                assert_eq!(
+                    materialized.allocations,
+                    prepared.allocations + ARRAY_OUTPUT_CALLS
+                );
+                assert_eq!(
+                    materialized.deallocations,
+                    prepared.deallocations + ARRAY_OUTPUT_CALLS
+                );
+                assert_eq!(materialized.reallocations, prepared.reallocations);
+                assert!(
+                    materialized.requested_bytes
+                        >= prepared.requested_bytes
+                            + ARRAY_OUTPUT_CALLS * cells * std::mem::size_of::<f64>()
+                );
+            }
         }
     }
 
