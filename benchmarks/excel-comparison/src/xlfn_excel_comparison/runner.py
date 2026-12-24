@@ -1600,7 +1600,12 @@ def execute(session: ExcelSession, case: Case, repeat: int) -> dict[str, Any]:
     raise ValueError(case.key)
 
 
+MANAGED_CASES = frozenset(("S01", "S02", "S03", "S04", "S05", "P01", "P02", "C03", "W03", "L02"))
+
+
 def artifact(root: Path, implementation: str, case: Case) -> Path:
+    if implementation == "excel_dna_managed" and case.id not in MANAGED_CASES:
+        raise ValueError(f"{case.id} is not supported by the managed scalar fixture")
     filename = (
         f"registration-{case.params['registrations']}.xll" if case.id == "C02" else "benchmark.xll"
     )
@@ -1805,9 +1810,17 @@ def run_suite(
         raise ValueError(f"{out} already contains results; choose a new --out or pass --append")
     out.parent.mkdir(parents=True, exist_ok=True)
     errors = 0
-    implementations = [implementation] if implementation else ["xlfn", "excel_dna"]
+    implementations = (
+        [implementation] if implementation else ["xlfn", "excel_dna", "excel_dna_managed"]
+    )
     for case in selected:
         for impl in implementations:
+            if (
+                impl == "excel_dna_managed"
+                and case.id not in MANAGED_CASES
+                and implementation is None
+            ):
+                continue
             if (
                 (case.id.startswith("N") or case.id == "M06")
                 and impl == "excel_dna"

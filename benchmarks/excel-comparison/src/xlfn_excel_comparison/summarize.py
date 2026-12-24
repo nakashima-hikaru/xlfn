@@ -173,6 +173,25 @@ def summarize(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         base["metrics"]["p50_s"] / record["metrics"]["p50_s"]
                     )
         pairs.append(row)
+    managed = [r for r in records if r["implementation"] == "excel_dna_managed"]
+    if managed:
+        comparison = summarize(
+            [r for r in records if r["implementation"] == "xlfn"]
+            + [dict(r, implementation="excel_dna") for r in managed]
+        )
+        managed_keys = {(r["id"], r["variant"]) for r in managed}
+        by_key = {(r["id"], r["variant"]): r for r in comparison}
+        for row in pairs:
+            key = (row["id"], row["variant"])
+            if key in managed_keys:
+                other = by_key[key]
+                row.update(
+                    excel_dna_managed_status=other["excel_dna_status"],
+                    excel_dna_managed_value=other["excel_dna_value"],
+                    xlfn_vs_managed_advantage_ratio=other["xlfn_advantage_ratio"],
+                    managed_comparable=other["comparable"],
+                    managed_reason=other["reason"],
+                )
     return pairs
 
 

@@ -1,14 +1,14 @@
 # Excel comparison benchmark
 
 This suite runs matching worksheet workloads in separate Excel processes with
-xlfn or Excel-DNA loaded. It writes one JSON record per case and a paired CSV.
+xlfn, Excel-DNA NativeAOT or managed Excel-DNA loaded. It writes one JSON record per case and a paired CSV.
 Running it requires **64-bit Excel for Windows with dynamic arrays**, Python
 3.15, `pywin32`, and `psutil` (provided by the uv commands below). CI builds and checks the fixtures; it does not
 run Excel. The `smoke` profile checks the harness, while `full` supplies the
 comparison workloads.
 
 Results depend on the Excel build and machine. Keep generated measurements
-outside version control. Compare both implementations on the
+outside version control. Compare the implementations on the
 same computer, Excel build, power mode, calculation settings, and trust settings.
 Repeat independent sessions and reverse implementation order when evaluating a
 performance change.
@@ -17,8 +17,8 @@ performance change.
 
 The [XLL workflow](../../.github/workflows/excel-comparison-xll.yml) builds x86_64
 xlfn and Excel-DNA NativeAOT XLLs for the same commit. Its
-`excel-comparison-x86_64` artifact contains a baseline and four registration
-variants per implementation, matching baseline PDBs, and a SHA-256 manifest.
+`excel-comparison-x86_64` artifact contains the baseline and four registration variants for xlfn and NativeAOT, a
+managed scalar baseline, matching native baseline PDBs, and a SHA-256 manifest.
 A second job downloads and verifies the artifact.
 
 From this directory on the Windows Excel machine:
@@ -37,7 +37,7 @@ destination to avoid mixing artifacts. Its optional `-Repository OWNER/REPO`
 and `-Destination PATH` select another repository or destination; pass the same
 destination to `excel-comparison run --artifacts`.
 
-The runner verifies all ten XLL digests, PE architecture, artifact provenance,
+The runner verifies all eleven XLL digests, PE architecture, artifact provenance,
 and checkout commit before opening Excel. `--allow-commit-mismatch` permits a
 runner-only change compatible with older XLLs and records both revisions.
 Changes to fixture functions require fresh XLLs. Run from an interactive desktop
@@ -82,15 +82,14 @@ in separate processes. Excel-DNA uses its .NET 10 NativeAOT fixture. Its Task
 UDF delivery is RTD-backed, while xlfn uses native async. The comparison includes
 Excel's RTD throttle and does not isolate native async framework overhead.
 
-S05 uses the same registered `BENCH.ID` fixture and worksheet addition on both
+S05 uses the same registered `BENCH.ID` fixture and worksheet addition on all three
 add-ins. Independent cells read the corresponding value from column B; the
 chain starts at the same zero input but reads each previous output. Both produce
 the integer sequence 1 through N, which is checked outside the timed samples.
-Both configurations request one Excel calculation thread: this is a
+Both topologies request one Excel calculation thread: this is a
 dependency-topology comparison, not a multithreading or isolated UDF call
 benchmark. Formula setup, workbook creation, and marking the range dirty are
-outside the timer. This reuses the locked Excel-DNA NativeAOT fixture; it does
-not compare the managed Excel-DNA runtime or claim a measured result.
+outside the timer. This reuses the locked Excel-DNA NativeAOT fixture; and the same scalar source is shared with the managed fixture.
 
 ```powershell
 uv run --locked excel-comparison run --profile full --id S05 --repeat 10 --out ./results-dependencies.jsonl
@@ -163,3 +162,26 @@ crate timings, and MSVC linker pass timings. Compare growth relative to the
 zero-UDF case. The first build includes dependencies; use the Cargo report for
 the fixture crate alone. The map identifies public symbol locations, not
 exact sizes of private functions; use PE section sizes for total bytes.
+
+## Managed Excel-DNA
+
+CI also builds a packed x64 XLL with ordinary managed
+[ExcelDna.AddIn 1.9.0](https://www.nuget.org/packages/ExcelDna.AddIn/1.9.0)
+(exact version, exact Integration dependency), targeting .NET 8. Install the
+x64 .NET 8 Desktop Runtime on the Excel machine. Both C# projects compile
+the same scalar source. Supported cases: S01–S05, P01–P02, C03, W03, L02.
+All other cases remain xlfn vs NativeAOT only; no managed registration-scale,
+matrix, string, mixed, async or RTD measurements are claimed.
+
+```powershell
+uv run --locked excel-comparison run --id S01 --id S05 --id C03 --out results-managed.jsonl
+uv run --locked excel-comparison summarize results-managed.jsonl
+```
+
+Or select `--implementation excel_dna_managed` for a supported case. Use
+fresh CI artifacts; old two-fixture artifacts are incompatible. Scalar
+cases have the same warmup. C03 measures first worksheet invocation after
+XLL load and may include JIT; it is not whole-add-in startup (the managed
+fixture registers fewer functions). Versions and runtimes differ between
+NativeAOT and managed, so ratios do not isolate JIT. No Excel timings are
+included.

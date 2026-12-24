@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build xlfn and NativeAOT Excel-DNA XLLs
+    name: Build xlfn and both Excel-DNA XLLs
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -33,10 +33,12 @@ jobs:
           enable-cache: true
           cache-dependency-glob: benchmarks/excel-comparison/uv.lock
 
-      - name: Set up .NET 10
+      - name: Set up .NET 8 and .NET 10
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
-          dotnet-version: "10.0.404"
+          dotnet-version: |
+            8.0.x
+            10.0.404
 
       - name: Install x86_64 MSVC target
         shell: pwsh
@@ -72,7 +74,7 @@ jobs:
           dotnet run --project benchmarks/excel-comparison/control-tests/ControlTests.csproj --no-build -- emergency
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build xlfn and NativeAOT Excel-DNA fixtures
+      - name: Build xlfn and both Excel-DNA fixtures
         shell: pwsh
         run: ./benchmarks/excel-comparison/build.ps1
 

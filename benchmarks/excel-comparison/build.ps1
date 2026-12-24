@@ -57,3 +57,12 @@ foreach ($count in $counts) { Build-Pair $count "registration-$count.xll" }
 uv run --project $here --locked excel-comparison generate-registration 0
 if ($LASTEXITCODE -ne 0) { throw 'Could not restore baseline generated source' }
 Write-Host "Paired add-ins built in $artifactRoot"
+
+$managed = Join-Path $here 'excel_dna_managed\ManagedComparison.csproj'
+dotnet build $managed -c Release -p:ContinuousIntegrationBuild=true
+if ($LASTEXITCODE -ne 0) { throw 'Managed Excel-DNA build failed' }
+$packed = @(Get-ChildItem -LiteralPath (Join-Path $here 'excel_dna_managed\bin\Release') -Filter 'managed-benchmark-packed.xll' -Recurse -File)
+if ($packed.Count -ne 1) { throw 'Expected one packed managed x64 XLL' }
+$out = Join-Path $artifactRoot 'excel_dna_managed'
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+Copy-Item -LiteralPath $packed[0].FullName -Destination (Join-Path $out 'benchmark.xll') -Force
