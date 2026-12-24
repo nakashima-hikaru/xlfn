@@ -27,7 +27,7 @@ VERIFIED_RE = re.compile(r"verification results:: ([1-9]\d*) verified, 0 errors"
 def cpu_count() -> int:
     if hasattr(os, "sched_getaffinity"):
         return len(os.sched_getaffinity(0))
-    return getattr(os, "process_cpu_count", os.cpu_count)() or 1
+    return os.process_cpu_count() or 1
 
 
 def proof_entry(name: str) -> Path:
