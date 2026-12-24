@@ -19,10 +19,10 @@ fn miri_scratch_is_lazy_and_physical_calls_do_not_borrow_or_refill_tls() {
     }
     assert!(take_idle().is_none());
     let warm = CallScratch::new(true);
-    warm.collect_copy(32, |i| Ok(i)).unwrap();
+    warm.collect_copy(32, Ok).unwrap();
     drop(warm);
     let local = CallScratch::new(false);
-    local.collect_copy(16, |i| Ok(i)).unwrap();
+    local.collect_copy(16, Ok).unwrap();
     // Physical/unbranded scopes must leave owned TLS entirely untouched.
     assert!(take_idle().is_some());
     drop(local);
@@ -110,10 +110,45 @@ fn scratch_on_exiting_worker_is_independent_of_the_caller() {
 #[test]
 fn aggregate_scratch_budget_rejects_before_building_elements() {
     let scratch = CallScratch::new(false);
-    scratch.charge(MAX_CALL_SCRATCH_BYTES - 1).unwrap();
+    scratch.charged_arena(MAX_CALL_SCRATCH_BYTES - 1).unwrap();
     assert!(matches!(
         scratch.collect_copy::<u16>(1, |_| panic!("must reject before conversion")),
         Err(__err) if __err.is_overloaded()
     ));
     assert_eq!(scratch.allocated_bytes(), 0);
+}
+
+#[test]
+fn miri_scratch_checks_overflow_and_preserves_zero_sized_callbacks() {
+    let scratch = CallScratch::new(true);
+    let overflow = scratch.collect_copy::<u16>(usize::MAX, |_| unreachable!());
+    assert!(matches!(overflow, Err(error) if error.is_overloaded()));
+    assert!(LazyCell::get(&scratch.active).is_none());
+    let mut next = 0;
+    let result = scratch
+        .collect_copy(5, |i| {
+            assert_eq!(i, next);
+            next += 1;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!((result.len(), next), (5, 5));
+    assert_eq!(scratch.active.requested_bytes.get(), 0);
+}
+
+#[test]
+fn miri_scratch_short_and_overlong_fills_never_expose_uninitialized_storage() {
+    for count in [1, 3] {
+        let scratch = CallScratch::new(true);
+        let failed = std::panic::catch_unwind(|| {
+            let _ = scratch.fill_copy(2, |out| {
+                for i in 0..count {
+                    out.push(i);
+                }
+                Ok(())
+            });
+        });
+        assert!(failed.is_err());
+        assert_eq!(scratch.collect_copy(2, Ok).unwrap(), &[0, 1]);
+    }
 }

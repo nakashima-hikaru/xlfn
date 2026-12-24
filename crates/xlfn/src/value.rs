@@ -981,16 +981,19 @@ where
 {
     let cells = grid.cells();
     let mut budget = ArrayInputBudget::new::<T>(cells.len(), argument)?;
-    context.scratch().collect_copy(cells.len(), |index| {
-        let cell = &cells[index];
-        if let Some(number) = raw::plain_numeric_grid_cell(cell)
-            && let Some(decoded) = T::decode_plain_numeric_cell(number, argument, identity)
-        {
-            return decoded;
+    context.scratch().fill_copy(cells.len(), |out| {
+        for cell in cells {
+            if let Some(number) = raw::plain_numeric_grid_cell(cell)
+                && let Some(decoded) = T::decode_plain_numeric_cell(number, argument, identity)
+            {
+                out.push(decoded?);
+                continue;
+            }
+            let element = raw::checked_grid_cell(cell, argument)?;
+            budget.include(element)?;
+            out.push(T::decode(element, argument, context, identity)?);
         }
-        let element = raw::checked_grid_cell(cell, argument)?;
-        budget.include(element)?;
-        T::decode(element, argument, context, identity)
+        Ok(())
     })
 }
 

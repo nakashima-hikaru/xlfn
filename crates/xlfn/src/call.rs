@@ -74,13 +74,21 @@ impl CallScratch {
         }
     }
 
-    fn charge(&self, bytes: usize) -> XllResult<()> {
-        let total = (self.active.requested_bytes.get() as usize)
+    // Keep policy selection and LazyCell initialization out of the generic
+    // per-element conversion loop. The latter benefits from the caller's
+    // concrete element decoder; there is only one charge per slice.
+    #[inline(never)]
+    fn charged_arena(&self, bytes: usize) -> XllResult<&bumpalo::Bump> {
+        if bytes > MAX_CALL_SCRATCH_BYTES {
+            return Err(crate::XllError::OVERLOADED);
+        }
+        let active = LazyCell::force(&self.active);
+        let total = (active.requested_bytes.get() as usize)
             .checked_add(bytes)
             .filter(|&total| total <= MAX_CALL_SCRATCH_BYTES)
             .ok_or(crate::XllError::OVERLOADED)?;
-        self.active.requested_bytes.set(total as u32);
-        Ok(())
+        active.requested_bytes.set(total as u32);
+        Ok(&active.arena)
     }
 
     #[cfg(test)]
@@ -88,27 +96,57 @@ impl CallScratch {
         LazyCell::get(&self.active).map_or(0, |active| active.arena.allocated_bytes())
     }
 
+    #[inline(always)]
     pub(crate) fn collect_copy<T: Copy>(
         &self,
         len: usize,
         mut build: impl FnMut(usize) -> XllResult<T>,
     ) -> XllResult<&[T]> {
+        self.fill_copy(len, |out| {
+            for index in 0..len {
+                out.push(build(index)?);
+            }
+            Ok(())
+        })
+    }
+
+    #[inline(always)]
+    pub(crate) fn fill_copy<T: Copy>(
+        &self,
+        len: usize,
+        fill: impl FnOnce(&mut ScratchWriter<'_, T>) -> XllResult<()>,
+    ) -> XllResult<&[T]> {
         if len == 0 {
             return Ok(&[]);
         }
-        self.charge(
+        let arena = self.charged_arena(
             len.checked_mul(std::mem::size_of::<T>())
-                .filter(|&bytes| bytes <= MAX_CALL_SCRATCH_BYTES)
                 .ok_or(crate::XllError::OVERLOADED)?,
         )?;
-        let mut values = std::vec::Vec::new_in(BumpAllocator(&self.active.arena));
-        values
-            .try_reserve_exact(len)
+        let slots = arena
+            .try_alloc_slice_fill_with(len, |_| std::mem::MaybeUninit::<T>::uninit())
             .map_err(|_| crate::XllError::OVERLOADED)?;
-        for index in 0..len {
-            values.push(build(index)?);
-        }
-        Ok(values.leak())
+        let mut writer = ScratchWriter { slots, count: 0 };
+        fill(&mut writer)?;
+        assert_eq!(
+            writer.count, len,
+            "scratch fill must supply the requested length"
+        );
+        // SAFETY: push is the sole writer, advancing count only after writing
+        // the slot. No slice escapes an error, unwind or incomplete fill.
+        Ok(unsafe { writer.slots[..writer.count].assume_init_ref() })
+    }
+}
+
+pub(crate) struct ScratchWriter<'slots, T: Copy> {
+    slots: &'slots mut [std::mem::MaybeUninit<T>],
+    count: usize,
+}
+impl<T: Copy> ScratchWriter<'_, T> {
+    #[inline(always)]
+    pub(crate) fn push(&mut self, value: T) {
+        self.slots[self.count].write(value);
+        self.count += 1;
     }
 }
 
@@ -126,29 +164,6 @@ impl Drop for ActiveScratch {
             }
         }
     }
-}
-
-#[derive(Clone, Copy)]
-struct BumpAllocator<'a>(&'a bumpalo::Bump);
-
-// SAFETY: `BumpAllocator` delegates allocations to `bumpalo::Bump::try_alloc_layout`,
-// which returns memory valid for at least the arena's lifetime `'a`. `deallocate`
-// is a no-op; the arena is reset or freed only with exclusive access after
-// its call's borrowed slices have ceased to be accessible.
-unsafe impl std::alloc::Allocator for BumpAllocator<'_> {
-    #[inline]
-    fn allocate(
-        &self,
-        layout: std::alloc::Layout,
-    ) -> Result<std::ptr::NonNull<[u8]>, std::alloc::AllocError> {
-        self.0
-            .try_alloc_layout(layout)
-            .map(|ptr| std::ptr::NonNull::slice_from_raw_parts(ptr, layout.size()))
-            .map_err(|_| std::alloc::AllocError)
-    }
-
-    #[inline]
-    unsafe fn deallocate(&self, _ptr: std::ptr::NonNull<u8>, _layout: std::alloc::Layout) {}
 }
 
 #[cfg(feature = "handles")]
@@ -229,7 +244,10 @@ pub struct CallStorage<'brand, 'call> {
     scope: CallScope<'call>,
 }
 impl<'brand, 'call> CallStorage<'brand, 'call> {
-    fn new(reuse: bool) -> Self {
+    fn new() -> Self {
+        Self::with_scratch_policy(false)
+    }
+    fn with_scratch_policy(reuse: bool) -> Self {
         Self {
             #[cfg(feature = "handles")]
             handle_permits: GhostCell::new(HandlePermits::Empty),
@@ -299,7 +317,7 @@ pub fn with_branded_call_scope<R>(
     ) -> R,
 ) -> R {
     GhostToken::new(|token| {
-        let storage = CallStorage::new(false);
+        let storage = CallStorage::new();
         operation(&storage, token)
     })
 }
@@ -315,7 +333,7 @@ pub fn with_branded_call_scope_and_state<S, R>(
     ) -> R,
 ) -> R {
     GhostToken::new(|token| {
-        let storage = CallStorage::new(false);
+        let storage = CallStorage::new();
         operation(state, &storage, token)
     })
 }
@@ -355,7 +373,7 @@ pub(crate) fn with_excel_call_scope_and_call<A: crate::Addin, R>(
     ) -> R,
 ) -> R {
     GhostToken::new(|token| {
-        let storage = CallStorage::new(call.reuses_input_scratch());
+        let storage = CallStorage::with_scratch_policy(call.reuses_input_scratch());
         operation(call, &storage, token)
     })
 }
@@ -373,7 +391,7 @@ pub(crate) fn with_excel_callback_scope_and_call<A: crate::Addin, R>(
     ) -> R,
 ) -> R {
     GhostToken::new(|token| {
-        let storage = CallStorage::new(call.reuses_input_scratch());
+        let storage = CallStorage::with_scratch_policy(call.reuses_input_scratch());
         operation(call, &storage, token, callbacks)
     })
 }
