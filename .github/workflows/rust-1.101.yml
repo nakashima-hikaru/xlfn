@@ -1,10 +1,6 @@
 name: Rust 1.101 isolated codegen comparison
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'benchmarks/rust-1.101/compare.py'
-      - '.github/workflows/rust-1.101.yml'
 permissions:
   contents: read
 jobs:

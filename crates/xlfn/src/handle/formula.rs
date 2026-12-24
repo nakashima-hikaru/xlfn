@@ -36,22 +36,6 @@ fn fresh_inputs_with_counter(
     ))
 }
 
-#[cfg(test)]
-mod invocation_tests {
-    use super::*;
-
-    #[test]
-    fn fresh_identity_never_wraps_or_reuses_the_input_identity() {
-        let inputs = InputFingerprint::from_bytes([7; 32]);
-        let counter = AtomicU64::new(u64::MAX - 1);
-        let first = fresh_inputs_with_counter(inputs, &counter).unwrap();
-        assert_ne!(first, inputs);
-        assert!(fresh_inputs_with_counter(inputs, &counter).is_err());
-        assert!(fresh_inputs_with_counter(inputs, &counter).is_err());
-        assert_eq!(counter.load(Ordering::Relaxed), u64::MAX);
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct FormulaCaller {
     pub(crate) sheet_id: xlfn_sys::IDSHEET,
@@ -160,4 +144,20 @@ pub(crate) fn formula_revision_key(
     Ok(HandleTopicKey::Formula(FormulaRevisionKey::new(
         caller, udf_id, inputs,
     )))
+}
+
+#[cfg(test)]
+mod invocation_tests {
+    use super::*;
+
+    #[test]
+    fn fresh_identity_never_wraps_or_reuses_the_input_identity() {
+        let inputs = InputFingerprint::from_bytes([7; 32]);
+        let counter = AtomicU64::new(u64::MAX - 1);
+        let first = fresh_inputs_with_counter(inputs, &counter).unwrap();
+        assert_ne!(first, inputs);
+        assert!(fresh_inputs_with_counter(inputs, &counter).is_err());
+        assert!(fresh_inputs_with_counter(inputs, &counter).is_err());
+        assert_eq!(counter.load(Ordering::Relaxed), u64::MAX);
+    }
 }
