@@ -3,7 +3,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
     <ExcelDnaCreate32BitAddIn>false</ExcelDnaCreate32BitAddIn>
-    <ExcelDnaPack64BitXllName>managed-benchmark-packed.xll</ExcelDnaPack64BitXllName>
+    <ExcelDnaPack64BitXllName>managed-benchmark-packed</ExcelDnaPack64BitXllName>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
