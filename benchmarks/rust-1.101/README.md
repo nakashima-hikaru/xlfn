@@ -6,7 +6,7 @@ On one Windows 2025 x64 runner (AMD64 Family 25 Model 1), we compared the same
 source, lockfiles, release settings, and benchmark harness before touching any
 production code. **The compiler upgrade did not materially change the scalar
 boundary, but the 100,000-cell prepared-input benchmark got 46.6% slower.**
-None of the three isolated optimization hints fixed that trade-off.
+None of the three isolated optimization hints fixed that trade-off. The [conversion comparison](#a-smaller-finite-number-conversion-path) below reports the targeted change selected for this PR.
 
 | Rust / source / hint | Release XLL (bytes) | BENCH.ID (ns/call) | 100k XLOPER12 prepare+identity (µs) | Borrowed 16-byte key warm hit (ns) |
 |---|---:|---:|---:|---:|
@@ -70,3 +70,18 @@ A second [independent Windows run](https://github.com/nakashima-hikaru/xlfn/acti
 The identical-source 100k regression reproduced (+10.4% on this Intel runner; +46.6% on the earlier AMD runner). It did **not** reproduce for the contiguous FP12 fingerprint or validation in isolation, or for XLOPER12 plain ingress. The two byte-writer tweaks did not fix it; neither is enabled. The plain-ingress variation also shows how sensitive unrelated cases can be to binary layout. This experiment locates a slow workload; it does not establish a specific LLVM defect. In a supplementary cross-built Windows x64 release with the pure hashing backend, the two compilers emitted the same instructions for the scalar conversion closure and `f64::__prepare_elements` after normalizing symbols; the enclosing benchmark routine did change. This is not disassembly of the measured Windows Criterion binaries.
 
 [Second run, raw data](./results-windows-input.json). Reproduce with the same pinned host and `python benchmarks/rust-1.101/diagnose.py --host-checkout PATH_TO_PINNED_HOST --output input.json`.
+
+## A smaller finite-number conversion path
+
+A third [Windows run](https://github.com/nakashima-hikaru/xlfn/actions/runs/51687119699) compared explicit alternatives in the strided XLOPER12 conversion itself on Intel Family 6 Model 173. The selected change accepts an *unflagged, finite* numeric cell directly and outlines the existing general validation path. Flagged numbers, integer conversion, budget checks, nonfinite errors and the order of failing cells remain validated. No new unsafe block, staging buffer, or fingerprint encoding is involved. The one `#[inline(never)]` here belongs to that measured small helper; none of the trial `#[optimize]` attributes are in production.
+
+| Build | 100k prepared+identity (µs; range of four process medians) | 1k prepared+identity (µs) | Packed FP12 hash (µs) | Registered BENCH.ID (ns) |
+|---|---:|---:|---:|---:|
+| 1.100 baseline | 290.74 (281.16–325.58) | 4.28 | 99.00 | 75.24 |
+| 1.101 PR without fix | 409.69 (405.78–451.42) | 5.20 | 107.50 | 79.91 |
+| **1.101, separate finite and general paths** | **281.42 (281.04–282.12)** | **4.21** | 99.42 | 75.27 |
+| 1.101, pack full 256-value chunks | 594.79 (550.17–691.38) | 5.76 | 99.12 | 75.65 |
+
+The selected version reduced median time by 31.3% relative to the same 1.101 PR without the fix, returning the tested workload to the old baseline range. No size reduction: the release XLL still grew from 2,606,080 to 2,617,856 bytes across compiler versions. All variants returned matching input digests. These samples do not establish statistical equivalence, improvements for mixed grids, or that 1.101 is faster for general workloads. The compiler-only baseline shifts by CPU; do not pool these machines.
+
+[Conversion run, raw data](./results-windows-conversion.json). Use `diagnose.py --probe conversion` with the same host setup for the full comparison. Use `--probe verify` on a checkout containing the accepted change for a second end-to-end build of the actual PR tip, its pre-fix source and the 1.100 baseline.

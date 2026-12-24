@@ -64,7 +64,7 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("--host-checkout", required=True, type=Path)
     args.add_argument("--output", required=True, type=Path)
-    args.add_argument("--probe", choices=("buffer", "conversion"), default="buffer")
+    args.add_argument("--probe", choices=("buffer", "conversion", "verify"), default="buffer")
     ns = args.parse_args()
     here = Path(__file__).resolve().parent
     repo = here.parents[1]
@@ -82,6 +82,13 @@ def main():
             ("101-split-convert", PRODUCTION, "1.101.0", here / "split-convert.diff"),
             ("101-packed-convert", PRODUCTION, "1.101.0", here / "packed-convert.diff"),
         ]
+    if ns.probe == "verify":
+        head = compare.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True).stdout.strip()
+        variants = [
+            ("100-old", compare.BASE, "1.100.0", None),
+            ("101-no-fix", PRODUCTION, "1.101.0", None),
+            ("101-final", head, "1.101.0", None),
+        ]
     data = {"probe": ns.probe, "run_id": os.environ.get("GITHUB_RUN_ID"), "cpu": os.environ.get("PROCESSOR_IDENTIFIER"), "cases": CASES, "builds": {}, "rows": []}
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -94,8 +101,10 @@ def main():
                 info = build(root, tmp, tmp / label, compiler, patch)
                 data["builds"][label] = dict(info, commit=ref, compiler=compiler, patch=patch.name if patch else None)
             order = [v[0] for v in variants]
-            for i in range(len(order)):
-                for name in order[i:] + order[:i]:
+            rounds = len(order) * (2 if ns.probe == "verify" else 1)
+            for i in range(rounds):
+                offset = i % len(order)
+                for name in order[offset:] + order[:offset]:
                     dest = tmp / name
                     row = measure(dest / "argument_ingress.exe", tmp / f"bench-{i}-{name}", host, dest / "benchmark.xll")
                     if data["rows"] and data["rows"][0]["digest"] != row["digest"]:
