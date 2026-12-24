@@ -43,25 +43,34 @@ def measure(root: Path, repeats: int) -> dict:
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
     files = manifest["files"]
     paths = sorted(files)
-    samples = {name: [] for name in paths}
+    samples: dict[str, list[int]] = {name: [] for name in paths}
+    failures: dict[str, str] = {}
     for round_index in range(repeats + 1):
         # Warm the file/OS caches (round zero); rotate and reverse order.
         order = paths[round_index % len(paths) :] + paths[:round_index % len(paths)]
         if round_index % 2:
             order.reverse()
         for name in order:
+            if name in failures:
+                continue
             path = root / name
             if path.stat().st_size != files[name]["bytes"]:
                 raise ValueError(f"artifact size mismatch: {name}")
-            result = subprocess.run(
-                [sys.executable, __file__, "--worker", str(path)],
-                text=True,
-                capture_output=True,
-                timeout=30,
-                check=True,
-            )
-            if round_index:
-                samples[name].append(json.loads(result.stdout)["load_ns"])
+            try:
+                result = subprocess.run(
+                    [sys.executable, __file__, "--worker", str(path)],
+                    text=True,
+                    capture_output=True,
+                    timeout=30,
+                    check=True,
+                )
+                elapsed = int(json.loads(result.stdout)["load_ns"])
+                if round_index:
+                    samples[name].append(elapsed)
+            except subprocess.CalledProcessError as error:
+                failures[name] = f"exit {error.returncode}: {error.stderr}"
+            except subprocess.TimeoutExpired:
+                failures[name] = "loader process timed out"
     return {
         "scope": "LoadLibraryExW only, fresh process, warm file cache",
         "provenance": {key: manifest[key] for key in ("commit", "run_id", "run_attempt")},
@@ -72,9 +81,10 @@ def measure(root: Path, repeats: int) -> dict:
         "results": {
             name: {
                 "bytes": files[name]["bytes"],
-                "median_load_ns": statistics.median(values),
-                "min_load_ns": min(values),
-                "max_load_ns": max(values),
+                "median_load_ns": statistics.median(values) if name not in failures else None,
+                "min_load_ns": min(values) if name not in failures else None,
+                "max_load_ns": max(values) if name not in failures else None,
+                "error": failures.get(name),
                 "samples_ns": values,
             }
             for name, values in samples.items()
