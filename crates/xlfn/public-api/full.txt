@@ -1,4 +1,4 @@
-# nightly-2026-09-28; cargo-public-api 0.52.0; features=async-builtin,rtd,handles,cache,serde,jiff,blake3/pure
+# nightly-2026-11-10; cargo-public-api 0.52.0; features=async-builtin,rtd,handles,cache,serde,jiff,blake3/pure
 pub mod xlfn
 pub use xlfn::ExcelApiFailure
 pub use xlfn::ExcelApiFunction

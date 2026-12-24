@@ -1,4 +1,4 @@
-# nightly-2026-09-28; cargo-public-api 0.52.0; features=(none)
+# nightly-2026-11-10; cargo-public-api 0.52.0; features=(none)
 pub mod xlfn_engine::diagnostic_id
 #[repr(transparent)] pub struct xlfn_engine::diagnostic_id::DiagnosticId(_)
 impl xlfn_engine::diagnostic_id::DiagnosticId

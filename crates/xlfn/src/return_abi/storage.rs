@@ -18,7 +18,7 @@ use xlfn_sys::{XLOPER12, XLOPER12Value, XLTYPE_STR};
 pub(super) fn try_uninit_boxed_slice<T>(len: usize) -> XllResult<Box<[MaybeUninit<T>]>> {
     let layout = Layout::array::<MaybeUninit<T>>(len).map_err(|_| XllError::OVERLOADED)?;
     let allocation = Global.allocate(layout).map_err(|_| XllError::OVERLOADED)?;
-    let slice = NonNull::slice_from_raw_parts(allocation.cast(), len);
+    let slice = allocation.cast::<MaybeUninit<T>>().cast_slice(len);
     // SAFETY: Global supplied this owned allocation for the boxed slice's
     // exact layout. MaybeUninit permits any initialized or uninitialized bytes.
     Ok(unsafe { Box::from_non_null(slice) })
@@ -228,6 +228,20 @@ fn write_counted_utf16_units(source: &[u16], length: u16, units: &mut [MaybeUnin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn miri_boxed_slice_keeps_element_count_and_alignment() {
+        #[repr(align(64))]
+        struct Aligned;
+
+        let mut words = try_uninit_boxed_slice::<u32>(3).unwrap();
+        assert_eq!(words.len(), 3);
+        words[2].write(42);
+        assert!(try_uninit_boxed_slice::<u32>(0).unwrap().is_empty());
+        let zsts = try_uninit_boxed_slice::<Aligned>(7).unwrap();
+        assert_eq!(zsts.len(), 7);
+        assert!(zsts.as_ptr().is_aligned());
+    }
 
     #[test]
     fn boxed_slice_layout_overflow_is_recoverable() {

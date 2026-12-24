@@ -845,7 +845,11 @@ unsafe fn enter_return_free_operation(pointer: *mut XLOPER12) -> Option<ReturnFr
     if unsafe { (*pointer).xltype & XLBIT_DLL_FREE == 0 } {
         return None;
     }
-    let header = pointer.cast::<ReturnHeader>();
+    // Test the actual destination alignment only after classifying the root.
+    // An ordinary scalar need not satisfy ReturnHeader's layout.
+    let Some(header) = pointer.try_cast_aligned::<ReturnHeader>() else {
+        xlfn_common::invariant::fail_stop();
+    };
     // SAFETY: the caller supplies the exact live DLL-owned root, with no
     // concurrent readers. The free bit alone cannot establish that contract.
     let header = unsafe { &mut *header };

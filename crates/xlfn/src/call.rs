@@ -82,7 +82,7 @@ unsafe impl std::alloc::Allocator for BumpAllocator<'_> {
     ) -> Result<std::ptr::NonNull<[u8]>, std::alloc::AllocError> {
         self.0
             .try_alloc_layout(layout)
-            .map(|ptr| std::ptr::NonNull::slice_from_raw_parts(ptr, layout.size()))
+            .map(|ptr| ptr.cast_slice(layout.size()))
             .map_err(|_| std::alloc::AllocError)
     }
 
