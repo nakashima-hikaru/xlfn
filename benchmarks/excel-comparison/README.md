@@ -64,6 +64,7 @@ registration variant. Local artifacts are recorded as `local-unverified`.
 | IDs | Workload | Measurements |
 | --- | --- | --- |
 | S01–S04 | Identity, argument counts, CPU delay, periodic `#NUM!` | Recalculation distribution and throughput |
+| S05 | Matched independent cells and serial dependency chain | Paired recalculation latency on one calculation thread |
 | M01–M05 | Numeric input/output/copy, array shapes, mixed cell types | Recalculation per element, allocation observations |
 | M06 | Within-xlfn Q versus FP12 numeric returns | Balanced timing samples and full-spill validation |
 | T01–T03 | ASCII/Japanese input/output/copy | Recalculation per character |
@@ -80,6 +81,21 @@ The implementations use identical `BENCH.*` worksheet names and must be loaded
 in separate processes. Excel-DNA uses its .NET 10 NativeAOT fixture. Its Task
 UDF delivery is RTD-backed, while xlfn uses native async. The comparison includes
 Excel's RTD throttle and does not isolate native async framework overhead.
+
+S05 uses the same registered `BENCH.ID` fixture and worksheet addition on both
+add-ins. Independent cells read the corresponding value from column B; the
+chain starts at the same zero input but reads each previous output. Both produce
+the integer sequence 1 through N, which is checked outside the timed samples.
+Both configurations request one Excel calculation thread: this is a
+dependency-topology comparison, not a multithreading or isolated UDF call
+benchmark. Formula setup, workbook creation, and marking the range dirty are
+outside the timer. This reuses the locked Excel-DNA NativeAOT fixture; it does
+not compare the managed Excel-DNA runtime or claim a measured result.
+
+```powershell
+uv run --locked excel-comparison run --profile full --id S05 --repeat 10 --out ./results-dependencies.jsonl
+uv run --locked excel-comparison summarize ./results-dependencies.jsonl
+```
 
 Synchronous workloads use manual calculation. Async, RTD, and mixed workloads
 use automatic calculation so RTD completions can reach cells. Gated async cases

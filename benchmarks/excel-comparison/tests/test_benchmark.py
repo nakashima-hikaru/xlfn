@@ -55,6 +55,16 @@ class WorkloadTests(unittest.TestCase):
                 if case.id in ("A03", "A04", "A05"):
                     self.assertLessEqual(case.params["cells"], 4_096)
 
+    def test_dependency_topologies_share_outputs_and_calculation_settings(self) -> None:
+        pairs = [case for case in workloads.cases("smoke") if case.id == "S05"]
+        self.assertEqual([case.variant for case in pairs], ["independent-100", "chain-100"])
+        independent, chain = (case.params for case in pairs)
+        self.assertEqual(independent["threads"], chain["threads"])
+        self.assertEqual(independent["cells"], chain["cells"])
+        self.assertEqual(runner.formula("S05", 1, chain), "=BENCH.ID(B1+1)")
+        self.assertEqual(runner.formula("S05", 2, chain), "=BENCH.ID(A1+1)")
+        self.assertEqual(runner.formula("S05", 2, independent), "=BENCH.ID(B2+1)")
+
     def test_formulas_cover_scalar_text_async_rtd_and_native_abi(self) -> None:
         self.assertEqual(runner.formula("S01", 3, {"cells": 10}), "=BENCH.ID(3)")
         self.assertEqual(runner.formula("S02", 2, {"argc": 4}), "=BENCH.SUM4(2,3,4,5)")

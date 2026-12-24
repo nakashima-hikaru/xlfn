@@ -12,6 +12,7 @@ PRIMARY: dict[str, tuple[str, str]] = {
     "S02": ("ns_per_call", "lower"),
     "S03": ("p50_s", "lower"),
     "S04": ("calls_per_s", "higher"),
+    "S05": ("p50_s", "lower"),
     "M01": ("ns_per_element", "lower"),
     "M02": ("ns_per_element", "lower"),
     "M03": ("ns_per_element", "lower"),
