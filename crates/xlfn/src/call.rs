@@ -11,7 +11,7 @@ use crate::XllResult;
 #[cfg(feature = "handles")]
 use ghost_cell::GhostCell;
 use ghost_cell::GhostToken;
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, LazyCell};
 use std::marker::PhantomData;
 use std::panic::AssertUnwindSafe;
 
@@ -27,50 +27,65 @@ thread_local! {
     static IDLE_ARENA: Cell<Option<bumpalo::Bump>> = const { Cell::new(None) };
 }
 
-pub(crate) struct CallScratch {
-    arena: AssertUnwindSafe<OnceCell<bumpalo::Bump>>,
-    // A panic may leave a conservative charge, but cannot invalidate a borrow.
-    requested_bytes: AssertUnwindSafe<Cell<usize>>,
+// A u32 covers the entire logical budget on both supported pointer widths
+// and leaves the inactive/active policy within the call's existing stack budget.
+const _: () = assert!(MAX_CALL_SCRATCH_BYTES <= u32::MAX as usize);
+
+struct ActiveScratch {
+    arena: bumpalo::Bump,
+    requested_bytes: Cell<u32>,
     reuse: bool,
+}
+
+impl ActiveScratch {
+    fn new(reuse: bool) -> Self {
+        let arena = if reuse {
+            IDLE_ARENA
+                .try_with(Cell::take)
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+        } else {
+            bumpalo::Bump::new()
+        };
+        Self {
+            arena,
+            requested_bytes: Cell::new(0),
+            reuse,
+        }
+    }
+}
+
+pub(crate) struct CallScratch {
+    // The initializer cannot call user code. A conversion panic can leave a
+    // conservative charge but never invalidates a slice loaned to this call.
+    active: AssertUnwindSafe<LazyCell<ActiveScratch, fn() -> ActiveScratch>>,
 }
 
 impl CallScratch {
     fn new(reuse: bool) -> Self {
+        let init: fn() -> ActiveScratch = if reuse {
+            || ActiveScratch::new(true)
+        } else {
+            || ActiveScratch::new(false)
+        };
         Self {
-            arena: AssertUnwindSafe(OnceCell::new()),
-            requested_bytes: AssertUnwindSafe(Cell::new(0)),
-            reuse,
+            active: AssertUnwindSafe(LazyCell::new(init)),
         }
     }
 
-    fn arena(&self) -> &bumpalo::Bump {
-        self.arena.get_or_init(|| {
-            if self.reuse {
-                IDLE_ARENA
-                    .try_with(Cell::take)
-                    .ok()
-                    .flatten()
-                    .unwrap_or_default()
-            } else {
-                bumpalo::Bump::new()
-            }
-        })
-    }
-
     fn charge(&self, bytes: usize) -> XllResult<()> {
-        let total = self
-            .requested_bytes
-            .get()
+        let total = (self.active.requested_bytes.get() as usize)
             .checked_add(bytes)
             .filter(|&total| total <= MAX_CALL_SCRATCH_BYTES)
             .ok_or(crate::XllError::OVERLOADED)?;
-        self.requested_bytes.set(total);
+        self.active.requested_bytes.set(total as u32);
         Ok(())
     }
 
     #[cfg(test)]
     pub(crate) fn allocated_bytes(&self) -> usize {
-        self.arena.get().map_or(0, bumpalo::Bump::allocated_bytes)
+        LazyCell::get(&self.active).map_or(0, |active| active.arena.allocated_bytes())
     }
 
     pub(crate) fn collect_copy<T: Copy>(
@@ -78,14 +93,15 @@ impl CallScratch {
         len: usize,
         mut build: impl FnMut(usize) -> XllResult<T>,
     ) -> XllResult<&[T]> {
-        self.charge(
-            len.checked_mul(std::mem::size_of::<T>())
-                .ok_or(crate::XllError::OVERLOADED)?,
-        )?;
         if len == 0 {
             return Ok(&[]);
         }
-        let mut values = std::vec::Vec::new_in(BumpAllocator(self.arena()));
+        self.charge(
+            len.checked_mul(std::mem::size_of::<T>())
+                .filter(|&bytes| bytes <= MAX_CALL_SCRATCH_BYTES)
+                .ok_or(crate::XllError::OVERLOADED)?,
+        )?;
+        let mut values = std::vec::Vec::new_in(BumpAllocator(&self.active.arena));
         values
             .try_reserve_exact(len)
             .map_err(|_| crate::XllError::OVERLOADED)?;
@@ -96,15 +112,14 @@ impl CallScratch {
     }
 }
 
-impl Drop for CallScratch {
+impl Drop for ActiveScratch {
     fn drop(&mut self) {
-        if self.reuse
-            && let Some(mut arena) = self.arena.take()
-        {
+        if self.reuse {
             // Exclusive access: every slice and its call brand are gone. No
             // permit, charge, slice length, or initialized T crosses calls.
-            arena.reset();
-            if arena.allocated_bytes_including_metadata() <= MAX_IDLE_ARENA_BYTES {
+            self.arena.reset();
+            if self.arena.allocated_bytes_including_metadata() <= MAX_IDLE_ARENA_BYTES {
+                let arena = std::mem::take(&mut self.arena);
                 // Reentrant calls may return another idle arena; drop that
                 // outside TLS. During TLS teardown the closure drops ours.
                 let _ = IDLE_ARENA.try_with(|slot| slot.replace(Some(arena)));

@@ -1,4 +1,5 @@
 use super::*;
+
 fn take_idle() -> Option<bumpalo::Bump> {
     IDLE_ARENA.with(Cell::take)
 }
@@ -14,7 +15,7 @@ fn miri_scratch_is_lazy_and_physical_calls_do_not_borrow_or_refill_tls() {
                 .unwrap()
                 .is_empty()
         );
-        assert!(scratch.arena.get().is_none());
+        assert!(LazyCell::get(&scratch.active).is_none());
     }
     assert!(take_idle().is_none());
     let warm = CallScratch::new(true);
@@ -41,8 +42,8 @@ fn miri_scratch_nesting_does_not_reuse_a_live_slice_and_resets_the_charge() {
     assert_eq!(values, &[100, 101, 102, 103, 104, 105, 106, 107]);
     drop(outer);
     let next = CallScratch::new(true);
-    assert_eq!(next.requested_bytes.get(), 0);
-    assert!(next.arena().allocated_bytes() > 0);
+    assert_eq!(next.active.requested_bytes.get(), 0);
+    assert!(next.active.arena.allocated_bytes() > 0);
     assert!(take_idle().is_none());
 }
 
@@ -61,7 +62,7 @@ fn miri_scratch_error_and_unwind_return_the_loan_but_not_partial_values() {
     drop(errored);
     let result = std::panic::catch_unwind(|| {
         let scope = CallScratch::new(true);
-        assert!(scope.arena().allocated_bytes() > 0);
+        assert!(scope.active.arena.allocated_bytes() > 0);
         let _ = scope.collect_copy(16, |i| {
             assert_ne!(i, 3, "injected conversion panic");
             Ok(i)
@@ -69,7 +70,7 @@ fn miri_scratch_error_and_unwind_return_the_loan_but_not_partial_values() {
     });
     assert!(result.is_err());
     let next = CallScratch::new(true);
-    assert!(next.arena().allocated_bytes() > 0);
+    assert!(next.active.arena.allocated_bytes() > 0);
     assert_eq!(
         next.collect_copy(4, |i| Ok(100 + i)).unwrap(),
         &[100, 101, 102, 103]

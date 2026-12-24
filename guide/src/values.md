@@ -137,7 +137,7 @@ Neither borrowed view can escape the call or be an async argument.
 
 On a resident add-in, the first materialization can borrow one idle arena from
 the current thread. Nested calls still own separate arenas. Only the reset
-allocator is reusable, never Excel data or a borrowed view. At most 64 KiB
+allocator is reusable; no borrowed view or live value crosses calls. At most 64 KiB
 (including allocator metadata) is kept idle per thread; larger chunks are
 released. Scalar calls that do not need scratch never consult this cache.
 Physically unloadable add-ins use invocation-local storage instead, so a
