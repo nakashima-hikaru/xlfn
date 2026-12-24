@@ -47,7 +47,8 @@ def measure(root: Path, repeats: int) -> dict:
     failures: dict[str, str] = {}
     for round_index in range(repeats + 1):
         # Warm the file/OS caches (round zero); rotate and reverse order.
-        order = paths[round_index % len(paths) :] + paths[:round_index % len(paths)]
+        offset = round_index % len(paths)
+        order = paths[offset:] + paths[:offset]
         if round_index % 2:
             order.reverse()
         for name in order:
