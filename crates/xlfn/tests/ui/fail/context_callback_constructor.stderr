@@ -27,6 +27,8 @@ error[E0061]: this function takes 3 arguments but 2 arguments were supplied
 note: associated function defined here
  --> src/addin.rs
   |
+  | impl<A: Addin> MacroSheetContext<'_, A> {
+...
   |     pub(crate) fn new<'ctx>(
   |                   ^^^
 help: provide the argument

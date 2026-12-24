@@ -1,0 +1,701 @@
+{
+  "run_id": "51684390907",
+  "cpu": "Intel64 Family 6 Model 207 Stepping 2, GenuineIntel",
+  "cases": {
+    "xloper_prepare_identity": "argument_ingress/matrix_ref_f64_100k/prepare_identity",
+    "xloper_plain": "argument_ingress/matrix_ref_f64_100k/plain",
+    "xloper_1k": "argument_ingress/matrix_ref_f64_1k/prepare_identity",
+    "fp12_validate": "numeric_fingerprint_breakdown/10x10000/fp12_validate",
+    "fp12_hash": "numeric_fingerprint_breakdown/10x10000/fp12_fingerprint_reused_scratch",
+    "fp12_validate_hash": "numeric_fingerprint_breakdown/10x10000/fp12_validate_fingerprint"
+  },
+  "builds": {
+    "100-old": {
+      "bytes": 2606080,
+      "sha256": "94e1fbfd88c6b61e6c346e48d1179c49aeed1c688d99f1ed6ab78458be3671ea",
+      "commit": "c504e4969982aeb56e2f8c27b00ff665297d2c39",
+      "compiler": "1.100.0",
+      "patch": null
+    },
+    "101-old": {
+      "bytes": 2617856,
+      "sha256": "d4f2ded592b6ebbc2834a758948afdcdce3817ab13b6d561f15d2b7f971c2853",
+      "commit": "c504e4969982aeb56e2f8c27b00ff665297d2c39",
+      "compiler": "1.101.0",
+      "patch": null
+    },
+    "101-pr": {
+      "bytes": 2617856,
+      "sha256": "dd3a795f0f784f08010d0bb6901b4678e85eae6c77ddfca39bdf328a23027a43",
+      "commit": "4708f5777e31f08f8a710206c3573869dd0535ce",
+      "compiler": "1.101.0",
+      "patch": null
+    },
+    "101-force-inline": {
+      "bytes": 2617856,
+      "sha256": "dd3a795f0f784f08010d0bb6901b4678e85eae6c77ddfca39bdf328a23027a43",
+      "commit": "4708f5777e31f08f8a710206c3573869dd0535ce",
+      "compiler": "1.101.0",
+      "patch": "force-inline.diff"
+    },
+    "101-fill-block": {
+      "bytes": 2617856,
+      "sha256": "dd3a795f0f784f08010d0bb6901b4678e85eae6c77ddfca39bdf328a23027a43",
+      "commit": "4708f5777e31f08f8a710206c3573869dd0535ce",
+      "compiler": "1.101.0",
+      "patch": "fill-block.diff"
+    }
+  },
+  "rows": [
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 247463.88888888888,
+        "xloper_prepare_identity": 452444.66403162054,
+        "xloper_1k": 6223.295809881176,
+        "fp12_hash": 134847.2972972973,
+        "fp12_validate": 28844.082840236686,
+        "fp12_validate_hash": 164132.8961748634
+      },
+      "scalar_ns": [
+        105.53,
+        105.163,
+        105.603,
+        105.376,
+        105.303,
+        108.246,
+        105.293,
+        105.191,
+        105.102,
+        105.152,
+        105.409
+      ],
+      "variant": "100-old",
+      "round": 0
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 162985.79234972678,
+        "xloper_prepare_identity": 499144.375,
+        "xloper_1k": 7169.260869565217,
+        "fp12_hash": 134861.64383561644,
+        "fp12_validate": 29025.29411764706,
+        "fp12_validate_hash": 164511.77347242922
+      },
+      "scalar_ns": [
+        105.369,
+        105.267,
+        105.579,
+        105.25,
+        105.234,
+        105.438,
+        105.316,
+        105.659,
+        105.529,
+        105.287,
+        105.982
+      ],
+      "variant": "101-old",
+      "round": 0
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 164234.2105263158,
+        "xloper_prepare_identity": 498685.0,
+        "xloper_1k": 7177.63788968825,
+        "fp12_hash": 134873.385518591,
+        "fp12_validate": 29086.274509803923,
+        "fp12_validate_hash": 164950.81967213115
+      },
+      "scalar_ns": [
+        108.59,
+        105.254,
+        105.316,
+        105.294,
+        105.956,
+        108.537,
+        105.199,
+        105.441,
+        105.335,
+        105.446,
+        105.478
+      ],
+      "variant": "101-pr",
+      "round": 0
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 194260.93023255814,
+        "xloper_prepare_identity": 502253.3333333333,
+        "xloper_1k": 7225.972058575997,
+        "fp12_hash": 135757.43243243243,
+        "fp12_validate": 29233.527131782947,
+        "fp12_validate_hash": 164387.868852459
+      },
+      "scalar_ns": [
+        105.244,
+        105.432,
+        107.335,
+        105.213,
+        105.569,
+        105.177,
+        105.381,
+        108.269,
+        105.179,
+        105.288,
+        105.144
+      ],
+      "variant": "101-force-inline",
+      "round": 0
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 161653.69458128078,
+        "xloper_prepare_identity": 606489.4117647059,
+        "xloper_1k": 7993.98,
+        "fp12_hash": 135192.01474201476,
+        "fp12_validate": 29034.50980392157,
+        "fp12_validate_hash": 164619.8087431694
+      },
+      "scalar_ns": [
+        105.104,
+        105.333,
+        105.192,
+        105.385,
+        105.295,
+        105.858,
+        105.474,
+        105.182,
+        105.202,
+        105.32,
+        108.974
+      ],
+      "variant": "101-fill-block",
+      "round": 0
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 193873.83720930232,
+        "xloper_prepare_identity": 498894.28571428574,
+        "xloper_1k": 7138.908296943231,
+        "fp12_hash": 135750.0,
+        "fp12_validate": 29095.936698032507,
+        "fp12_validate_hash": 168065.306122449
+      },
+      "scalar_ns": [
+        105.121,
+        105.244,
+        112.018,
+        105.136,
+        105.288,
+        105.028,
+        105.044,
+        108.439,
+        105.934,
+        105.519,
+        105.242
+      ],
+      "variant": "101-old",
+      "round": 1
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 163044.06779661018,
+        "xloper_prepare_identity": 499782.3333333333,
+        "xloper_1k": 7202.258365275044,
+        "fp12_hash": 135086.48648648648,
+        "fp12_validate": 28922.09912536443,
+        "fp12_validate_hash": 164669.34426229508
+      },
+      "scalar_ns": [
+        106.183,
+        105.265,
+        105.39,
+        105.409,
+        105.506,
+        105.576,
+        105.183,
+        105.375,
+        105.429,
+        105.464,
+        105.489
+      ],
+      "variant": "101-pr",
+      "round": 1
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 164466.7857142857,
+        "xloper_prepare_identity": 499819.0,
+        "xloper_1k": 7210.621387283237,
+        "fp12_hash": 135126.18243243243,
+        "fp12_validate": 29261.242603550298,
+        "fp12_validate_hash": 164838.71374527112
+      },
+      "scalar_ns": [
+        105.78,
+        106.798,
+        105.757,
+        105.866,
+        105.938,
+        105.852,
+        109.061,
+        105.878,
+        105.785,
+        105.77,
+        105.654
+      ],
+      "variant": "101-force-inline",
+      "round": 1
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 164116.0606060606,
+        "xloper_prepare_identity": 609855.8823529412,
+        "xloper_1k": 8036.458333333333,
+        "fp12_hash": 134977.66666666666,
+        "fp12_validate": 29084.218289085547,
+        "fp12_validate_hash": 164620.0819672131
+      },
+      "scalar_ns": [
+        105.821,
+        105.966,
+        105.995,
+        105.87,
+        107.448,
+        105.754,
+        106.05,
+        105.737,
+        105.955,
+        106.987,
+        106.089
+      ],
+      "variant": "101-fill-block",
+      "round": 1
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 247658.88888888888,
+        "xloper_prepare_identity": 451498.1060606061,
+        "xloper_1k": 6177.4477447744775,
+        "fp12_hash": 135082.43243243243,
+        "fp12_validate": 29429.674556213016,
+        "fp12_validate_hash": 165039.83333333334
+      },
+      "scalar_ns": [
+        108.146,
+        105.911,
+        105.73,
+        106.879,
+        106.072,
+        106.118,
+        106.286,
+        105.909,
+        105.786,
+        106.142,
+        108.913
+      ],
+      "variant": "100-old",
+      "round": 1
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 161070.33333333334,
+        "xloper_prepare_identity": 494438.8888888889,
+        "xloper_1k": 7829.410993047357,
+        "fp12_hash": 135675.7985257985,
+        "fp12_validate": 29024.51895043732,
+        "fp12_validate_hash": 164307.4515648286
+      },
+      "scalar_ns": [
+        107.744,
+        107.49,
+        107.292,
+        107.159,
+        108.218,
+        107.374,
+        107.249,
+        107.312,
+        107.176,
+        108.192,
+        107.48
+      ],
+      "variant": "101-pr",
+      "round": 2
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 199921.69312169313,
+        "xloper_prepare_identity": 500271.4285714286,
+        "xloper_1k": 7201.222142343638,
+        "fp12_hash": 135621.04247104248,
+        "fp12_validate": 29548.96103896104,
+        "fp12_validate_hash": 164368.75
+      },
+      "scalar_ns": [
+        108.352,
+        105.261,
+        105.332,
+        105.309,
+        105.251,
+        107.294,
+        105.187,
+        105.328,
+        105.352,
+        105.897,
+        107.65
+      ],
+      "variant": "101-force-inline",
+      "round": 2
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 164421.6374269006,
+        "xloper_prepare_identity": 613274.5098039216,
+        "xloper_1k": 8029.946043165468,
+        "fp12_hash": 135120.74074074073,
+        "fp12_validate": 29055.19096288327,
+        "fp12_validate_hash": 164439.34426229508
+      },
+      "scalar_ns": [
+        105.342,
+        105.275,
+        105.311,
+        105.32,
+        105.272,
+        107.632,
+        105.193,
+        105.402,
+        105.37,
+        105.295,
+        105.607
+      ],
+      "variant": "101-fill-block",
+      "round": 2
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 246756.31313131313,
+        "xloper_prepare_identity": 451992.5324675325,
+        "xloper_1k": 6196.65990762645,
+        "fp12_hash": 134865.16516516518,
+        "fp12_validate": 29271.052631578947,
+        "fp12_validate_hash": 164021.11111111112
+      },
+      "scalar_ns": [
+        105.673,
+        105.371,
+        105.488,
+        105.358,
+        105.215,
+        105.541,
+        105.61,
+        105.401,
+        105.124,
+        105.321,
+        105.287
+      ],
+      "variant": "100-old",
+      "round": 2
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 196661.62790697673,
+        "xloper_prepare_identity": 498957.77777777775,
+        "xloper_1k": 7180.039739884393,
+        "fp12_hash": 135396.1187214612,
+        "fp12_validate": 29209.14247580914,
+        "fp12_validate_hash": 165665.24590163934
+      },
+      "scalar_ns": [
+        109.826,
+        110.013,
+        109.886,
+        112.53,
+        109.999,
+        110.243,
+        110.156,
+        109.977,
+        111.085,
+        109.769,
+        109.862
+      ],
+      "variant": "101-old",
+      "round": 2
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 162403.33333333334,
+        "xloper_prepare_identity": 501400.8333333333,
+        "xloper_1k": 7241.1208151382825,
+        "fp12_hash": 134808.96805896805,
+        "fp12_validate": 28889.085545722715,
+        "fp12_validate_hash": 163826.93208430914
+      },
+      "scalar_ns": [
+        106.075,
+        105.322,
+        105.356,
+        105.33,
+        105.577,
+        105.263,
+        105.075,
+        105.19,
+        105.288,
+        106.622,
+        105.488
+      ],
+      "variant": "101-force-inline",
+      "round": 3
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 194750.79365079364,
+        "xloper_prepare_identity": 606768.0672268907,
+        "xloper_1k": 7969.2,
+        "fp12_hash": 135094.93243243243,
+        "fp12_validate": 29187.816764132553,
+        "fp12_validate_hash": 164711.30952380953
+      },
+      "scalar_ns": [
+        105.864,
+        106.422,
+        105.757,
+        106.951,
+        105.891,
+        105.961,
+        106.111,
+        105.975,
+        108.561,
+        105.748,
+        105.787
+      ],
+      "variant": "101-fill-block",
+      "round": 3
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 248031.71296296295,
+        "xloper_prepare_identity": 451286.16600790515,
+        "xloper_1k": 6200.719791430514,
+        "fp12_hash": 135398.08219178082,
+        "fp12_validate": 28971.014492753624,
+        "fp12_validate_hash": 164300.0
+      },
+      "scalar_ns": [
+        105.374,
+        105.295,
+        105.394,
+        105.163,
+        105.777,
+        106.061,
+        105.328,
+        105.524,
+        105.185,
+        108.983,
+        105.272
+      ],
+      "variant": "100-old",
+      "round": 3
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 196188.29365079364,
+        "xloper_prepare_identity": 499954.28571428574,
+        "xloper_1k": 7195.317002881844,
+        "fp12_hash": 135111.35135135136,
+        "fp12_validate": 29234.22480620155,
+        "fp12_validate_hash": 163937.2619047619
+      },
+      "scalar_ns": [
+        108.389,
+        105.578,
+        105.29,
+        105.288,
+        105.199,
+        105.499,
+        107.379,
+        105.607,
+        105.788,
+        105.226,
+        105.277
+      ],
+      "variant": "101-old",
+      "round": 3
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 163820.030816641,
+        "xloper_prepare_identity": 502766.6666666667,
+        "xloper_1k": 7202.36204228984,
+        "fp12_hash": 134845.20547945207,
+        "fp12_validate": 28894.735647832993,
+        "fp12_validate_hash": 164892.59259259258
+      },
+      "scalar_ns": [
+        105.675,
+        105.32,
+        105.325,
+        105.595,
+        105.265,
+        105.377,
+        105.379,
+        106.214,
+        105.439,
+        105.582,
+        105.249
+      ],
+      "variant": "101-pr",
+      "round": 3
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 165270.41666666666,
+        "xloper_prepare_identity": 612840.1069518717,
+        "xloper_1k": 7970.279158140895,
+        "fp12_hash": 136397.2602739726,
+        "fp12_validate": 29389.92836072482,
+        "fp12_validate_hash": 165990.41666666666
+      },
+      "scalar_ns": [
+        106.205,
+        106.48,
+        106.333,
+        106.401,
+        106.046,
+        106.128,
+        107.38,
+        106.385,
+        106.293,
+        106.512,
+        105.966
+      ],
+      "variant": "101-fill-block",
+      "round": 4
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 249795.83333333334,
+        "xloper_prepare_identity": 456458.0808080808,
+        "xloper_1k": 6168.867574257426,
+        "fp12_hash": 135590.58219178082,
+        "fp12_validate": 29326.55588139459,
+        "fp12_validate_hash": 165473.18181818182
+      },
+      "scalar_ns": [
+        105.817,
+        105.95,
+        111.076,
+        105.782,
+        105.552,
+        105.783,
+        105.67,
+        108.45,
+        105.851,
+        105.804,
+        105.819
+      ],
+      "variant": "100-old",
+      "round": 4
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 197054.7619047619,
+        "xloper_prepare_identity": 503086.875,
+        "xloper_1k": 7183.381782945737,
+        "fp12_hash": 136586.301369863,
+        "fp12_validate": 29402.395082662144,
+        "fp12_validate_hash": 166378.41530054645
+      },
+      "scalar_ns": [
+        106.079,
+        106.339,
+        106.133,
+        106.889,
+        106.408,
+        106.545,
+        106.683,
+        106.324,
+        109.55,
+        106.126,
+        106.105
+      ],
+      "variant": "101-old",
+      "round": 4
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 163800.14124293785,
+        "xloper_prepare_identity": 502297.14285714284,
+        "xloper_1k": 7196.862102452052,
+        "fp12_hash": 135567.9060665362,
+        "fp12_validate": 28987.53698224852,
+        "fp12_validate_hash": 165465.33957845432
+      },
+      "scalar_ns": [
+        106.307,
+        106.156,
+        105.519,
+        105.758,
+        106.033,
+        105.775,
+        106.183,
+        106.052,
+        105.602,
+        105.716,
+        106.418
+      ],
+      "variant": "101-pr",
+      "round": 4
+    },
+    {
+      "digest": "fp12_identity_digest_100000 [ac, ea, 8e, 82, 1a, 1d, 2f, 69, 06, ce, ef, fc, e0, ec, e4, 7c, 35, 5b, ac, 55, f1, 45, 90, 4c, b7, cc, 56, f1, 63, 89, c9, 86]",
+      "criterion_ns": {
+        "xloper_plain": 164614.40886699507,
+        "xloper_prepare_identity": 502488.46153846156,
+        "xloper_1k": 7234.375,
+        "fp12_hash": 135017.80821917808,
+        "fp12_validate": 29444.15289925494,
+        "fp12_validate_hash": 164849.18032786885
+      },
+      "scalar_ns": [
+        108.775,
+        109.008,
+        110.312,
+        108.958,
+        109.253,
+        109.02,
+        109.721,
+        109.529,
+        109.442,
+        109.418,
+        109.171
+      ],
+      "variant": "101-force-inline",
+      "round": 4
+    }
+  ]
+}

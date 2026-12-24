@@ -54,3 +54,19 @@ separately at `060295f94b883f2844343f3013da7c5341abb452`, then run:
 ```powershell
 python benchmarks/rust-1.101/compare.py --host-checkout PATH_TO_PINNED_HOST --output rust-1.101.json
 ```
+
+## Isolating the 100k numerical-input regression
+
+A second [independent Windows run](https://github.com/nakashima-hikaru/xlfn/actions/runs/51684390907) used an Intel Family 6 Model 207 CPU. This is a within-run comparison, not a pool with the AMD run above. Five fresh processes per build (15 samples per Criterion estimate) used balanced order and verified matching numeric-input fingerprints and registered scalar returns. Times are median microseconds per **whole** call unless labeled ns.
+
+| Build | 100k XLOPER12 prepared+identity | 100k XLOPER12 plain | 1k prepared+identity | 100k FP12 validate | 100k packed fingerprint | 100k FP12 validate+fingerprint | Scalar ns |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1.100 identical main | 451.99 | 247.66 | 6.20 | 29.27 | 135.08 | 164.30 | 105.37 |
+| 1.101 identical main | 499.14 | 196.19 | 7.18 | 29.21 | 135.40 | 165.67 | 105.50 |
+| 1.101 proposed pointers (no scratch change) | 499.78 | 163.80 | 7.20 | 28.99 | 135.09 | 164.89 | 105.44 |
+| Same + force-inline existing writer | 501.40 | 164.61 | 7.23 | 29.26 | 135.13 | 164.39 | 105.33 |
+| Same + directly fill existing 4 KiB byte buffer | 609.86 | 164.42 | 7.99 | 29.08 | 135.12 | 164.62 | 105.96 |
+
+The identical-source 100k regression reproduced (+10.4% on this Intel runner; +46.6% on the earlier AMD runner). It did **not** reproduce for the contiguous FP12 fingerprint or validation in isolation, or for XLOPER12 plain ingress. The two byte-writer tweaks did not fix it; neither is enabled. The plain-ingress variation also shows how sensitive unrelated cases can be to binary layout. This experiment locates a slow workload; it does not establish a specific LLVM defect. In a supplementary cross-built Windows x64 release with the pure hashing backend, the two compilers emitted the same instructions for the scalar conversion closure and `f64::__prepare_elements` after normalizing symbols; the enclosing benchmark routine did change. This is not disassembly of the measured Windows Criterion binaries.
+
+[Second run, raw data](./results-windows-input.json). Reproduce with the same pinned host and `python benchmarks/rust-1.101/diagnose.py --host-checkout PATH_TO_PINNED_HOST --output input.json`.

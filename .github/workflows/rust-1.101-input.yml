@@ -1,10 +1,6 @@
 name: Rust 1.101 numeric-input attribution
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'benchmarks/rust-1.101/diagnose.py'
-      - '.github/workflows/rust-1.101-input.yml'
 permissions:
   contents: read
 jobs:

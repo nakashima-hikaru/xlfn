@@ -11,5 +11,7 @@ error[E0308]: mismatched types
 note: method defined here
  --> src/subscription/channel.rs
   |
+  | impl<T, D: RtdDeliveryPolicy> RtdSender<T, D> {
+...
   |     pub fn try_send_pending(&self, value: RtdPendingValue<T>) -> Result<(), RtdSendError<T>> {
   |            ^^^^^^^^^^^^^^^^

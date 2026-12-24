@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import statistics
 import subprocess
 import tempfile
@@ -17,6 +16,7 @@ import compare
 
 PRODUCTION = "4708f5777e31f08f8a710206c3573869dd0535ce"
 BACKEND = "crates/xlfn/src/input_identity/backend.rs"
+INPUT = "crates/xlfn/src/value/input.rs"
 CASES = {
     "xloper_prepare_identity": compare.INPUT,
     "xloper_plain": "argument_ingress/matrix_ref_f64_100k/plain",
@@ -35,7 +35,7 @@ def build(root, tmp, output, compiler, patch):
     if patch:
         # Check both the stream-equivalence matrix and partial iterator errors.
         compare.run(["cargo", f"+{compiler}", "test", "--profile", "release", "-p", "xlfn", "--locked", "--features", "handles", "--lib", "--target", compare.TARGET, "--", "input_identity::backend::tests"], cwd=root, env=env)
-        compare.run(["git", "-C", root, "restore", "--", BACKEND])
+        compare.run(["git", "-C", root, "restore", "--", BACKEND, INPUT])
     return info
 
 
@@ -64,6 +64,7 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("--host-checkout", required=True, type=Path)
     args.add_argument("--output", required=True, type=Path)
+    args.add_argument("--probe", choices=("buffer", "conversion"), default="buffer")
     ns = args.parse_args()
     here = Path(__file__).resolve().parent
     repo = here.parents[1]
@@ -74,7 +75,14 @@ def main():
         ("101-force-inline", PRODUCTION, "1.101.0", here / "force-inline.diff"),
         ("101-fill-block", PRODUCTION, "1.101.0", here / "fill-block.diff"),
     ]
-    data = {"run_id": os.environ.get("GITHUB_RUN_ID"), "cpu": os.environ.get("PROCESSOR_IDENTIFIER"), "cases": CASES, "builds": {}, "rows": []}
+    if ns.probe == "conversion":
+        variants = [
+            ("100-old", compare.BASE, "1.100.0", None),
+            ("101-pr", PRODUCTION, "1.101.0", None),
+            ("101-split-convert", PRODUCTION, "1.101.0", here / "split-convert.diff"),
+            ("101-packed-convert", PRODUCTION, "1.101.0", here / "packed-convert.diff"),
+        ]
+    data = {"probe": ns.probe, "run_id": os.environ.get("GITHUB_RUN_ID"), "cpu": os.environ.get("PROCESSOR_IDENTIFIER"), "cases": CASES, "builds": {}, "rows": []}
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         host = compare.compile_host(ns.host_checkout.resolve(), tmp)
