@@ -206,3 +206,20 @@ registration, marshaling, or worksheet call throughput. The managed fixture
 is a smaller registration set and requires the .NET desktop runtime for actual
 Excel usage; file sizes do not include an externally installed runtime.
 The matched registration variants compare only xlfn with NativeAOT.
+
+### Synthetic scalar host probe
+
+`measure-host.ps1 -Output host-results.json` compiles a minimal native test host
+exporting the Excel C API callback `MdCallBack12`. It attempts to open each
+of the real fixture XLLs, captures actual registration names and ABI codes,
+and invokes the registered `BENCH.ID` export only for recognized signatures.
+Each process warms up 100,000 calls, then records eleven 1-million-call
+samples; numerical checksums are validated and DLL-owned results freed as
+specified by the return flags. Three independently opened processes per
+implementation rotate their order. Unknown Excel callbacks return failure,
+not fake success. An unsuccessful open, timeout, unrecognized ABI, or
+incorrect return is preserved as an unsupported/failed probe without timings.
+This is an experimental scalar-boundary probe, not Excel: it omits the
+worksheet calculation engine, coercion, COM application object, async and RTD.
+No cross-implementation ratio is meaningful unless both registered exports
+actually execute and pass the same checksum.
