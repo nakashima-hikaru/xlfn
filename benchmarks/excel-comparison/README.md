@@ -185,3 +185,24 @@ XLL load and may include JIT; it is not whole-add-in startup (the managed
 fixture registers fewer functions). Versions and runtimes differ between
 NativeAOT and managed, so ratios do not isolate JIT. No Excel timings are
 included.
+
+## OS-loader benchmark (no Excel)
+
+The XLL workflow also runs `measure-loader.py` on the **same Windows runner**
+for all eleven verified production fixture images. Each sample starts a fresh
+Python process, times only `LoadLibraryExW` using the same search policy, checks
+the presence of `xlAutoOpen`, then exits. An unreported first round warms the
+OS file cache; subsequent rounds rotate and reverse implementation order.
+The unaggregated samples, min/median/max, image size, CPU, and CI provenance
+are recorded in the separate `excel-comparison-loader-results` artifact.
+
+```powershell
+uv run --locked python -B measure-loader.py --repeats 11
+```
+
+This measures actual Windows DLL mapping/loader initialization with a warm
+file cache, **not** Excel-DNA runtime startup, `xlAutoOpen`, function
+registration, marshaling, or worksheet call throughput. The managed fixture
+is a smaller registration set and requires the .NET desktop runtime for actual
+Excel usage; file sizes do not include an externally installed runtime.
+The matched registration variants compare only xlfn with NativeAOT.
