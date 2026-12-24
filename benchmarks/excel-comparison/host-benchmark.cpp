@@ -29,6 +29,8 @@ static std::mutex reg_mutex;
 static std::wstring dll_path;
 static std::vector<wchar_t> path_storage, version_storage{4, L'1', L'6', L'.', L'0'};
 static HWND window = nullptr;
+static HMODULE image = nullptr;
+static std::map<int, std::wstring> events;
 static double next_id = 1;
 
 static unsigned kind(const Oper* o) { return o ? o->type & 0xfff : 0; }
@@ -58,6 +60,23 @@ extern "C" __declspec(dllexport) int WINAPI MdCallBack12(
     case 0x4000: return 0; // xlFree: host strings have static lifetime
     case 0x4009: string(result, path_storage); return 0; // xlGetName
     case 0x4008: integer(result, static_cast<int>(reinterpret_cast<INT_PTR>(window))); return 0;
+    case 0x4011: { // xlEventRegister: record calculation handlers, no events are fired
+        // MSDN specifies procedure (string), event 1 or 2 (int), positive int result.
+        if (count != 2 || !args || kind(args[1]) != kInt) return 8;
+        auto proc = str(args[0]);
+        int event = args[1]->val.integer;
+        if (proc.empty() || (event != 1 && event != 2)) return 8;
+        std::string ascii;
+        for (auto ch : proc) {
+            if (ch > 127) return 8;
+            ascii.push_back(static_cast<char>(ch));
+        }
+        if (!image || !GetProcAddress(image, ascii.c_str())) return 8;
+        std::lock_guard lock(reg_mutex);
+        events[event] = proc;
+        integer(result, 1);
+        return 0;
+    }
     case 0x4012: integer(result, 0, kBool); return 0; // xlRunningOnCluster
     case 149: { // xlfRegister
         if (count < 4 || !args) return 4;
@@ -87,7 +106,11 @@ using AutoOpen = short (WINAPI*)();
 using AutoFree = void (WINAPI*)(Oper*);
 
 static FARPROC resolve(HMODULE module, const std::wstring& name) {
-    std::string ascii(name.begin(), name.end());
+    std::string ascii;
+    for (auto ch : name) {
+        if (ch > 127) return nullptr;
+        ascii.push_back(static_cast<char>(ch));
+    }
     return GetProcAddress(module, ascii.c_str());
 }
 
@@ -103,6 +126,9 @@ static void measure(const char* name, Call call) {
         const int rem = n % 1024;
         return double(n / 1024) * (1023 * 1024 / 2) + rem * (rem - 1) / 2;
     };
+    for (int i = 0; i < 1024; ++i) {
+        if (call(double(i)) != double(i)) throw std::runtime_error("invalid scalar result");
+    }
     if (batch(warm) != expected(warm)) throw std::runtime_error("invalid warmup checksum");
     std::cout << name;
     for (int i = 0; i < 11; ++i) {
@@ -127,6 +153,7 @@ int wmain(int argc, wchar_t** argv) {
         if (!window) throw std::runtime_error("cannot create hidden host window");
         auto module = LoadLibraryExW(dll_path.c_str(), nullptr, 0x1100);
         if (!module) throw std::runtime_error("cannot load actual XLL: " + std::to_string(GetLastError()));
+        image = module;
         auto open = reinterpret_cast<AutoOpen>(GetProcAddress(module, "xlAutoOpen"));
         if (!open || open() != 1) throw std::runtime_error("xlAutoOpen failed");
         if (!registrations.contains(L"BENCH.ID")) throw std::runtime_error("BENCH.ID not registered");
