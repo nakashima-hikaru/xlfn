@@ -6,8 +6,8 @@
 //! | --- | --- | --- |
 //! | [`ExcelError`] | worksheet values | The `#N/A`, `#VALUE!`, ... value a cell shows. Returning `Result<T, ExcelError>` is enough when no diagnostic text is needed. |
 //! | [`UdfError`] / [`UdfResult`] | application code | The default error of a worksheet function: a chosen [`ExcelError`], a message, and the original cause. |
-//! | [`XllError`] / [`XllResult`] | xlfn | Failures reported by xlfn itself: input conversion, value construction (shape, element count, date range), Excel callbacks, handles, RTD, lifecycle. Its [`XllErrorKind`](crate::error::XllErrorKind) classifies the failure. |
-//! | [`IntoXllError`](crate::error::IntoXllError) | application error types | Returning an application-specific error type from a worksheet function or lifecycle hook. |
+//! | [`XllError`] / [`XllResult`] | xlfn | Failures reported by xlfn itself: input conversion, value construction (shape, element count, date range), Excel callbacks, handles, RTD, lifecycle. Its [`XllErrorKind`] classifies the failure. |
+//! | [`IntoXllError`] | application error types | Returning an application-specific error type from a worksheet function or lifecycle hook. |
 //!
 //! xlfn APIs return [`XllResult`]. Inside a worksheet function returning
 //! [`UdfResult`], apply `?` to them directly: [`UdfError`] implements

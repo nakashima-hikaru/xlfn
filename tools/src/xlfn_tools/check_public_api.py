@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-TOOLCHAIN = "nightly-2026-09-28"
+TOOLCHAIN = "nightly-2026-11-10"
 PUBLIC_API_VERSION = "cargo-public-api 0.52.0"
 TARGETS = ("aarch64-apple-darwin", "x86_64-pc-windows-msvc")
 FEATURES = {"core": "", "full": "async-builtin,rtd,handles,cache,serde,jiff"}

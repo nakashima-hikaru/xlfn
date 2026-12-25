@@ -1,4 +1,4 @@
-# nightly-2026-09-28; cargo-public-api 0.52.0; features=async-builtin,rtd,handles,cache,serde,jiff,blake3/pure
+# nightly-2026-11-10; cargo-public-api 0.52.0; features=async-builtin,rtd,handles,cache,serde,jiff,blake3/pure
 pub mod xlfn
 pub use xlfn::ExcelApiFailure
 pub use xlfn::ExcelApiFunction
@@ -34,6 +34,7 @@ impl core::fmt::Debug for xlfn::addin::CleanupIssueKind
 pub fn xlfn::addin::CleanupIssueKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::addin::CleanupIssueKind
 impl core::marker::StructuralPartialEq for xlfn::addin::CleanupIssueKind
+impl core::marker::Forget for xlfn::addin::CleanupIssueKind
 impl core::marker::Freeze for xlfn::addin::CleanupIssueKind
 impl core::marker::Send for xlfn::addin::CleanupIssueKind
 impl core::marker::Sync for xlfn::addin::CleanupIssueKind
@@ -50,6 +51,7 @@ impl core::clone::Clone for xlfn::addin::BuildInfo
 pub fn xlfn::addin::BuildInfo::clone(&self) -> Self
 impl core::fmt::Debug for xlfn::addin::BuildInfo
 pub fn xlfn::addin::BuildInfo::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for xlfn::addin::BuildInfo
 impl core::marker::Freeze for xlfn::addin::BuildInfo
 impl core::marker::Send for xlfn::addin::BuildInfo
 impl core::marker::Sync for xlfn::addin::BuildInfo
@@ -60,6 +62,7 @@ impl core::panic::unwind_safe::UnwindSafe for xlfn::addin::BuildInfo
 pub struct xlfn::addin::CleanupReporter<'a>
 impl<'a> xlfn::addin::CleanupReporter<'a>
 pub fn xlfn::addin::CleanupReporter<'a>::warn(&mut self, &'static str, xlfn::addin::CleanupIssueKind, impl xlfn_engine::error::IntoXllError)
+impl<'a> core::marker::Forget for xlfn::addin::CleanupReporter<'a>
 impl<'a> core::marker::Freeze for xlfn::addin::CleanupReporter<'a>
 impl<'a> core::marker::Send for xlfn::addin::CleanupReporter<'a>
 impl<'a> core::marker::Sync for xlfn::addin::CleanupReporter<'a>
@@ -78,6 +81,7 @@ pub fn xlfn::addin::DiagnosticsSetup<'_, A>::clone(&self) -> Self
 impl<A: xlfn::Addin> core::fmt::Debug for xlfn::addin::DiagnosticsSetup<'_, A>
 pub fn xlfn::addin::DiagnosticsSetup<'_, A>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<A: xlfn::Addin> core::marker::Copy for xlfn::addin::DiagnosticsSetup<'_, A>
+impl<'a, A> core::marker::Forget for xlfn::addin::DiagnosticsSetup<'a, A>
 impl<'a, A> core::marker::Freeze for xlfn::addin::DiagnosticsSetup<'a, A> where &'a xlfn::addin::OpenContext<A>: core::marker::Freeze
 impl<'a, A> core::marker::Send for xlfn::addin::DiagnosticsSetup<'a, A> where &'a xlfn::addin::OpenContext<A>: core::marker::Send
 impl<'a, A> core::marker::Sync for xlfn::addin::DiagnosticsSetup<'a, A> where &'a xlfn::addin::OpenContext<A>: core::marker::Sync
@@ -98,6 +102,7 @@ impl<A: xlfn::Addin> core::clone::Clone for xlfn::addin::MacroSheetContext<'_, A
 pub fn xlfn::addin::MacroSheetContext<'_, A>::clone(&self) -> Self
 impl<A: xlfn::Addin> core::convert::AsRef<<A as xlfn::Addin>::SharedState> for xlfn::addin::MacroSheetContext<'_, A>
 pub fn xlfn::addin::MacroSheetContext<'_, A>::as_ref(&self) -> &<A as xlfn::Addin>::SharedState
+impl<'call, A> core::marker::Forget for xlfn::addin::MacroSheetContext<'call, A>
 impl<'call, A> core::marker::Freeze for xlfn::addin::MacroSheetContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Freeze
 impl<'call, A> !core::marker::Send for xlfn::addin::MacroSheetContext<'call, A>
 impl<'call, A> !core::marker::Sync for xlfn::addin::MacroSheetContext<'call, A>
@@ -114,6 +119,7 @@ impl<A: xlfn::Addin> core::clone::Clone for xlfn::addin::MainThreadContext<'_, A
 pub fn xlfn::addin::MainThreadContext<'_, A>::clone(&self) -> Self
 impl<A: xlfn::Addin> core::convert::AsRef<<A as xlfn::Addin>::SharedState> for xlfn::addin::MainThreadContext<'_, A>
 pub fn xlfn::addin::MainThreadContext<'_, A>::as_ref(&self) -> &<A as xlfn::Addin>::SharedState
+impl<'call, A> core::marker::Forget for xlfn::addin::MainThreadContext<'call, A>
 impl<'call, A> core::marker::Freeze for xlfn::addin::MainThreadContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Freeze, xlfn::rtd::RtdCallContext<'call, A>: core::marker::Freeze
 impl<'call, A> !core::marker::Send for xlfn::addin::MainThreadContext<'call, A>
 impl<'call, A> !core::marker::Sync for xlfn::addin::MainThreadContext<'call, A>
@@ -130,6 +136,7 @@ pub fn xlfn::addin::OpenContext<A>::module_path(&self) -> &std::path::Path
 pub fn xlfn::addin::OpenContext<A>::rtd(&self) -> xlfn::rtd::RtdOpenContext<'_, A>
 impl<A: xlfn::Addin> core::fmt::Debug for xlfn::addin::OpenContext<A>
 pub fn xlfn::addin::OpenContext<A>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<A> core::marker::Forget for xlfn::addin::OpenContext<A>
 impl<A> !core::marker::Freeze for xlfn::addin::OpenContext<A>
 impl<A> core::marker::Send for xlfn::addin::OpenContext<A> where core::marker::PhantomData<fn() -> A>: core::marker::Send, SourceRegistration<<A as AddinRtdTypes>::Subscription, <A as AddinRtdTypes>::Sources>: core::marker::Send
 impl<A> core::marker::Sync for xlfn::addin::OpenContext<A> where core::marker::PhantomData<fn() -> A>: core::marker::Sync, SourceRegistration<<A as AddinRtdTypes>::Subscription, <A as AddinRtdTypes>::Sources>: core::marker::Sync
@@ -145,6 +152,7 @@ pub fn xlfn::addin::Opened<S, L, U, E>::with_lifecycle<NewL>(self, NewL) -> xlfn
 pub const fn xlfn::addin::Opened<S, L, U, E>::with_runtime_config(self, xlfn::addin::RuntimeConfig) -> Self
 impl<S> xlfn::addin::Opened<S, (), ()>
 pub const fn xlfn::addin::Opened<S, (), ()>::new(S) -> Self
+impl<S, L, U, E> core::marker::Forget for xlfn::addin::Opened<S, L, U, E>
 impl<S, L, U, E> core::marker::Freeze for xlfn::addin::Opened<S, L, U, E> where S: core::marker::Freeze, L: core::marker::Freeze, U: core::marker::Freeze, E: core::marker::Freeze
 impl<S, L, U, E> core::marker::Send for xlfn::addin::Opened<S, L, U, E> where S: core::marker::Send, L: core::marker::Send, U: core::marker::Send, E: core::marker::Send
 impl<S, L, U, E> core::marker::Sync for xlfn::addin::Opened<S, L, U, E> where S: core::marker::Sync, L: core::marker::Sync, U: core::marker::Sync, E: core::marker::Sync
@@ -170,6 +178,7 @@ impl core::fmt::Debug for xlfn::addin::RuntimeConfig
 pub fn xlfn::addin::RuntimeConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::addin::RuntimeConfig
 impl core::marker::StructuralPartialEq for xlfn::addin::RuntimeConfig
+impl core::marker::Forget for xlfn::addin::RuntimeConfig
 impl core::marker::Freeze for xlfn::addin::RuntimeConfig
 impl core::marker::Send for xlfn::addin::RuntimeConfig
 impl core::marker::Sync for xlfn::addin::RuntimeConfig
@@ -186,6 +195,7 @@ pub fn xlfn::addin::ThreadSafeContext<'_, A>::clone(&self) -> Self
 impl<A: xlfn::Addin> core::convert::AsRef<<A as xlfn::Addin>::SharedState> for xlfn::addin::ThreadSafeContext<'_, A>
 pub fn xlfn::addin::ThreadSafeContext<'_, A>::as_ref(&self) -> &<A as xlfn::Addin>::SharedState
 impl<A: xlfn::Addin> core::marker::Copy for xlfn::addin::ThreadSafeContext<'_, A>
+impl<'call, A> core::marker::Forget for xlfn::addin::ThreadSafeContext<'call, A>
 impl<'call, A> core::marker::Freeze for xlfn::addin::ThreadSafeContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Freeze
 impl<'call, A> core::marker::Send for xlfn::addin::ThreadSafeContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Send
 impl<'call, A> core::marker::Sync for xlfn::addin::ThreadSafeContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Sync
@@ -225,6 +235,7 @@ pub type xlfn::cache::CacheLease<'_, V>::Target = V
 pub fn xlfn::cache::CacheLease<'_, V>::deref(&self) -> &Self::Target
 impl<V> core::ops::drop::Drop for xlfn::cache::CacheLease<'_, V>
 pub fn xlfn::cache::CacheLease<'_, V>::drop(&mut self)
+impl<'a, V> core::marker::Forget for xlfn::cache::CacheLease<'a, V>
 impl<'a, V> core::marker::Freeze for xlfn::cache::CacheLease<'a, V> where xlfn_services::cache::CacheLease<'a, V>: core::marker::Freeze
 impl<'a, V> core::marker::Send for xlfn::cache::CacheLease<'a, V> where xlfn_services::cache::CacheLease<'a, V>: core::marker::Send
 impl<'a, V> core::marker::Sync for xlfn::cache::CacheLease<'a, V> where xlfn_services::cache::CacheLease<'a, V>: core::marker::Sync
@@ -239,6 +250,7 @@ pub fn xlfn::cache::CacheRegistry::get<'a, K, V, Marker, Q>(&'a self, &xlfn_serv
 pub fn xlfn::cache::CacheRegistry::get_or_try_insert_borrowed<'a, K, V, Marker, Q, F>(&'a self, &xlfn_services::cache::CacheEndpoint<K, V, Marker>, &Q, F) -> xlfn_engine::error::XllResult<xlfn::cache::CacheLease<'a, V>> where Marker: 'static, K: core::borrow::Borrow<Q> + core::clone::Clone + core::cmp::Eq + core::hash::Hash + core::marker::Send + core::marker::Sync + 'static, V: core::marker::Send + core::marker::Sync + 'static, Q: alloc::borrow::ToOwned<Owned = K> + core::hash::Hash + core::cmp::Eq + ?core::marker::Sized, F: core::ops::function::FnOnce() -> xlfn_engine::error::XllResult<V>
 pub fn xlfn::cache::CacheRegistry::get_or_try_insert_with<'a, K, V, Marker, F>(&'a self, &xlfn_services::cache::CacheEndpoint<K, V, Marker>, K, F) -> xlfn_engine::error::XllResult<xlfn::cache::CacheLease<'a, V>> where Marker: 'static, K: core::clone::Clone + core::cmp::Eq + core::hash::Hash + core::marker::Send + core::marker::Sync + 'static, V: core::marker::Send + core::marker::Sync + 'static, F: core::ops::function::FnOnce() -> xlfn_engine::error::XllResult<V>
 pub fn xlfn::cache::CacheRegistry::new(xlfn_services::cache::CacheBudget) -> Self
+impl core::marker::Forget for xlfn::cache::CacheRegistry
 impl !core::marker::Freeze for xlfn::cache::CacheRegistry
 impl core::marker::Send for xlfn::cache::CacheRegistry
 impl core::marker::Sync for xlfn::cache::CacheRegistry
@@ -259,6 +271,7 @@ pub fn xlfn::cache::CalculationCache<K, V>::used_weight(&self) -> usize
 pub fn xlfn::cache::CalculationCache<K, V>::with_weigher(xlfn_services::cache::CacheBudget, fn(&V) -> usize) -> Self
 impl<K, V> core::ops::drop::Drop for xlfn::cache::CalculationCache<K, V> where K: core::clone::Clone + core::cmp::Eq + core::hash::Hash + core::marker::Send + core::marker::Sync + 'static, V: core::marker::Send + core::marker::Sync + 'static
 pub fn xlfn::cache::CalculationCache<K, V>::drop(&mut self)
+impl<K, V> core::marker::Forget for xlfn::cache::CalculationCache<K, V>
 impl<K, V> !core::marker::Freeze for xlfn::cache::CalculationCache<K, V>
 impl<K, V> core::marker::Send for xlfn::cache::CalculationCache<K, V> where xlfn_services::cache::CalculationCache<K, V>: core::marker::Send
 impl<K, V> core::marker::Sync for xlfn::cache::CalculationCache<K, V> where xlfn_services::cache::CalculationCache<K, V>: core::marker::Sync
@@ -283,6 +296,7 @@ pub fn xlfn::diagnostics::AddinId::fmt(&self, &mut core::fmt::Formatter<'_>) -> 
 impl core::hash::Hash for xlfn::diagnostics::AddinId
 pub fn xlfn::diagnostics::AddinId::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::StructuralPartialEq for xlfn::diagnostics::AddinId
+impl core::marker::Forget for xlfn::diagnostics::AddinId
 impl core::marker::Freeze for xlfn::diagnostics::AddinId
 impl core::marker::Send for xlfn::diagnostics::AddinId
 impl core::marker::Sync for xlfn::diagnostics::AddinId
@@ -306,6 +320,7 @@ impl core::hash::Hash for xlfn::diagnostics::DiagnosticCursor
 pub fn xlfn::diagnostics::DiagnosticCursor::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn::diagnostics::DiagnosticCursor
 impl core::marker::StructuralPartialEq for xlfn::diagnostics::DiagnosticCursor
+impl core::marker::Forget for xlfn::diagnostics::DiagnosticCursor
 impl core::marker::Freeze for xlfn::diagnostics::DiagnosticCursor
 impl core::marker::Send for xlfn::diagnostics::DiagnosticCursor
 impl core::marker::Sync for xlfn::diagnostics::DiagnosticCursor
@@ -320,6 +335,7 @@ pub const fn xlfn::diagnostics::DiagnosticEvent<'_>::diagnostic_id(&self) -> xlf
 pub const fn xlfn::diagnostics::DiagnosticEvent<'_>::error(&self) -> &xlfn_engine::error::XllError
 pub const fn xlfn::diagnostics::DiagnosticEvent<'_>::timestamp(&self) -> std::time::SystemTime
 pub const fn xlfn::diagnostics::DiagnosticEvent<'_>::udf_id(&self) -> &'static str
+impl<'a> core::marker::Forget for xlfn::diagnostics::DiagnosticEvent<'a>
 impl<'a> core::marker::Freeze for xlfn::diagnostics::DiagnosticEvent<'a>
 impl<'a> core::marker::Send for xlfn::diagnostics::DiagnosticEvent<'a>
 impl<'a> core::marker::Sync for xlfn::diagnostics::DiagnosticEvent<'a>
@@ -345,6 +361,7 @@ impl core::fmt::Debug for xlfn::diagnostics::DiagnosticFileConfig
 pub fn xlfn::diagnostics::DiagnosticFileConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::diagnostics::DiagnosticFileConfig
 impl core::marker::StructuralPartialEq for xlfn::diagnostics::DiagnosticFileConfig
+impl core::marker::Forget for xlfn::diagnostics::DiagnosticFileConfig
 impl core::marker::Freeze for xlfn::diagnostics::DiagnosticFileConfig
 impl core::marker::Send for xlfn::diagnostics::DiagnosticFileConfig
 impl core::marker::Sync for xlfn::diagnostics::DiagnosticFileConfig
@@ -362,6 +379,7 @@ pub fn xlfn::diagnostics::DiagnosticHistory::stats(&self) -> xlfn::diagnostics::
 pub const fn xlfn::diagnostics::DiagnosticHistory::with_limits(xlfn::diagnostics::DiagnosticHistoryLimits) -> Self
 impl core::default::Default for xlfn::diagnostics::DiagnosticHistory
 pub fn xlfn::diagnostics::DiagnosticHistory::default() -> Self
+impl core::marker::Forget for xlfn::diagnostics::DiagnosticHistory
 impl !core::marker::Freeze for xlfn::diagnostics::DiagnosticHistory
 impl core::marker::Send for xlfn::diagnostics::DiagnosticHistory
 impl core::marker::Sync for xlfn::diagnostics::DiagnosticHistory
@@ -387,6 +405,7 @@ impl core::fmt::Debug for xlfn::diagnostics::DiagnosticHistoryLimits
 pub fn xlfn::diagnostics::DiagnosticHistoryLimits::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::diagnostics::DiagnosticHistoryLimits
 impl core::marker::StructuralPartialEq for xlfn::diagnostics::DiagnosticHistoryLimits
+impl core::marker::Forget for xlfn::diagnostics::DiagnosticHistoryLimits
 impl core::marker::Freeze for xlfn::diagnostics::DiagnosticHistoryLimits
 impl core::marker::Send for xlfn::diagnostics::DiagnosticHistoryLimits
 impl core::marker::Sync for xlfn::diagnostics::DiagnosticHistoryLimits
@@ -397,6 +416,7 @@ impl core::panic::unwind_safe::UnwindSafe for xlfn::diagnostics::DiagnosticHisto
 pub struct xlfn::diagnostics::DiagnosticHistoryReader<'a>
 impl xlfn::diagnostics::DiagnosticHistoryReader<'_>
 pub fn xlfn::diagnostics::DiagnosticHistoryReader<'_>::next_page(&mut self, usize) -> xlfn::diagnostics::DiagnosticPage
+impl<'a> core::marker::Forget for xlfn::diagnostics::DiagnosticHistoryReader<'a>
 impl<'a> core::marker::Freeze for xlfn::diagnostics::DiagnosticHistoryReader<'a>
 impl<'a> core::marker::Send for xlfn::diagnostics::DiagnosticHistoryReader<'a>
 impl<'a> core::marker::Sync for xlfn::diagnostics::DiagnosticHistoryReader<'a>
@@ -417,6 +437,7 @@ impl core::fmt::Debug for xlfn::diagnostics::DiagnosticHistoryStats
 pub fn xlfn::diagnostics::DiagnosticHistoryStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::diagnostics::DiagnosticHistoryStats
 impl core::marker::StructuralPartialEq for xlfn::diagnostics::DiagnosticHistoryStats
+impl core::marker::Forget for xlfn::diagnostics::DiagnosticHistoryStats
 impl core::marker::Freeze for xlfn::diagnostics::DiagnosticHistoryStats
 impl core::marker::Send for xlfn::diagnostics::DiagnosticHistoryStats
 impl core::marker::Sync for xlfn::diagnostics::DiagnosticHistoryStats
@@ -431,6 +452,7 @@ pub xlfn::diagnostics::DiagnosticPage::missed_events: u64
 pub xlfn::diagnostics::DiagnosticPage::next_cursor: xlfn::diagnostics::DiagnosticCursor
 impl core::fmt::Debug for xlfn::diagnostics::DiagnosticPage
 pub fn xlfn::diagnostics::DiagnosticPage::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for xlfn::diagnostics::DiagnosticPage
 impl core::marker::Freeze for xlfn::diagnostics::DiagnosticPage
 impl core::marker::Send for xlfn::diagnostics::DiagnosticPage
 impl core::marker::Sync for xlfn::diagnostics::DiagnosticPage
@@ -452,6 +474,7 @@ impl core::clone::Clone for xlfn::diagnostics::DiagnosticRecord
 pub fn xlfn::diagnostics::DiagnosticRecord::clone(&self) -> Self
 impl core::fmt::Debug for xlfn::diagnostics::DiagnosticRecord
 pub fn xlfn::diagnostics::DiagnosticRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for xlfn::diagnostics::DiagnosticRecord
 impl core::marker::Freeze for xlfn::diagnostics::DiagnosticRecord
 impl core::marker::Send for xlfn::diagnostics::DiagnosticRecord
 impl core::marker::Sync for xlfn::diagnostics::DiagnosticRecord
@@ -473,6 +496,7 @@ impl core::fmt::Debug for xlfn::diagnostics::DiagnosticStats
 pub fn xlfn::diagnostics::DiagnosticStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::diagnostics::DiagnosticStats
 impl core::marker::StructuralPartialEq for xlfn::diagnostics::DiagnosticStats
+impl core::marker::Forget for xlfn::diagnostics::DiagnosticStats
 impl core::marker::Freeze for xlfn::diagnostics::DiagnosticStats
 impl core::marker::Send for xlfn::diagnostics::DiagnosticStats
 impl core::marker::Sync for xlfn::diagnostics::DiagnosticStats
@@ -492,6 +516,7 @@ pub fn xlfn::diagnostics::InvalidAddinId::fmt(&self, &mut core::fmt::Formatter<'
 impl core::fmt::Display for xlfn::diagnostics::InvalidAddinId
 pub fn xlfn::diagnostics::InvalidAddinId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for xlfn::diagnostics::InvalidAddinId
+impl core::marker::Forget for xlfn::diagnostics::InvalidAddinId
 impl core::marker::Freeze for xlfn::diagnostics::InvalidAddinId
 impl core::marker::Send for xlfn::diagnostics::InvalidAddinId
 impl core::marker::Sync for xlfn::diagnostics::InvalidAddinId
@@ -533,6 +558,7 @@ pub fn xlfn::execution::UdfCompletionOutcome<'call>::clone(&self) -> Self
 impl<'call> core::fmt::Debug for xlfn::execution::UdfCompletionOutcome<'call>
 pub fn xlfn::execution::UdfCompletionOutcome<'call>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'call> core::marker::Copy for xlfn::execution::UdfCompletionOutcome<'call>
+impl<'call> core::marker::Forget for xlfn::execution::UdfCompletionOutcome<'call>
 impl<'call> core::marker::Freeze for xlfn::execution::UdfCompletionOutcome<'call>
 impl<'call> core::marker::Send for xlfn::execution::UdfCompletionOutcome<'call>
 impl<'call> core::marker::Sync for xlfn::execution::UdfCompletionOutcome<'call>
@@ -551,6 +577,7 @@ pub fn xlfn::execution::UdfDeliveryOutcome<'call>::clone(&self) -> Self
 impl<'call> core::fmt::Debug for xlfn::execution::UdfDeliveryOutcome<'call>
 pub fn xlfn::execution::UdfDeliveryOutcome<'call>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'call> core::marker::Copy for xlfn::execution::UdfDeliveryOutcome<'call>
+impl<'call> core::marker::Forget for xlfn::execution::UdfDeliveryOutcome<'call>
 impl<'call> core::marker::Freeze for xlfn::execution::UdfDeliveryOutcome<'call>
 impl<'call> core::marker::Send for xlfn::execution::UdfDeliveryOutcome<'call>
 impl<'call> core::marker::Sync for xlfn::execution::UdfDeliveryOutcome<'call>
@@ -577,6 +604,7 @@ impl core::hash::Hash for xlfn::execution::UdfErrorKind
 pub fn xlfn::execution::UdfErrorKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn::execution::UdfErrorKind
 impl core::marker::StructuralPartialEq for xlfn::execution::UdfErrorKind
+impl core::marker::Forget for xlfn::execution::UdfErrorKind
 impl core::marker::Freeze for xlfn::execution::UdfErrorKind
 impl core::marker::Send for xlfn::execution::UdfErrorKind
 impl core::marker::Sync for xlfn::execution::UdfErrorKind
@@ -598,6 +626,7 @@ impl core::hash::Hash for xlfn::execution::CalculationId
 pub fn xlfn::execution::CalculationId::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn::execution::CalculationId
 impl core::marker::StructuralPartialEq for xlfn::execution::CalculationId
+impl core::marker::Forget for xlfn::execution::CalculationId
 impl core::marker::Freeze for xlfn::execution::CalculationId
 impl core::marker::Send for xlfn::execution::CalculationId
 impl core::marker::Sync for xlfn::execution::CalculationId
@@ -619,6 +648,7 @@ impl core::hash::Hash for xlfn::execution::CallId
 pub fn xlfn::execution::CallId::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn::execution::CallId
 impl core::marker::StructuralPartialEq for xlfn::execution::CallId
+impl core::marker::Forget for xlfn::execution::CallId
 impl core::marker::Freeze for xlfn::execution::CallId
 impl core::marker::Send for xlfn::execution::CallId
 impl core::marker::Sync for xlfn::execution::CallId
@@ -638,6 +668,7 @@ pub fn xlfn::execution::CallMetadata::clone(&self) -> Self
 impl core::fmt::Debug for xlfn::execution::CallMetadata
 pub fn xlfn::execution::CallMetadata::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::execution::CallMetadata
+impl core::marker::Forget for xlfn::execution::CallMetadata
 impl core::marker::Freeze for xlfn::execution::CallMetadata
 impl core::marker::Send for xlfn::execution::CallMetadata
 impl core::marker::Sync for xlfn::execution::CallMetadata
@@ -654,6 +685,7 @@ pub fn xlfn::execution::CallOutcome<'call>::clone(&self) -> Self
 impl<'call> core::fmt::Debug for xlfn::execution::CallOutcome<'call>
 pub fn xlfn::execution::CallOutcome<'call>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'call> core::marker::Copy for xlfn::execution::CallOutcome<'call>
+impl<'call> core::marker::Forget for xlfn::execution::CallOutcome<'call>
 impl<'call> core::marker::Freeze for xlfn::execution::CallOutcome<'call>
 impl<'call> core::marker::Send for xlfn::execution::CallOutcome<'call>
 impl<'call> core::marker::Sync for xlfn::execution::CallOutcome<'call>
@@ -712,6 +744,7 @@ pub fn xlfn::handle::Handle<'_, T>::as_ref(&self) -> &T
 impl<T: xlfn::handle::ExcelHandleObject> core::ops::deref::Deref for xlfn::handle::Handle<'_, T>
 pub type xlfn::handle::Handle<'_, T>::Target = T
 pub fn xlfn::handle::Handle<'_, T>::deref(&self) -> &Self::Target
+impl<'call, T> core::marker::Forget for xlfn::handle::Handle<'call, T>
 impl<'call, T> core::marker::Freeze for xlfn::handle::Handle<'call, T> where xlfn_services::handle_objects::TypedObjectProjection<T>: core::marker::Freeze
 impl<'call, T> !core::marker::Send for xlfn::handle::Handle<'call, T>
 impl<'call, T> !core::marker::Sync for xlfn::handle::Handle<'call, T>
@@ -721,6 +754,7 @@ impl<'call, T> !core::panic::unwind_safe::RefUnwindSafe for xlfn::handle::Handle
 impl<'call, T> !core::panic::unwind_safe::UnwindSafe for xlfn::handle::Handle<'call, T>
 pub struct xlfn::handle::HandleAlias<'call, T: xlfn::handle::ExcelHandleObject>
 impl<'call, T: xlfn::handle::ExcelHandleObject> xlfn::output::ExcelReturn for xlfn::handle::HandleAlias<'call, T>
+impl<'call, T> core::marker::Forget for xlfn::handle::HandleAlias<'call, T>
 impl<'call, T> core::marker::Freeze for xlfn::handle::HandleAlias<'call, T> where core::marker::PhantomData<(&'call CallScope<'call>, fn(T) -> T)>: core::marker::Freeze
 impl<'call, T> !core::marker::Send for xlfn::handle::HandleAlias<'call, T>
 impl<'call, T> !core::marker::Sync for xlfn::handle::HandleAlias<'call, T>
@@ -744,6 +778,7 @@ impl core::fmt::Debug for xlfn::handle::HandleBindingLimit
 pub fn xlfn::handle::HandleBindingLimit::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::handle::HandleBindingLimit
 impl core::marker::StructuralPartialEq for xlfn::handle::HandleBindingLimit
+impl core::marker::Forget for xlfn::handle::HandleBindingLimit
 impl core::marker::Freeze for xlfn::handle::HandleBindingLimit
 impl core::marker::Send for xlfn::handle::HandleBindingLimit
 impl core::marker::Sync for xlfn::handle::HandleBindingLimit
@@ -768,6 +803,7 @@ impl core::fmt::Debug for xlfn::handle::HandleConfig
 pub fn xlfn::handle::HandleConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::handle::HandleConfig
 impl core::marker::StructuralPartialEq for xlfn::handle::HandleConfig
+impl core::marker::Forget for xlfn::handle::HandleConfig
 impl core::marker::Freeze for xlfn::handle::HandleConfig
 impl core::marker::Send for xlfn::handle::HandleConfig
 impl core::marker::Sync for xlfn::handle::HandleConfig
@@ -785,6 +821,7 @@ impl<T: xlfn::handle::ExcelHandleObject> core::marker::Sync for xlfn::handle::Ha
 impl<T: xlfn::handle::ExcelHandleObject> core::ops::deref::Deref for xlfn::handle::HandleLease<'_, T>
 pub type xlfn::handle::HandleLease<'_, T>::Target = T
 pub fn xlfn::handle::HandleLease<'_, T>::deref(&self) -> &Self::Target
+impl<'generation, T> core::marker::Forget for xlfn::handle::HandleLease<'generation, T>
 impl<'generation, T> core::marker::Freeze for xlfn::handle::HandleLease<'generation, T> where xlfn_services::handle_objects::TypedObjectProjection<T>: core::marker::Freeze
 impl<'generation, T> core::marker::Unpin for xlfn::handle::HandleLease<'generation, T> where xlfn_services::handle_objects::TypedObjectProjection<T>: core::marker::Unpin
 impl<'generation, T> core::marker::UnsafeUnpin for xlfn::handle::HandleLease<'generation, T> where xlfn_services::handle_objects::TypedObjectProjection<T>: core::marker::UnsafeUnpin
@@ -802,6 +839,7 @@ impl core::hash::Hash for xlfn::handle::HandleObjectId
 pub fn xlfn::handle::HandleObjectId::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn::handle::HandleObjectId
 impl core::marker::StructuralPartialEq for xlfn::handle::HandleObjectId
+impl core::marker::Forget for xlfn::handle::HandleObjectId
 impl core::marker::Freeze for xlfn::handle::HandleObjectId
 impl core::marker::Send for xlfn::handle::HandleObjectId
 impl core::marker::Sync for xlfn::handle::HandleObjectId
@@ -818,6 +856,7 @@ pub fn xlfn::output::ExcelArrayBuilder::new(usize, usize) -> xlfn_engine::error:
 pub fn xlfn::output::ExcelArrayBuilder::push<T: xlfn::value::IntoExcel>(&mut self, T) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::output::ExcelArrayBuilder::push_f64(&mut self, f64) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::output::ExcelArrayBuilder::push_xl_str(&mut self, &xlfn_common::text::XlStr) -> xlfn_engine::error::XllResult<()>
+impl core::marker::Forget for xlfn::output::ExcelArrayBuilder
 impl !core::marker::Freeze for xlfn::output::ExcelArrayBuilder
 impl !core::marker::Send for xlfn::output::ExcelArrayBuilder
 impl !core::marker::Sync for xlfn::output::ExcelArrayBuilder
@@ -833,6 +872,7 @@ pub fn xlfn::output::ExcelArrayOutput::try_from_iter<T: xlfn::value::IntoExcel>(
 impl core::fmt::Debug for xlfn::output::ExcelArrayOutput
 pub fn xlfn::output::ExcelArrayOutput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl xlfn::output::ExcelReturn for xlfn::output::ExcelArrayOutput
+impl core::marker::Forget for xlfn::output::ExcelArrayOutput
 impl !core::marker::Freeze for xlfn::output::ExcelArrayOutput
 impl !core::marker::Send for xlfn::output::ExcelArrayOutput
 impl !core::marker::Sync for xlfn::output::ExcelArrayOutput
@@ -845,6 +885,7 @@ impl xlfn::output::NumericArrayBuilder
 pub fn xlfn::output::NumericArrayBuilder::finish(self) -> xlfn_engine::error::XllResult<xlfn::output::NumericArrayOutput>
 pub fn xlfn::output::NumericArrayBuilder::new(usize, usize) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn::output::NumericArrayBuilder::push_f64(&mut self, f64) -> xlfn_engine::error::XllResult<()>
+impl core::marker::Forget for xlfn::output::NumericArrayBuilder
 impl core::marker::Freeze for xlfn::output::NumericArrayBuilder
 impl core::marker::Send for xlfn::output::NumericArrayBuilder
 impl core::marker::Sync for xlfn::output::NumericArrayBuilder
@@ -863,6 +904,7 @@ pub fn xlfn::output::NumericArrayOutput::try_from_iter(usize, usize, impl core::
 impl core::fmt::Debug for xlfn::output::NumericArrayOutput
 pub fn xlfn::output::NumericArrayOutput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl xlfn::output::ExcelReturn for xlfn::output::NumericArrayOutput
+impl core::marker::Forget for xlfn::output::NumericArrayOutput
 impl core::marker::Freeze for xlfn::output::NumericArrayOutput
 impl core::marker::Send for xlfn::output::NumericArrayOutput
 impl core::marker::Sync for xlfn::output::NumericArrayOutput
@@ -886,6 +928,7 @@ impl core::fmt::Debug for xlfn::output::NumericReturnLimits
 pub fn xlfn::output::NumericReturnLimits::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::output::NumericReturnLimits
 impl core::marker::StructuralPartialEq for xlfn::output::NumericReturnLimits
+impl core::marker::Forget for xlfn::output::NumericReturnLimits
 impl core::marker::Freeze for xlfn::output::NumericReturnLimits
 impl core::marker::Send for xlfn::output::NumericReturnLimits
 impl core::marker::Sync for xlfn::output::NumericReturnLimits
@@ -917,6 +960,7 @@ impl core::fmt::Debug for xlfn::output::NumericReturnMemoryMetrics
 pub fn xlfn::output::NumericReturnMemoryMetrics::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::output::NumericReturnMemoryMetrics
 impl core::marker::StructuralPartialEq for xlfn::output::NumericReturnMemoryMetrics
+impl core::marker::Forget for xlfn::output::NumericReturnMemoryMetrics
 impl core::marker::Freeze for xlfn::output::NumericReturnMemoryMetrics
 impl core::marker::Send for xlfn::output::NumericReturnMemoryMetrics
 impl core::marker::Sync for xlfn::output::NumericReturnMemoryMetrics
@@ -979,6 +1023,7 @@ impl<'call> xlfn::value::PrepareExcel<'call> for xlfn::value::ExcelCellRef<'call
 pub type xlfn::value::ExcelCellRef<'call>::Prepared = xlfn::value::ExcelCellRef<'call>
 pub fn xlfn::value::ExcelCellRef<'call>::materialize(Self) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn::value::ExcelCellRef<'call>::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
+impl<'call> core::marker::Forget for xlfn::value::ExcelCellRef<'call>
 impl<'call> core::marker::Freeze for xlfn::value::ExcelCellRef<'call>
 impl<'call> core::marker::Send for xlfn::value::ExcelCellRef<'call>
 impl<'call> core::marker::Sync for xlfn::value::ExcelCellRef<'call>
@@ -997,6 +1042,7 @@ pub fn xlfn::value::ExcelValueRef<'call>::clone(&self) -> Self
 impl<'call> core::fmt::Debug for xlfn::value::ExcelValueRef<'call>
 pub fn xlfn::value::ExcelValueRef<'call>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'call> core::marker::Copy for xlfn::value::ExcelValueRef<'call>
+impl<'call> core::marker::Forget for xlfn::value::ExcelValueRef<'call>
 impl<'call> core::marker::Freeze for xlfn::value::ExcelValueRef<'call>
 impl<'call> !core::marker::Send for xlfn::value::ExcelValueRef<'call>
 impl<'call> !core::marker::Sync for xlfn::value::ExcelValueRef<'call>
@@ -1021,6 +1067,7 @@ impl<T: xlfn::value::ExcelInputIdentity> xlfn::value::ExcelInputIdentity for xlf
 pub fn xlfn::value::OptionalExcelValue<T>::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
 impl<T> serde_core::ser::Serialize for xlfn::value::OptionalExcelValue<T> where T: serde_core::ser::Serialize
 pub fn xlfn::value::OptionalExcelValue<T>::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<T> core::marker::Forget for xlfn::value::OptionalExcelValue<T>
 impl<T> core::marker::Freeze for xlfn::value::OptionalExcelValue<T> where T: core::marker::Freeze
 impl<T> core::marker::Send for xlfn::value::OptionalExcelValue<T> where T: core::marker::Send
 impl<T> core::marker::Sync for xlfn::value::OptionalExcelValue<T> where T: core::marker::Sync
@@ -1043,6 +1090,7 @@ impl core::fmt::Debug for xlfn::task::AsyncConfig
 pub fn xlfn::task::AsyncConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::task::AsyncConfig
 impl core::marker::StructuralPartialEq for xlfn::task::AsyncConfig
+impl core::marker::Forget for xlfn::task::AsyncConfig
 impl core::marker::Freeze for xlfn::task::AsyncConfig
 impl core::marker::Send for xlfn::task::AsyncConfig
 impl core::marker::Sync for xlfn::task::AsyncConfig
@@ -1059,6 +1107,7 @@ pub const fn xlfn::task::AsyncContext<'call, A>::diagnostics(&self) -> &'call xl
 pub const fn xlfn::task::AsyncContext<'call, A>::state(&self) -> &'call <A as xlfn::Addin>::SharedState
 impl<A: xlfn::Addin> core::convert::AsRef<<A as xlfn::Addin>::SharedState> for xlfn::task::AsyncContext<'_, A>
 pub fn xlfn::task::AsyncContext<'_, A>::as_ref(&self) -> &<A as xlfn::Addin>::SharedState
+impl<'call, A> core::marker::Forget for xlfn::task::AsyncContext<'call, A>
 impl<'call, A> core::marker::Freeze for xlfn::task::AsyncContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Freeze
 impl<'call, A> core::marker::Send for xlfn::task::AsyncContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Send
 impl<'call, A> core::marker::Sync for xlfn::task::AsyncContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Sync
@@ -1086,6 +1135,7 @@ impl core::fmt::Debug for xlfn::task::AsyncPollerCount
 pub fn xlfn::task::AsyncPollerCount::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::task::AsyncPollerCount
 impl core::marker::StructuralPartialEq for xlfn::task::AsyncPollerCount
+impl core::marker::Forget for xlfn::task::AsyncPollerCount
 impl core::marker::Freeze for xlfn::task::AsyncPollerCount
 impl core::marker::Send for xlfn::task::AsyncPollerCount
 impl core::marker::Sync for xlfn::task::AsyncPollerCount
@@ -1097,6 +1147,7 @@ pub struct xlfn::prelude::AsyncTask<F>
 impl<F: core::future::future::Future<Output = ()>> core::future::future::Future for xlfn::task::AsyncTask<F>
 pub type xlfn::task::AsyncTask<F>::Output = ()
 pub fn xlfn::task::AsyncTask<F>::poll(core::pin::Pin<&mut Self>, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<()>
+impl<F> core::marker::Forget for xlfn::task::AsyncTask<F>
 impl<F> core::marker::Freeze for xlfn::task::AsyncTask<F> where F: core::marker::Freeze
 impl<F> core::marker::Send for xlfn::task::AsyncTask<F> where F: core::marker::Send
 impl<F> core::marker::Sync for xlfn::task::AsyncTask<F> where F: core::marker::Sync
@@ -1123,6 +1174,7 @@ impl core::fmt::Debug for xlfn::task::AsyncTaskLimit
 pub fn xlfn::task::AsyncTaskLimit::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::task::AsyncTaskLimit
 impl core::marker::StructuralPartialEq for xlfn::task::AsyncTaskLimit
+impl core::marker::Forget for xlfn::task::AsyncTaskLimit
 impl core::marker::Freeze for xlfn::task::AsyncTaskLimit
 impl core::marker::Send for xlfn::task::AsyncTaskLimit
 impl core::marker::Sync for xlfn::task::AsyncTaskLimit
@@ -1142,6 +1194,7 @@ pub fn xlfn::task::BuiltinAsyncExecutor::reserve(&self) -> xlfn_engine::error::X
 pub fn xlfn::task::BuiltinAsyncExecutor::shutdown(&self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::task::BuiltinAsyncExecutor::start(&self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::task::BuiltinAsyncExecutor::submit<F>(&self, Self::Reservation, xlfn::task::AsyncTask<F>) where F: core::future::future::Future<Output = ()> + core::marker::Send + 'static
+impl core::marker::Forget for xlfn::task::BuiltinAsyncExecutor
 impl !core::marker::Freeze for xlfn::task::BuiltinAsyncExecutor
 impl core::marker::Send for xlfn::task::BuiltinAsyncExecutor
 impl core::marker::Sync for xlfn::task::BuiltinAsyncExecutor
@@ -1164,6 +1217,7 @@ impl core::fmt::Debug for xlfn::task::BuiltinExecutorConfig
 pub fn xlfn::task::BuiltinExecutorConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::task::BuiltinExecutorConfig
 impl core::marker::StructuralPartialEq for xlfn::task::BuiltinExecutorConfig
+impl core::marker::Forget for xlfn::task::BuiltinExecutorConfig
 impl core::marker::Freeze for xlfn::task::BuiltinExecutorConfig
 impl core::marker::Send for xlfn::task::BuiltinExecutorConfig
 impl core::marker::Sync for xlfn::task::BuiltinExecutorConfig
@@ -1221,6 +1275,7 @@ impl<T> core::ops::deref::DerefMut for xlfn::value::Column<T>
 pub fn xlfn::value::Column<T>::deref_mut(&mut self) -> &mut Self::Target
 impl<T> serde_core::ser::Serialize for xlfn::value::Column<T> where T: serde_core::ser::Serialize
 pub fn xlfn::value::Column<T>::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<T> core::marker::Forget for xlfn::value::Column<T>
 impl<T> core::marker::Freeze for xlfn::value::Column<T> where alloc::vec::Vec<T>: core::marker::Freeze
 impl<T> core::marker::Send for xlfn::value::Column<T> where alloc::vec::Vec<T>: core::marker::Send
 impl<T> core::marker::Sync for xlfn::value::Column<T> where alloc::vec::Vec<T>: core::marker::Sync
@@ -1242,6 +1297,7 @@ pub fn xlfn::value::ExcelArrayRef<'_>::fmt(&self, &mut core::fmt::Formatter<'_>)
 impl<'call> core::clone::Clone for xlfn::value::ExcelArrayRef<'call>
 pub fn xlfn::value::ExcelArrayRef<'call>::clone(&self) -> Self
 impl<'call> core::marker::Copy for xlfn::value::ExcelArrayRef<'call>
+impl<'call> core::marker::Forget for xlfn::value::ExcelArrayRef<'call>
 impl<'call> core::marker::Freeze for xlfn::value::ExcelArrayRef<'call>
 impl<'call> !core::marker::Send for xlfn::value::ExcelArrayRef<'call>
 impl<'call> !core::marker::Sync for xlfn::value::ExcelArrayRef<'call>
@@ -1282,6 +1338,7 @@ impl<'call> xlfn::value::PrepareExcel<'call> for xlfn::value::ExcelSerialDate
 pub type xlfn::value::ExcelSerialDate::Prepared = xlfn::value::ExcelSerialDate
 pub fn xlfn::value::ExcelSerialDate::materialize(Self) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn::value::ExcelSerialDate::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
+impl core::marker::Forget for xlfn::value::ExcelSerialDate
 impl core::marker::Freeze for xlfn::value::ExcelSerialDate
 impl core::marker::Send for xlfn::value::ExcelSerialDate
 impl core::marker::Sync for xlfn::value::ExcelSerialDate
@@ -1298,6 +1355,7 @@ pub fn xlfn::handle::Handle<'_, T>::as_ref(&self) -> &T
 impl<T: xlfn::handle::ExcelHandleObject> core::ops::deref::Deref for xlfn::handle::Handle<'_, T>
 pub type xlfn::handle::Handle<'_, T>::Target = T
 pub fn xlfn::handle::Handle<'_, T>::deref(&self) -> &Self::Target
+impl<'call, T> core::marker::Forget for xlfn::handle::Handle<'call, T>
 impl<'call, T> core::marker::Freeze for xlfn::handle::Handle<'call, T> where xlfn_services::handle_objects::TypedObjectProjection<T>: core::marker::Freeze
 impl<'call, T> !core::marker::Send for xlfn::handle::Handle<'call, T>
 impl<'call, T> !core::marker::Sync for xlfn::handle::Handle<'call, T>
@@ -1307,6 +1365,7 @@ impl<'call, T> !core::panic::unwind_safe::RefUnwindSafe for xlfn::handle::Handle
 impl<'call, T> !core::panic::unwind_safe::UnwindSafe for xlfn::handle::Handle<'call, T>
 pub struct xlfn::prelude::HandleAlias<'call, T: xlfn::handle::ExcelHandleObject>
 impl<'call, T: xlfn::handle::ExcelHandleObject> xlfn::output::ExcelReturn for xlfn::handle::HandleAlias<'call, T>
+impl<'call, T> core::marker::Forget for xlfn::handle::HandleAlias<'call, T>
 impl<'call, T> core::marker::Freeze for xlfn::handle::HandleAlias<'call, T> where core::marker::PhantomData<(&'call CallScope<'call>, fn(T) -> T)>: core::marker::Freeze
 impl<'call, T> !core::marker::Send for xlfn::handle::HandleAlias<'call, T>
 impl<'call, T> !core::marker::Sync for xlfn::handle::HandleAlias<'call, T>
@@ -1324,6 +1383,7 @@ impl<T: xlfn::handle::ExcelHandleObject> core::marker::Sync for xlfn::handle::Ha
 impl<T: xlfn::handle::ExcelHandleObject> core::ops::deref::Deref for xlfn::handle::HandleLease<'_, T>
 pub type xlfn::handle::HandleLease<'_, T>::Target = T
 pub fn xlfn::handle::HandleLease<'_, T>::deref(&self) -> &Self::Target
+impl<'generation, T> core::marker::Forget for xlfn::handle::HandleLease<'generation, T>
 impl<'generation, T> core::marker::Freeze for xlfn::handle::HandleLease<'generation, T> where xlfn_services::handle_objects::TypedObjectProjection<T>: core::marker::Freeze
 impl<'generation, T> core::marker::Unpin for xlfn::handle::HandleLease<'generation, T> where xlfn_services::handle_objects::TypedObjectProjection<T>: core::marker::Unpin
 impl<'generation, T> core::marker::UnsafeUnpin for xlfn::handle::HandleLease<'generation, T> where xlfn_services::handle_objects::TypedObjectProjection<T>: core::marker::UnsafeUnpin
@@ -1342,6 +1402,7 @@ impl<A: xlfn::Addin> core::clone::Clone for xlfn::addin::MacroSheetContext<'_, A
 pub fn xlfn::addin::MacroSheetContext<'_, A>::clone(&self) -> Self
 impl<A: xlfn::Addin> core::convert::AsRef<<A as xlfn::Addin>::SharedState> for xlfn::addin::MacroSheetContext<'_, A>
 pub fn xlfn::addin::MacroSheetContext<'_, A>::as_ref(&self) -> &<A as xlfn::Addin>::SharedState
+impl<'call, A> core::marker::Forget for xlfn::addin::MacroSheetContext<'call, A>
 impl<'call, A> core::marker::Freeze for xlfn::addin::MacroSheetContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Freeze
 impl<'call, A> !core::marker::Send for xlfn::addin::MacroSheetContext<'call, A>
 impl<'call, A> !core::marker::Sync for xlfn::addin::MacroSheetContext<'call, A>
@@ -1358,6 +1419,7 @@ impl<A: xlfn::Addin> core::clone::Clone for xlfn::addin::MainThreadContext<'_, A
 pub fn xlfn::addin::MainThreadContext<'_, A>::clone(&self) -> Self
 impl<A: xlfn::Addin> core::convert::AsRef<<A as xlfn::Addin>::SharedState> for xlfn::addin::MainThreadContext<'_, A>
 pub fn xlfn::addin::MainThreadContext<'_, A>::as_ref(&self) -> &<A as xlfn::Addin>::SharedState
+impl<'call, A> core::marker::Forget for xlfn::addin::MainThreadContext<'call, A>
 impl<'call, A> core::marker::Freeze for xlfn::addin::MainThreadContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Freeze, xlfn::rtd::RtdCallContext<'call, A>: core::marker::Freeze
 impl<'call, A> !core::marker::Send for xlfn::addin::MainThreadContext<'call, A>
 impl<'call, A> !core::marker::Sync for xlfn::addin::MainThreadContext<'call, A>
@@ -1426,6 +1488,7 @@ impl<T> core::ops::index::IndexMut<(usize, usize)> for xlfn::value::Matrix<T>
 pub fn xlfn::value::Matrix<T>::index_mut(&mut self, (usize, usize)) -> &mut Self::Output
 impl<T> serde_core::ser::Serialize for xlfn::value::Matrix<T> where T: serde_core::ser::Serialize
 pub fn xlfn::value::Matrix<T>::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<T> core::marker::Forget for xlfn::value::Matrix<T>
 impl<T> core::marker::Freeze for xlfn::value::Matrix<T> where alloc::vec::Vec<T>: core::marker::Freeze
 impl<T> core::marker::Send for xlfn::value::Matrix<T> where alloc::vec::Vec<T>: core::marker::Send
 impl<T> core::marker::Sync for xlfn::value::Matrix<T> where alloc::vec::Vec<T>: core::marker::Sync
@@ -1469,6 +1532,7 @@ pub fn xlfn::value::MatrixRef<'_, T>::as_ref(&self) -> &[T]
 impl<T> core::ops::index::Index<(usize, usize)> for xlfn::value::MatrixRef<'_, T>
 pub type xlfn::value::MatrixRef<'_, T>::Output = T
 pub fn xlfn::value::MatrixRef<'_, T>::index(&self, (usize, usize)) -> &Self::Output
+impl<'call, T> core::marker::Forget for xlfn::value::MatrixRef<'call, T>
 impl<'call, T> core::marker::Freeze for xlfn::value::MatrixRef<'call, T> where &'call [T]: core::marker::Freeze
 impl<'call, T> core::marker::Send for xlfn::value::MatrixRef<'call, T> where &'call [T]: core::marker::Send
 impl<'call, T> core::marker::Sync for xlfn::value::MatrixRef<'call, T> where &'call [T]: core::marker::Sync
@@ -1495,6 +1559,7 @@ pub fn xlfn::task::NoAsyncExecutor::reserve(&self) -> xlfn_engine::error::XllRes
 pub fn xlfn::task::NoAsyncExecutor::shutdown(&self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::task::NoAsyncExecutor::start(&self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::task::NoAsyncExecutor::submit<F>(&self, Self::Reservation, xlfn::task::AsyncTask<F>) where F: core::future::future::Future<Output = ()> + core::marker::Send + 'static
+impl core::marker::Forget for xlfn::task::NoAsyncExecutor
 impl core::marker::Freeze for xlfn::task::NoAsyncExecutor
 impl core::marker::Send for xlfn::task::NoAsyncExecutor
 impl core::marker::Sync for xlfn::task::NoAsyncExecutor
@@ -1530,6 +1595,7 @@ pub type xlfn::value::NumericMatrixRef<'call>::Item = &'call f64
 pub fn xlfn::value::NumericMatrixRef<'call>::into_iter(self) -> Self::IntoIter
 impl<'call> core::marker::Copy for xlfn::value::NumericMatrixRef<'call>
 impl<'call> core::marker::StructuralPartialEq for xlfn::value::NumericMatrixRef<'call>
+impl<'call> core::marker::Forget for xlfn::value::NumericMatrixRef<'call>
 impl<'call> core::marker::Freeze for xlfn::value::NumericMatrixRef<'call>
 impl<'call> core::marker::Send for xlfn::value::NumericMatrixRef<'call>
 impl<'call> core::marker::Sync for xlfn::value::NumericMatrixRef<'call>
@@ -1546,6 +1612,7 @@ pub fn xlfn::addin::OpenContext<A>::module_path(&self) -> &std::path::Path
 pub fn xlfn::addin::OpenContext<A>::rtd(&self) -> xlfn::rtd::RtdOpenContext<'_, A>
 impl<A: xlfn::Addin> core::fmt::Debug for xlfn::addin::OpenContext<A>
 pub fn xlfn::addin::OpenContext<A>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<A> core::marker::Forget for xlfn::addin::OpenContext<A>
 impl<A> !core::marker::Freeze for xlfn::addin::OpenContext<A>
 impl<A> core::marker::Send for xlfn::addin::OpenContext<A> where core::marker::PhantomData<fn() -> A>: core::marker::Send, SourceRegistration<<A as AddinRtdTypes>::Subscription, <A as AddinRtdTypes>::Sources>: core::marker::Send
 impl<A> core::marker::Sync for xlfn::addin::OpenContext<A> where core::marker::PhantomData<fn() -> A>: core::marker::Sync, SourceRegistration<<A as AddinRtdTypes>::Subscription, <A as AddinRtdTypes>::Sources>: core::marker::Sync
@@ -1561,6 +1628,7 @@ pub fn xlfn::addin::Opened<S, L, U, E>::with_lifecycle<NewL>(self, NewL) -> xlfn
 pub const fn xlfn::addin::Opened<S, L, U, E>::with_runtime_config(self, xlfn::addin::RuntimeConfig) -> Self
 impl<S> xlfn::addin::Opened<S, (), ()>
 pub const fn xlfn::addin::Opened<S, (), ()>::new(S) -> Self
+impl<S, L, U, E> core::marker::Forget for xlfn::addin::Opened<S, L, U, E>
 impl<S, L, U, E> core::marker::Freeze for xlfn::addin::Opened<S, L, U, E> where S: core::marker::Freeze, L: core::marker::Freeze, U: core::marker::Freeze, E: core::marker::Freeze
 impl<S, L, U, E> core::marker::Send for xlfn::addin::Opened<S, L, U, E> where S: core::marker::Send, L: core::marker::Send, U: core::marker::Send, E: core::marker::Send
 impl<S, L, U, E> core::marker::Sync for xlfn::addin::Opened<S, L, U, E> where S: core::marker::Sync, L: core::marker::Sync, U: core::marker::Sync, E: core::marker::Sync
@@ -1618,6 +1686,7 @@ impl<T> core::ops::deref::DerefMut for xlfn::value::Row<T>
 pub fn xlfn::value::Row<T>::deref_mut(&mut self) -> &mut Self::Target
 impl<T> serde_core::ser::Serialize for xlfn::value::Row<T> where T: serde_core::ser::Serialize
 pub fn xlfn::value::Row<T>::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<T> core::marker::Forget for xlfn::value::Row<T>
 impl<T> core::marker::Freeze for xlfn::value::Row<T> where alloc::vec::Vec<T>: core::marker::Freeze
 impl<T> core::marker::Send for xlfn::value::Row<T> where alloc::vec::Vec<T>: core::marker::Send
 impl<T> core::marker::Sync for xlfn::value::Row<T> where alloc::vec::Vec<T>: core::marker::Sync
@@ -1634,6 +1703,7 @@ pub fn xlfn::addin::ThreadSafeContext<'_, A>::clone(&self) -> Self
 impl<A: xlfn::Addin> core::convert::AsRef<<A as xlfn::Addin>::SharedState> for xlfn::addin::ThreadSafeContext<'_, A>
 pub fn xlfn::addin::ThreadSafeContext<'_, A>::as_ref(&self) -> &<A as xlfn::Addin>::SharedState
 impl<A: xlfn::Addin> core::marker::Copy for xlfn::addin::ThreadSafeContext<'_, A>
+impl<'call, A> core::marker::Forget for xlfn::addin::ThreadSafeContext<'call, A>
 impl<'call, A> core::marker::Freeze for xlfn::addin::ThreadSafeContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Freeze
 impl<'call, A> core::marker::Send for xlfn::addin::ThreadSafeContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Send
 impl<'call, A> core::marker::Sync for xlfn::addin::ThreadSafeContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Sync
@@ -1682,6 +1752,7 @@ pub fn xlfn::reference::ExcelReference<'_>::is_multi_area(&self) -> bool
 pub fn xlfn::reference::ExcelReference<'_>::sheet_id(&self) -> core::option::Option<xlfn::reference::SheetId>
 impl<'call> xlfn::reference::FromExcelReference<'call> for xlfn::reference::ExcelReference<'call>
 pub fn xlfn::reference::ExcelReference<'call>::from_excel_reference(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName) -> xlfn_engine::error::XllResult<Self>
+impl<'call> core::marker::Forget for xlfn::reference::ExcelReference<'call>
 impl<'call> core::marker::Freeze for xlfn::reference::ExcelReference<'call>
 impl<'call> !core::marker::Send for xlfn::reference::ExcelReference<'call>
 impl<'call> !core::marker::Sync for xlfn::reference::ExcelReference<'call>
@@ -1711,6 +1782,7 @@ impl core::fmt::Display for xlfn::reference::ReferenceArea
 pub fn xlfn::reference::ReferenceArea::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::reference::ReferenceArea
 impl core::marker::StructuralPartialEq for xlfn::reference::ReferenceArea
+impl core::marker::Forget for xlfn::reference::ReferenceArea
 impl core::marker::Freeze for xlfn::reference::ReferenceArea
 impl core::marker::Send for xlfn::reference::ReferenceArea
 impl core::marker::Sync for xlfn::reference::ReferenceArea
@@ -1725,6 +1797,7 @@ pub type xlfn::reference::ReferenceAreas<'_>::Item = xlfn::reference::ReferenceA
 pub fn xlfn::reference::ReferenceAreas<'_>::next(&mut self) -> core::option::Option<Self::Item>
 pub fn xlfn::reference::ReferenceAreas<'_>::size_hint(&self) -> (usize, core::option::Option<usize>)
 impl core::iter::traits::marker::FusedIterator for xlfn::reference::ReferenceAreas<'_>
+impl<'call> core::marker::Forget for xlfn::reference::ReferenceAreas<'call>
 impl<'call> core::marker::Freeze for xlfn::reference::ReferenceAreas<'call>
 impl<'call> core::marker::Send for xlfn::reference::ReferenceAreas<'call>
 impl<'call> core::marker::Sync for xlfn::reference::ReferenceAreas<'call>
@@ -1746,6 +1819,7 @@ impl core::hash::Hash for xlfn::reference::SheetId
 pub fn xlfn::reference::SheetId::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn::reference::SheetId
 impl core::marker::StructuralPartialEq for xlfn::reference::SheetId
+impl core::marker::Forget for xlfn::reference::SheetId
 impl core::marker::Freeze for xlfn::reference::SheetId
 impl core::marker::Send for xlfn::reference::SheetId
 impl core::marker::Sync for xlfn::reference::SheetId
@@ -1773,6 +1847,7 @@ impl<T> core::fmt::Debug for xlfn::rtd::RtdBatchSendError<T>
 pub fn xlfn::rtd::RtdBatchSendError<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<T> core::fmt::Display for xlfn::rtd::RtdBatchSendError<T>
 pub fn xlfn::rtd::RtdBatchSendError<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<T> core::marker::Forget for xlfn::rtd::RtdBatchSendError<T>
 impl<T> core::marker::Freeze for xlfn::rtd::RtdBatchSendError<T> where xlfn::rtd::RtdPendingBatch<T>: core::marker::Freeze + core::marker::Freeze
 impl<T> core::marker::Send for xlfn::rtd::RtdBatchSendError<T> where xlfn::rtd::RtdPendingBatch<T>: core::marker::Send + core::marker::Send
 impl<T> core::marker::Sync for xlfn::rtd::RtdBatchSendError<T> where xlfn::rtd::RtdPendingBatch<T>: core::marker::Sync + core::marker::Sync
@@ -1792,6 +1867,7 @@ impl core::fmt::Debug for xlfn::rtd::RtdDelivery
 pub fn xlfn::rtd::RtdDelivery::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::rtd::RtdDelivery
 impl core::marker::StructuralPartialEq for xlfn::rtd::RtdDelivery
+impl core::marker::Forget for xlfn::rtd::RtdDelivery
 impl core::marker::Freeze for xlfn::rtd::RtdDelivery
 impl core::marker::Send for xlfn::rtd::RtdDelivery
 impl core::marker::Sync for xlfn::rtd::RtdDelivery
@@ -1813,6 +1889,7 @@ impl core::fmt::Debug for xlfn::rtd::RtdProducerErrorPolicy
 pub fn xlfn::rtd::RtdProducerErrorPolicy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::rtd::RtdProducerErrorPolicy
 impl core::marker::StructuralPartialEq for xlfn::rtd::RtdProducerErrorPolicy
+impl core::marker::Forget for xlfn::rtd::RtdProducerErrorPolicy
 impl core::marker::Freeze for xlfn::rtd::RtdProducerErrorPolicy
 impl core::marker::Send for xlfn::rtd::RtdProducerErrorPolicy
 impl core::marker::Sync for xlfn::rtd::RtdProducerErrorPolicy
@@ -1836,6 +1913,7 @@ impl<T> core::fmt::Debug for xlfn::rtd::RtdSendError<T>
 pub fn xlfn::rtd::RtdSendError<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<T> core::fmt::Display for xlfn::rtd::RtdSendError<T>
 pub fn xlfn::rtd::RtdSendError<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<T> core::marker::Forget for xlfn::rtd::RtdSendError<T>
 impl<T> core::marker::Freeze for xlfn::rtd::RtdSendError<T> where xlfn::rtd::RtdPendingValue<T>: core::marker::Freeze + core::marker::Freeze
 impl<T> core::marker::Send for xlfn::rtd::RtdSendError<T> where xlfn::rtd::RtdPendingValue<T>: core::marker::Send + core::marker::Send
 impl<T> core::marker::Sync for xlfn::rtd::RtdSendError<T> where xlfn::rtd::RtdPendingValue<T>: core::marker::Sync + core::marker::Sync
@@ -1850,6 +1928,7 @@ pub xlfn::rtd::RtdSourceEvent::Subscribe::sender: xlfn::rtd::RtdSender<T, D>
 pub xlfn::rtd::RtdSourceEvent::Subscribe::topic: xlfn::rtd::RtdTopic
 pub xlfn::rtd::RtdSourceEvent::Unsubscribe
 pub xlfn::rtd::RtdSourceEvent::Unsubscribe::id: xlfn::rtd::RtdSubscriptionId
+impl<T, D> core::marker::Forget for xlfn::rtd::RtdSourceEvent<T, D>
 impl<T, D> core::marker::Freeze for xlfn::rtd::RtdSourceEvent<T, D> where xlfn::rtd::RtdSender<T, D>: core::marker::Freeze
 impl<T, D> core::marker::Send for xlfn::rtd::RtdSourceEvent<T, D> where xlfn::rtd::RtdSender<T, D>: core::marker::Send
 impl<T, D> core::marker::Sync for xlfn::rtd::RtdSourceEvent<T, D> where xlfn::rtd::RtdSender<T, D>: core::marker::Sync
@@ -1881,6 +1960,7 @@ impl core::marker::StructuralPartialEq for xlfn::rtd::RtdValue
 impl xlfn::output::ExcelReturn for xlfn::rtd::RtdValue
 impl xlfn::rtd::IntoRtdValue for xlfn::rtd::RtdValue
 pub fn xlfn::rtd::RtdValue::into_rtd_value(self) -> xlfn_engine::error::XllResult<xlfn::rtd::RtdValue>
+impl core::marker::Forget for xlfn::rtd::RtdValue
 impl core::marker::Freeze for xlfn::rtd::RtdValue
 impl core::marker::Send for xlfn::rtd::RtdValue
 impl core::marker::Sync for xlfn::rtd::RtdValue
@@ -1900,6 +1980,7 @@ pub fn xlfn::rtd::BoxedRtdSource<S>::shutdown_and_wait(&self) -> xlfn_engine::er
 pub fn xlfn::rtd::BoxedRtdSource<S>::subscribe(&self, &xlfn::rtd::RtdTopic, xlfn::rtd::RtdSink<Self::Value>) -> xlfn_engine::error::XllResult<Self::Subscription>
 impl<S> core::fmt::Debug for xlfn::rtd::BoxedRtdSource<S>
 pub fn xlfn::rtd::BoxedRtdSource<S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<S> core::marker::Forget for xlfn::rtd::BoxedRtdSource<S>
 impl<S> core::marker::Freeze for xlfn::rtd::BoxedRtdSource<S> where S: core::marker::Freeze
 impl<S> core::marker::Send for xlfn::rtd::BoxedRtdSource<S> where S: core::marker::Send
 impl<S> core::marker::Sync for xlfn::rtd::BoxedRtdSource<S> where S: core::marker::Sync
@@ -1913,6 +1994,7 @@ pub fn xlfn::rtd::BoxedRtdSubscription::new<S: xlfn::rtd::RtdSubscription>(S) ->
 impl xlfn::rtd::RtdSubscription for xlfn::rtd::BoxedRtdSubscription
 pub fn xlfn::rtd::BoxedRtdSubscription::disconnect_and_wait(self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::rtd::BoxedRtdSubscription::request_cancel(&self)
+impl core::marker::Forget for xlfn::rtd::BoxedRtdSubscription
 impl core::marker::Freeze for xlfn::rtd::BoxedRtdSubscription
 impl core::marker::Send for xlfn::rtd::BoxedRtdSubscription
 impl !core::marker::Sync for xlfn::rtd::BoxedRtdSubscription
@@ -1927,6 +2009,7 @@ impl<E: xlfn::rtd::RtdSubscription> core::default::Default for xlfn::rtd::Dynami
 pub fn xlfn::rtd::DynamicRtdSources<E>::default() -> Self
 impl<E: xlfn::rtd::RtdSubscription> xlfn::rtd::RtdSourceCatalog<E> for xlfn::rtd::DynamicRtdSources<E>
 pub type xlfn::rtd::DynamicRtdSources<E>::Handles = ()
+impl<E> core::marker::Forget for xlfn::rtd::DynamicRtdSources<E>
 impl<E> core::marker::Freeze for xlfn::rtd::DynamicRtdSources<E> where alloc::vec::Vec<alloc::boxed::Box<dyn ErasedRtdSource<E>>>: core::marker::Freeze, core::marker::PhantomData<fn() -> E>: core::marker::Freeze
 impl<E> core::marker::Send for xlfn::rtd::DynamicRtdSources<E> where alloc::vec::Vec<alloc::boxed::Box<dyn ErasedRtdSource<E>>>: core::marker::Send, core::marker::PhantomData<fn() -> E>: core::marker::Send
 impl<E> core::marker::Sync for xlfn::rtd::DynamicRtdSources<E> where alloc::vec::Vec<alloc::boxed::Box<dyn ErasedRtdSource<E>>>: core::marker::Sync, core::marker::PhantomData<fn() -> E>: core::marker::Sync
@@ -1944,6 +2027,7 @@ pub fn xlfn::rtd::NoTopicValidator::fmt(&self, &mut core::fmt::Formatter<'_>) ->
 impl core::marker::Copy for xlfn::rtd::NoTopicValidator
 impl xlfn::rtd::RtdTopicValidator for xlfn::rtd::NoTopicValidator
 pub fn xlfn::rtd::NoTopicValidator::validate(&self, &xlfn::rtd::RtdTopic) -> xlfn_engine::error::XllResult<()>
+impl core::marker::Forget for xlfn::rtd::NoTopicValidator
 impl core::marker::Freeze for xlfn::rtd::NoTopicValidator
 impl core::marker::Send for xlfn::rtd::NoTopicValidator
 impl core::marker::Sync for xlfn::rtd::NoTopicValidator
@@ -1957,6 +2041,7 @@ pub fn xlfn::rtd::RtdCallContext<'call, A>::subscribe<Source, Parts: xlfn::rtd::
 impl<A: xlfn::Addin> core::clone::Clone for xlfn::rtd::RtdCallContext<'_, A>
 pub fn xlfn::rtd::RtdCallContext<'_, A>::clone(&self) -> Self
 impl<A: xlfn::Addin> core::marker::Copy for xlfn::rtd::RtdCallContext<'_, A>
+impl<'call, A> core::marker::Forget for xlfn::rtd::RtdCallContext<'call, A>
 impl<'call, A> core::marker::Freeze for xlfn::rtd::RtdCallContext<'call, A> where RtdGenerationAccess<'call, <A as xlfn::Addin>::RtdSubscription, <A as xlfn::Addin>::RtdSources>: core::marker::Freeze
 impl<'call, A> !core::marker::Send for xlfn::rtd::RtdCallContext<'call, A>
 impl<'call, A> !core::marker::Sync for xlfn::rtd::RtdCallContext<'call, A>
@@ -1980,6 +2065,7 @@ impl core::fmt::Debug for xlfn::rtd::RtdCapacity
 pub fn xlfn::rtd::RtdCapacity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::rtd::RtdCapacity
 impl core::marker::StructuralPartialEq for xlfn::rtd::RtdCapacity
+impl core::marker::Forget for xlfn::rtd::RtdCapacity
 impl core::marker::Freeze for xlfn::rtd::RtdCapacity
 impl core::marker::Send for xlfn::rtd::RtdCapacity
 impl core::marker::Sync for xlfn::rtd::RtdCapacity
@@ -2003,6 +2089,7 @@ pub type xlfn::rtd::RtdChannelSource<T, F, D>::Value = T
 pub fn xlfn::rtd::RtdChannelSource<T, F, D>::request_stop(&self)
 pub fn xlfn::rtd::RtdChannelSource<T, F, D>::shutdown_and_wait(&self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::rtd::RtdChannelSource<T, F, D>::subscribe(&self, &xlfn::rtd::RtdTopic, xlfn::rtd::RtdSink<T>) -> xlfn_engine::error::XllResult<Self::Subscription>
+impl<T, F, D> core::marker::Forget for xlfn::rtd::RtdChannelSource<T, F, D>
 impl<T, F, D> core::marker::Freeze for xlfn::rtd::RtdChannelSource<T, F, D> where D: core::marker::Freeze, F: core::marker::Freeze, core::marker::PhantomData<fn(T)>: core::marker::Freeze
 impl<T, F, D> core::marker::Send for xlfn::rtd::RtdChannelSource<T, F, D> where F: core::marker::Send, core::marker::PhantomData<fn(T)>: core::marker::Send
 impl<T, F, D> core::marker::Sync for xlfn::rtd::RtdChannelSource<T, F, D> where F: core::marker::Sync, core::marker::PhantomData<fn(T)>: core::marker::Sync
@@ -2016,6 +2103,7 @@ pub fn xlfn::rtd::RtdChannelSubscription::drop(&mut self)
 impl xlfn::rtd::RtdSubscription for xlfn::rtd::RtdChannelSubscription
 pub fn xlfn::rtd::RtdChannelSubscription::disconnect_and_wait(self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::rtd::RtdChannelSubscription::request_cancel(&self)
+impl core::marker::Forget for xlfn::rtd::RtdChannelSubscription
 impl core::marker::Freeze for xlfn::rtd::RtdChannelSubscription
 impl core::marker::Send for xlfn::rtd::RtdChannelSubscription
 impl core::marker::Sync for xlfn::rtd::RtdChannelSubscription
@@ -2038,6 +2126,7 @@ impl core::fmt::Debug for xlfn::rtd::RtdConfig
 pub fn xlfn::rtd::RtdConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::rtd::RtdConfig
 impl core::marker::StructuralPartialEq for xlfn::rtd::RtdConfig
+impl core::marker::Forget for xlfn::rtd::RtdConfig
 impl core::marker::Freeze for xlfn::rtd::RtdConfig
 impl core::marker::Send for xlfn::rtd::RtdConfig
 impl core::marker::Sync for xlfn::rtd::RtdConfig
@@ -2059,6 +2148,7 @@ impl core::marker::Copy for xlfn::rtd::RtdFifo
 impl core::marker::StructuralPartialEq for xlfn::rtd::RtdFifo
 impl xlfn::rtd::RtdDeliveryPolicy for xlfn::rtd::RtdFifo
 pub fn xlfn::rtd::RtdFifo::delivery(self) -> xlfn::rtd::RtdDelivery
+impl core::marker::Forget for xlfn::rtd::RtdFifo
 impl core::marker::Freeze for xlfn::rtd::RtdFifo
 impl core::marker::Send for xlfn::rtd::RtdFifo
 impl core::marker::Sync for xlfn::rtd::RtdFifo
@@ -2080,6 +2170,7 @@ impl core::marker::Copy for xlfn::rtd::RtdLatest
 impl core::marker::StructuralPartialEq for xlfn::rtd::RtdLatest
 impl xlfn::rtd::RtdDeliveryPolicy for xlfn::rtd::RtdLatest
 pub fn xlfn::rtd::RtdLatest::delivery(self) -> xlfn::rtd::RtdDelivery
+impl core::marker::Forget for xlfn::rtd::RtdLatest
 impl core::marker::Freeze for xlfn::rtd::RtdLatest
 impl core::marker::Send for xlfn::rtd::RtdLatest
 impl core::marker::Sync for xlfn::rtd::RtdLatest
@@ -2117,6 +2208,7 @@ impl core::fmt::Debug for xlfn::rtd::RtdLimits
 pub fn xlfn::rtd::RtdLimits::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::rtd::RtdLimits
 impl core::marker::StructuralPartialEq for xlfn::rtd::RtdLimits
+impl core::marker::Forget for xlfn::rtd::RtdLimits
 impl core::marker::Freeze for xlfn::rtd::RtdLimits
 impl core::marker::Send for xlfn::rtd::RtdLimits
 impl core::marker::Sync for xlfn::rtd::RtdLimits
@@ -2141,6 +2233,7 @@ pub type xlfn::rtd::RtdMultiplexedSource<T, P, V, D>::Value = T
 pub fn xlfn::rtd::RtdMultiplexedSource<T, P, V, D>::request_stop(&self)
 pub fn xlfn::rtd::RtdMultiplexedSource<T, P, V, D>::shutdown_and_wait(&self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::rtd::RtdMultiplexedSource<T, P, V, D>::subscribe(&self, &xlfn::rtd::RtdTopic, xlfn::rtd::RtdSink<T>) -> xlfn_engine::error::XllResult<Self::Subscription>
+impl<T, P, V, D> core::marker::Forget for xlfn::rtd::RtdMultiplexedSource<T, P, V, D>
 impl<T, P, V, D> !core::marker::Freeze for xlfn::rtd::RtdMultiplexedSource<T, P, V, D>
 impl<T, P, V, D> core::marker::Send for xlfn::rtd::RtdMultiplexedSource<T, P, V, D> where WorkerOwner<T, P, D>: core::marker::Send, V: core::marker::Send
 impl<T, P, V, D> core::marker::Sync for xlfn::rtd::RtdMultiplexedSource<T, P, V, D> where WorkerOwner<T, P, D>: core::marker::Sync, V: core::marker::Sync
@@ -2154,6 +2247,7 @@ pub fn xlfn::rtd::RtdMultiplexedSubscription<T, D>::drop(&mut self)
 impl<T: core::marker::Send + 'static, D: xlfn::rtd::RtdDeliveryPolicy> xlfn::rtd::RtdSubscription for xlfn::rtd::RtdMultiplexedSubscription<T, D>
 pub fn xlfn::rtd::RtdMultiplexedSubscription<T, D>::disconnect_and_wait(self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::rtd::RtdMultiplexedSubscription<T, D>::request_cancel(&self)
+impl<T, D> core::marker::Forget for xlfn::rtd::RtdMultiplexedSubscription<T, D>
 impl<T, D> core::marker::Freeze for xlfn::rtd::RtdMultiplexedSubscription<T, D> where triomphe::arc::Arc<Shared<T, D>>: core::marker::Freeze
 impl<T, D> core::marker::Send for xlfn::rtd::RtdMultiplexedSubscription<T, D> where triomphe::arc::Arc<Shared<T, D>>: core::marker::Send
 impl<T, D> core::marker::Sync for xlfn::rtd::RtdMultiplexedSubscription<T, D> where triomphe::arc::Arc<Shared<T, D>>: core::marker::Sync
@@ -2170,6 +2264,7 @@ pub fn xlfn::rtd::RtdOpenContext<'_, A>::clone(&self) -> Self
 impl<A: xlfn::Addin> core::fmt::Debug for xlfn::rtd::RtdOpenContext<'_, A>
 pub fn xlfn::rtd::RtdOpenContext<'_, A>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<A: xlfn::Addin> core::marker::Copy for xlfn::rtd::RtdOpenContext<'_, A>
+impl<'a, A> core::marker::Forget for xlfn::rtd::RtdOpenContext<'a, A>
 impl<'a, A> core::marker::Freeze for xlfn::rtd::RtdOpenContext<'a, A> where &'a SourceRegistration<<A as xlfn::Addin>::RtdSubscription, <A as xlfn::Addin>::RtdSources>: core::marker::Freeze
 impl<'a, A> core::marker::Send for xlfn::rtd::RtdOpenContext<'a, A> where &'a SourceRegistration<<A as xlfn::Addin>::RtdSubscription, <A as xlfn::Addin>::RtdSources>: core::marker::Send
 impl<'a, A> core::marker::Sync for xlfn::rtd::RtdOpenContext<'a, A> where &'a SourceRegistration<<A as xlfn::Addin>::RtdSubscription, <A as xlfn::Addin>::RtdSources>: core::marker::Sync
@@ -2184,6 +2279,7 @@ pub fn xlfn::rtd::RtdPendingBatch<T>::is_empty(&self) -> bool
 pub fn xlfn::rtd::RtdPendingBatch<T>::len(&self) -> usize
 impl<T> core::fmt::Debug for xlfn::rtd::RtdPendingBatch<T>
 pub fn xlfn::rtd::RtdPendingBatch<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<T> core::marker::Forget for xlfn::rtd::RtdPendingBatch<T>
 impl<T> core::marker::Freeze for xlfn::rtd::RtdPendingBatch<T> where core::marker::PhantomData<fn(T) -> T>: core::marker::Freeze
 impl<T> core::marker::Send for xlfn::rtd::RtdPendingBatch<T> where core::marker::PhantomData<fn(T) -> T>: core::marker::Send
 impl<T> core::marker::Sync for xlfn::rtd::RtdPendingBatch<T> where core::marker::PhantomData<fn(T) -> T>: core::marker::Sync
@@ -2196,6 +2292,7 @@ impl<T> xlfn::rtd::RtdPendingValue<T>
 pub fn xlfn::rtd::RtdPendingValue<T>::into_value(self) -> xlfn::rtd::RtdValue
 impl<T> core::fmt::Debug for xlfn::rtd::RtdPendingValue<T>
 pub fn xlfn::rtd::RtdPendingValue<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<T> core::marker::Forget for xlfn::rtd::RtdPendingValue<T>
 impl<T> core::marker::Freeze for xlfn::rtd::RtdPendingValue<T> where core::marker::PhantomData<fn(T) -> T>: core::marker::Freeze
 impl<T> core::marker::Send for xlfn::rtd::RtdPendingValue<T> where core::marker::PhantomData<fn(T) -> T>: core::marker::Send
 impl<T> core::marker::Sync for xlfn::rtd::RtdPendingValue<T> where core::marker::PhantomData<fn(T) -> T>: core::marker::Sync
@@ -2215,6 +2312,7 @@ pub fn xlfn::rtd::RtdSender<T, D>::try_send(&self, T) -> core::result::Result<()
 pub fn xlfn::rtd::RtdSender<T, D>::try_send_batch(&self, impl core::iter::traits::collect::IntoIterator<Item = T>) -> core::result::Result<(), xlfn::rtd::RtdBatchSendError<T>>
 impl<T, D: xlfn::rtd::RtdDeliveryPolicy> core::clone::Clone for xlfn::rtd::RtdSender<T, D>
 pub fn xlfn::rtd::RtdSender<T, D>::clone(&self) -> Self
+impl<T, D> core::marker::Forget for xlfn::rtd::RtdSender<T, D>
 impl<T, D> core::marker::Freeze for xlfn::rtd::RtdSender<T, D> where triomphe::arc::Arc<xlfn::subscription::channel::Channel<D>>: core::marker::Freeze, core::marker::PhantomData<fn(T)>: core::marker::Freeze
 impl<T, D> core::marker::Send for xlfn::rtd::RtdSender<T, D> where triomphe::arc::Arc<xlfn::subscription::channel::Channel<D>>: core::marker::Send, core::marker::PhantomData<fn(T)>: core::marker::Send
 impl<T, D> core::marker::Sync for xlfn::rtd::RtdSender<T, D> where triomphe::arc::Arc<xlfn::subscription::channel::Channel<D>>: core::marker::Sync, core::marker::PhantomData<fn(T)>: core::marker::Sync
@@ -2229,6 +2327,7 @@ impl<T> xlfn::rtd::RtdSink<T> where T: xlfn::rtd::IntoRtdValue
 pub fn xlfn::rtd::RtdSink<T>::publish(&self, T) -> xlfn_engine::error::XllResult<()>
 impl<T> core::clone::Clone for xlfn::rtd::RtdSink<T>
 pub fn xlfn::rtd::RtdSink<T>::clone(&self) -> Self
+impl<T> core::marker::Forget for xlfn::rtd::RtdSink<T>
 impl<T> core::marker::Freeze for xlfn::rtd::RtdSink<T> where core::marker::PhantomData<fn(T)>: core::marker::Freeze
 impl<T> core::marker::Send for xlfn::rtd::RtdSink<T> where core::marker::PhantomData<fn(T)>: core::marker::Send
 impl<T> core::marker::Sync for xlfn::rtd::RtdSink<T> where core::marker::PhantomData<fn(T)>: core::marker::Sync
@@ -2240,6 +2339,7 @@ pub struct xlfn::rtd::RtdSourceContext<T, D: xlfn::rtd::RtdDeliveryPolicy>
 impl<T, D: xlfn::rtd::RtdDeliveryPolicy> xlfn::rtd::RtdSourceContext<T, D>
 pub fn xlfn::rtd::RtdSourceContext<T, D>::is_closed(&self) -> bool
 pub fn xlfn::rtd::RtdSourceContext<T, D>::recv_timeout(&self, core::time::Duration) -> xlfn_engine::error::XllResult<core::option::Option<xlfn::rtd::RtdSourceEvent<T, D>>>
+impl<T, D> core::marker::Forget for xlfn::rtd::RtdSourceContext<T, D>
 impl<T, D> core::marker::Freeze for xlfn::rtd::RtdSourceContext<T, D> where triomphe::arc::Arc<Shared<T, D>>: core::marker::Freeze
 impl<T, D> core::marker::Send for xlfn::rtd::RtdSourceContext<T, D> where triomphe::arc::Arc<Shared<T, D>>: core::marker::Send
 impl<T, D> core::marker::Sync for xlfn::rtd::RtdSourceContext<T, D> where triomphe::arc::Arc<Shared<T, D>>: core::marker::Sync
@@ -2255,6 +2355,7 @@ pub fn xlfn::rtd::RtdSourceHandle<S>::clone(&self) -> Self
 impl<S> core::fmt::Debug for xlfn::rtd::RtdSourceHandle<S>
 pub fn xlfn::rtd::RtdSourceHandle<S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<S> core::marker::Copy for xlfn::rtd::RtdSourceHandle<S>
+impl<S> core::marker::Forget for xlfn::rtd::RtdSourceHandle<S>
 impl<S> core::marker::Freeze for xlfn::rtd::RtdSourceHandle<S> where core::marker::PhantomData<fn() -> S>: core::marker::Freeze
 impl<S> core::marker::Send for xlfn::rtd::RtdSourceHandle<S> where core::marker::PhantomData<fn() -> S>: core::marker::Send
 impl<S> core::marker::Sync for xlfn::rtd::RtdSourceHandle<S> where core::marker::PhantomData<fn() -> S>: core::marker::Sync
@@ -2282,6 +2383,7 @@ impl core::fmt::Debug for xlfn::rtd::RtdSourceLimits
 pub fn xlfn::rtd::RtdSourceLimits::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::rtd::RtdSourceLimits
 impl core::marker::StructuralPartialEq for xlfn::rtd::RtdSourceLimits
+impl core::marker::Forget for xlfn::rtd::RtdSourceLimits
 impl core::marker::Freeze for xlfn::rtd::RtdSourceLimits
 impl core::marker::Send for xlfn::rtd::RtdSourceLimits
 impl core::marker::Sync for xlfn::rtd::RtdSourceLimits
@@ -2305,6 +2407,7 @@ impl core::hash::Hash for xlfn::rtd::RtdSubscriptionId
 pub fn xlfn::rtd::RtdSubscriptionId::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn::rtd::RtdSubscriptionId
 impl core::marker::StructuralPartialEq for xlfn::rtd::RtdSubscriptionId
+impl core::marker::Forget for xlfn::rtd::RtdSubscriptionId
 impl core::marker::Freeze for xlfn::rtd::RtdSubscriptionId
 impl core::marker::Send for xlfn::rtd::RtdSubscriptionId
 impl core::marker::Sync for xlfn::rtd::RtdSubscriptionId
@@ -2333,6 +2436,7 @@ impl<'a> core::iter::traits::collect::IntoIterator for &'a xlfn::rtd::RtdTopic
 pub type &'a xlfn::rtd::RtdTopic::IntoIter = xlfn::rtd::RtdTopicParts<'a>
 pub type &'a xlfn::rtd::RtdTopic::Item = &'a xlfn_common::text::XlStr
 pub fn &'a xlfn::rtd::RtdTopic::into_iter(self) -> Self::IntoIter
+impl core::marker::Forget for xlfn::rtd::RtdTopic
 impl core::marker::Freeze for xlfn::rtd::RtdTopic
 impl core::marker::Send for xlfn::rtd::RtdTopic
 impl core::marker::Sync for xlfn::rtd::RtdTopic
@@ -2351,6 +2455,7 @@ impl<'a> core::iter::traits::iterator::Iterator for xlfn::rtd::RtdTopicParts<'a>
 pub type xlfn::rtd::RtdTopicParts<'a>::Item = &'a xlfn_common::text::XlStr
 pub fn xlfn::rtd::RtdTopicParts<'a>::next(&mut self) -> core::option::Option<Self::Item>
 pub fn xlfn::rtd::RtdTopicParts<'a>::size_hint(&self) -> (usize, core::option::Option<usize>)
+impl<'a> core::marker::Forget for xlfn::rtd::RtdTopicParts<'a>
 impl<'a> core::marker::Freeze for xlfn::rtd::RtdTopicParts<'a>
 impl<'a> core::marker::Send for xlfn::rtd::RtdTopicParts<'a>
 impl<'a> core::marker::Sync for xlfn::rtd::RtdTopicParts<'a>
@@ -2491,6 +2596,7 @@ impl core::fmt::Debug for xlfn::task::CancellationGuarantee
 pub fn xlfn::task::CancellationGuarantee::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::task::CancellationGuarantee
 impl core::marker::StructuralPartialEq for xlfn::task::CancellationGuarantee
+impl core::marker::Forget for xlfn::task::CancellationGuarantee
 impl core::marker::Freeze for xlfn::task::CancellationGuarantee
 impl core::marker::Send for xlfn::task::CancellationGuarantee
 impl core::marker::Sync for xlfn::task::CancellationGuarantee
@@ -2513,6 +2619,7 @@ impl core::fmt::Debug for xlfn::task::AsyncConfig
 pub fn xlfn::task::AsyncConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::task::AsyncConfig
 impl core::marker::StructuralPartialEq for xlfn::task::AsyncConfig
+impl core::marker::Forget for xlfn::task::AsyncConfig
 impl core::marker::Freeze for xlfn::task::AsyncConfig
 impl core::marker::Send for xlfn::task::AsyncConfig
 impl core::marker::Sync for xlfn::task::AsyncConfig
@@ -2529,6 +2636,7 @@ pub const fn xlfn::task::AsyncContext<'call, A>::diagnostics(&self) -> &'call xl
 pub const fn xlfn::task::AsyncContext<'call, A>::state(&self) -> &'call <A as xlfn::Addin>::SharedState
 impl<A: xlfn::Addin> core::convert::AsRef<<A as xlfn::Addin>::SharedState> for xlfn::task::AsyncContext<'_, A>
 pub fn xlfn::task::AsyncContext<'_, A>::as_ref(&self) -> &<A as xlfn::Addin>::SharedState
+impl<'call, A> core::marker::Forget for xlfn::task::AsyncContext<'call, A>
 impl<'call, A> core::marker::Freeze for xlfn::task::AsyncContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Freeze
 impl<'call, A> core::marker::Send for xlfn::task::AsyncContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Send
 impl<'call, A> core::marker::Sync for xlfn::task::AsyncContext<'call, A> where &'call <A as xlfn::Addin>::SharedState: core::marker::Sync
@@ -2556,6 +2664,7 @@ impl core::fmt::Debug for xlfn::task::AsyncPollerCount
 pub fn xlfn::task::AsyncPollerCount::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::task::AsyncPollerCount
 impl core::marker::StructuralPartialEq for xlfn::task::AsyncPollerCount
+impl core::marker::Forget for xlfn::task::AsyncPollerCount
 impl core::marker::Freeze for xlfn::task::AsyncPollerCount
 impl core::marker::Send for xlfn::task::AsyncPollerCount
 impl core::marker::Sync for xlfn::task::AsyncPollerCount
@@ -2567,6 +2676,7 @@ pub struct xlfn::task::AsyncTask<F>
 impl<F: core::future::future::Future<Output = ()>> core::future::future::Future for xlfn::task::AsyncTask<F>
 pub type xlfn::task::AsyncTask<F>::Output = ()
 pub fn xlfn::task::AsyncTask<F>::poll(core::pin::Pin<&mut Self>, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<()>
+impl<F> core::marker::Forget for xlfn::task::AsyncTask<F>
 impl<F> core::marker::Freeze for xlfn::task::AsyncTask<F> where F: core::marker::Freeze
 impl<F> core::marker::Send for xlfn::task::AsyncTask<F> where F: core::marker::Send
 impl<F> core::marker::Sync for xlfn::task::AsyncTask<F> where F: core::marker::Sync
@@ -2593,6 +2703,7 @@ impl core::fmt::Debug for xlfn::task::AsyncTaskLimit
 pub fn xlfn::task::AsyncTaskLimit::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::task::AsyncTaskLimit
 impl core::marker::StructuralPartialEq for xlfn::task::AsyncTaskLimit
+impl core::marker::Forget for xlfn::task::AsyncTaskLimit
 impl core::marker::Freeze for xlfn::task::AsyncTaskLimit
 impl core::marker::Send for xlfn::task::AsyncTaskLimit
 impl core::marker::Sync for xlfn::task::AsyncTaskLimit
@@ -2612,6 +2723,7 @@ pub fn xlfn::task::BuiltinAsyncExecutor::reserve(&self) -> xlfn_engine::error::X
 pub fn xlfn::task::BuiltinAsyncExecutor::shutdown(&self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::task::BuiltinAsyncExecutor::start(&self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::task::BuiltinAsyncExecutor::submit<F>(&self, Self::Reservation, xlfn::task::AsyncTask<F>) where F: core::future::future::Future<Output = ()> + core::marker::Send + 'static
+impl core::marker::Forget for xlfn::task::BuiltinAsyncExecutor
 impl !core::marker::Freeze for xlfn::task::BuiltinAsyncExecutor
 impl core::marker::Send for xlfn::task::BuiltinAsyncExecutor
 impl core::marker::Sync for xlfn::task::BuiltinAsyncExecutor
@@ -2634,6 +2746,7 @@ impl core::fmt::Debug for xlfn::task::BuiltinExecutorConfig
 pub fn xlfn::task::BuiltinExecutorConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::task::BuiltinExecutorConfig
 impl core::marker::StructuralPartialEq for xlfn::task::BuiltinExecutorConfig
+impl core::marker::Forget for xlfn::task::BuiltinExecutorConfig
 impl core::marker::Freeze for xlfn::task::BuiltinExecutorConfig
 impl core::marker::Send for xlfn::task::BuiltinExecutorConfig
 impl core::marker::Sync for xlfn::task::BuiltinExecutorConfig
@@ -2657,6 +2770,7 @@ impl core::marker::Copy for xlfn::task::CancellationToken
 impl core::marker::Send for xlfn::task::CancellationToken
 impl core::marker::StructuralPartialEq for xlfn::task::CancellationToken
 impl core::marker::Sync for xlfn::task::CancellationToken
+impl core::marker::Forget for xlfn::task::CancellationToken
 impl core::marker::Freeze for xlfn::task::CancellationToken
 impl core::marker::Unpin for xlfn::task::CancellationToken
 impl core::marker::UnsafeUnpin for xlfn::task::CancellationToken
@@ -2668,6 +2782,7 @@ pub type xlfn::task::Cancelled<'_>::Output = ()
 pub fn xlfn::task::Cancelled<'_>::poll(core::pin::Pin<&mut Self>, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<Self::Output>
 impl core::ops::drop::Drop for xlfn::task::Cancelled<'_>
 pub fn xlfn::task::Cancelled<'_>::drop(&mut self)
+impl<'token> core::marker::Forget for xlfn::task::Cancelled<'token>
 impl<'token> core::marker::Freeze for xlfn::task::Cancelled<'token>
 impl<'token> core::marker::Send for xlfn::task::Cancelled<'token>
 impl<'token> core::marker::Sync for xlfn::task::Cancelled<'token>
@@ -2694,6 +2809,7 @@ pub fn xlfn::task::NoAsyncExecutor::reserve(&self) -> xlfn_engine::error::XllRes
 pub fn xlfn::task::NoAsyncExecutor::shutdown(&self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::task::NoAsyncExecutor::start(&self) -> xlfn_engine::error::XllResult<()>
 pub fn xlfn::task::NoAsyncExecutor::submit<F>(&self, Self::Reservation, xlfn::task::AsyncTask<F>) where F: core::future::future::Future<Output = ()> + core::marker::Send + 'static
+impl core::marker::Forget for xlfn::task::NoAsyncExecutor
 impl core::marker::Freeze for xlfn::task::NoAsyncExecutor
 impl core::marker::Send for xlfn::task::NoAsyncExecutor
 impl core::marker::Sync for xlfn::task::NoAsyncExecutor
@@ -2751,6 +2867,7 @@ pub fn xlfn::value::raw::CoercedGridRef<'_>::fmt(&self, &mut core::fmt::Formatte
 impl<'call> core::clone::Clone for xlfn::value::raw::CoercedGridRef<'call>
 pub fn xlfn::value::raw::CoercedGridRef<'call>::clone(&self) -> Self
 impl<'call> core::marker::Copy for xlfn::value::raw::CoercedGridRef<'call>
+impl<'call> core::marker::Forget for xlfn::value::raw::CoercedGridRef<'call>
 impl<'call> core::marker::Freeze for xlfn::value::raw::CoercedGridRef<'call>
 impl<'call> !core::marker::Send for xlfn::value::raw::CoercedGridRef<'call>
 impl<'call> !core::marker::Sync for xlfn::value::raw::CoercedGridRef<'call>
@@ -2781,6 +2898,7 @@ impl<'call> xlfn::value::PrepareExcel<'call> for xlfn::value::raw::XlArrayRef<'c
 pub type xlfn::value::raw::XlArrayRef<'call>::Prepared = xlfn::value::raw::XlArrayRef<'call>
 pub fn xlfn::value::raw::XlArrayRef<'call>::materialize(Self) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn::value::raw::XlArrayRef<'call>::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
+impl<'call> core::marker::Forget for xlfn::value::raw::XlArrayRef<'call>
 impl<'call> core::marker::Freeze for xlfn::value::raw::XlArrayRef<'call>
 impl<'call> !core::marker::Send for xlfn::value::raw::XlArrayRef<'call>
 impl<'call> !core::marker::Sync for xlfn::value::raw::XlArrayRef<'call>
@@ -2800,6 +2918,7 @@ pub fn xlfn::value::raw::XlValueRef<'_>::fmt(&self, &mut core::fmt::Formatter<'_
 impl<'call> core::clone::Clone for xlfn::value::raw::XlValueRef<'call>
 pub fn xlfn::value::raw::XlValueRef<'call>::clone(&self) -> Self
 impl<'call> core::marker::Copy for xlfn::value::raw::XlValueRef<'call>
+impl<'call> core::marker::Forget for xlfn::value::raw::XlValueRef<'call>
 impl<'call> core::marker::Freeze for xlfn::value::raw::XlValueRef<'call>
 impl<'call> !core::marker::Send for xlfn::value::raw::XlValueRef<'call>
 impl<'call> !core::marker::Sync for xlfn::value::raw::XlValueRef<'call>
@@ -2831,6 +2950,7 @@ impl xlfn::value::IntoExcel for xlfn::value::ExcelCellOutput
 pub fn xlfn::value::ExcelCellOutput::into_excel(self) -> xlfn_engine::error::XllResult<xlfn::value::ExcelCellOutput>
 impl<'de> serde_core::de::Deserialize<'de> for xlfn::value::ExcelCellOutput
 pub fn xlfn::value::ExcelCellOutput::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for xlfn::value::ExcelCellOutput
 impl core::marker::Freeze for xlfn::value::ExcelCellOutput
 impl core::marker::Send for xlfn::value::ExcelCellOutput
 impl core::marker::Sync for xlfn::value::ExcelCellOutput
@@ -2866,6 +2986,7 @@ impl<'call> xlfn::value::PrepareExcel<'call> for xlfn::value::ExcelCellRef<'call
 pub type xlfn::value::ExcelCellRef<'call>::Prepared = xlfn::value::ExcelCellRef<'call>
 pub fn xlfn::value::ExcelCellRef<'call>::materialize(Self) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn::value::ExcelCellRef<'call>::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
+impl<'call> core::marker::Forget for xlfn::value::ExcelCellRef<'call>
 impl<'call> core::marker::Freeze for xlfn::value::ExcelCellRef<'call>
 impl<'call> core::marker::Send for xlfn::value::ExcelCellRef<'call>
 impl<'call> core::marker::Sync for xlfn::value::ExcelCellRef<'call>
@@ -2911,6 +3032,7 @@ pub fn xlfn::value::ExcelCellValue::materialize(Self) -> xlfn_engine::error::Xll
 pub fn xlfn::value::ExcelCellValue::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
 impl<'de> serde_core::de::Deserialize<'de> for xlfn::value::ExcelCellValue
 pub fn xlfn::value::ExcelCellValue::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for xlfn::value::ExcelCellValue
 impl core::marker::Freeze for xlfn::value::ExcelCellValue
 impl core::marker::Send for xlfn::value::ExcelCellValue
 impl core::marker::Sync for xlfn::value::ExcelCellValue
@@ -2933,6 +3055,7 @@ impl core::fmt::Debug for xlfn::value::ExcelDateSystem
 pub fn xlfn::value::ExcelDateSystem::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::value::ExcelDateSystem
 impl core::marker::StructuralPartialEq for xlfn::value::ExcelDateSystem
+impl core::marker::Forget for xlfn::value::ExcelDateSystem
 impl core::marker::Freeze for xlfn::value::ExcelDateSystem
 impl core::marker::Send for xlfn::value::ExcelDateSystem
 impl core::marker::Sync for xlfn::value::ExcelDateSystem
@@ -2971,6 +3094,7 @@ pub fn xlfn::value::ExcelValue::materialize(Self) -> xlfn_engine::error::XllResu
 pub fn xlfn::value::ExcelValue::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
 impl<'de> serde_core::de::Deserialize<'de> for xlfn::value::ExcelValue
 pub fn xlfn::value::ExcelValue::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for xlfn::value::ExcelValue
 impl core::marker::Freeze for xlfn::value::ExcelValue
 impl core::marker::Send for xlfn::value::ExcelValue
 impl core::marker::Sync for xlfn::value::ExcelValue
@@ -2989,6 +3113,7 @@ pub fn xlfn::value::ExcelValueRef<'call>::clone(&self) -> Self
 impl<'call> core::fmt::Debug for xlfn::value::ExcelValueRef<'call>
 pub fn xlfn::value::ExcelValueRef<'call>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'call> core::marker::Copy for xlfn::value::ExcelValueRef<'call>
+impl<'call> core::marker::Forget for xlfn::value::ExcelValueRef<'call>
 impl<'call> core::marker::Freeze for xlfn::value::ExcelValueRef<'call>
 impl<'call> !core::marker::Send for xlfn::value::ExcelValueRef<'call>
 impl<'call> !core::marker::Sync for xlfn::value::ExcelValueRef<'call>
@@ -3013,6 +3138,7 @@ impl<T: xlfn::value::ExcelInputIdentity> xlfn::value::ExcelInputIdentity for xlf
 pub fn xlfn::value::OptionalExcelValue<T>::encode_input_identity(&self, &mut xlfn::value::InputIdentityEncoder)
 impl<T> serde_core::ser::Serialize for xlfn::value::OptionalExcelValue<T> where T: serde_core::ser::Serialize
 pub fn xlfn::value::OptionalExcelValue<T>::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<T> core::marker::Forget for xlfn::value::OptionalExcelValue<T>
 impl<T> core::marker::Freeze for xlfn::value::OptionalExcelValue<T> where T: core::marker::Freeze
 impl<T> core::marker::Send for xlfn::value::OptionalExcelValue<T> where T: core::marker::Send
 impl<T> core::marker::Sync for xlfn::value::OptionalExcelValue<T> where T: core::marker::Sync
@@ -3060,6 +3186,7 @@ pub fn xlfn::value::BoundedVarArgs<T, MAX>::eq(&self, &Self) -> bool
 impl<T: core::cmp::PartialEq, const MAX: usize> core::marker::StructuralPartialEq for xlfn::value::BoundedVarArgs<T, MAX>
 impl<T: core::fmt::Debug, const MAX: usize> core::fmt::Debug for xlfn::value::BoundedVarArgs<T, MAX>
 pub fn xlfn::value::BoundedVarArgs<T, MAX>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<T, const MAX: usize> core::marker::Forget for xlfn::value::BoundedVarArgs<T, MAX>
 impl<T, const MAX: usize> core::marker::Freeze for xlfn::value::BoundedVarArgs<T, MAX> where alloc::vec::Vec<T>: core::marker::Freeze
 impl<T, const MAX: usize> core::marker::Send for xlfn::value::BoundedVarArgs<T, MAX> where alloc::vec::Vec<T>: core::marker::Send
 impl<T, const MAX: usize> core::marker::Sync for xlfn::value::BoundedVarArgs<T, MAX> where alloc::vec::Vec<T>: core::marker::Sync
@@ -3080,6 +3207,7 @@ impl core::fmt::Debug for xlfn::value::CalendarDate
 pub fn xlfn::value::CalendarDate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn::value::CalendarDate
 impl core::marker::StructuralPartialEq for xlfn::value::CalendarDate
+impl core::marker::Forget for xlfn::value::CalendarDate
 impl core::marker::Freeze for xlfn::value::CalendarDate
 impl core::marker::Send for xlfn::value::CalendarDate
 impl core::marker::Sync for xlfn::value::CalendarDate
@@ -3137,6 +3265,7 @@ impl<T> core::ops::deref::DerefMut for xlfn::value::Column<T>
 pub fn xlfn::value::Column<T>::deref_mut(&mut self) -> &mut Self::Target
 impl<T> serde_core::ser::Serialize for xlfn::value::Column<T> where T: serde_core::ser::Serialize
 pub fn xlfn::value::Column<T>::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<T> core::marker::Forget for xlfn::value::Column<T>
 impl<T> core::marker::Freeze for xlfn::value::Column<T> where alloc::vec::Vec<T>: core::marker::Freeze
 impl<T> core::marker::Send for xlfn::value::Column<T> where alloc::vec::Vec<T>: core::marker::Send
 impl<T> core::marker::Sync for xlfn::value::Column<T> where alloc::vec::Vec<T>: core::marker::Sync
@@ -3158,6 +3287,7 @@ pub fn xlfn::value::ExcelArrayRef<'_>::fmt(&self, &mut core::fmt::Formatter<'_>)
 impl<'call> core::clone::Clone for xlfn::value::ExcelArrayRef<'call>
 pub fn xlfn::value::ExcelArrayRef<'call>::clone(&self) -> Self
 impl<'call> core::marker::Copy for xlfn::value::ExcelArrayRef<'call>
+impl<'call> core::marker::Forget for xlfn::value::ExcelArrayRef<'call>
 impl<'call> core::marker::Freeze for xlfn::value::ExcelArrayRef<'call>
 impl<'call> !core::marker::Send for xlfn::value::ExcelArrayRef<'call>
 impl<'call> !core::marker::Sync for xlfn::value::ExcelArrayRef<'call>
@@ -3198,6 +3328,7 @@ impl<'call> xlfn::value::PrepareExcel<'call> for xlfn::value::ExcelSerialDate
 pub type xlfn::value::ExcelSerialDate::Prepared = xlfn::value::ExcelSerialDate
 pub fn xlfn::value::ExcelSerialDate::materialize(Self) -> xlfn_engine::error::XllResult<Self>
 pub fn xlfn::value::ExcelSerialDate::prepare(xlfn::value::raw::XlValueRef<'call>, xlfn_engine::error::ArgumentName, &mut xlfn::value::InputIdentityEncoder) -> xlfn_engine::error::XllResult<Self>
+impl core::marker::Forget for xlfn::value::ExcelSerialDate
 impl core::marker::Freeze for xlfn::value::ExcelSerialDate
 impl core::marker::Send for xlfn::value::ExcelSerialDate
 impl core::marker::Sync for xlfn::value::ExcelSerialDate
@@ -3216,6 +3347,7 @@ pub fn xlfn::value::InputIdentityEncoder::tag(&mut self, u8)
 pub fn xlfn::value::InputIdentityEncoder::u32(&mut self, u32)
 pub fn xlfn::value::InputIdentityEncoder::u64(&mut self, u64)
 pub fn xlfn::value::InputIdentityEncoder::xl_str(&mut self, &xlfn_common::text::XlStr)
+impl core::marker::Forget for xlfn::value::InputIdentityEncoder
 impl core::marker::Freeze for xlfn::value::InputIdentityEncoder
 impl core::marker::Send for xlfn::value::InputIdentityEncoder
 impl core::marker::Sync for xlfn::value::InputIdentityEncoder
@@ -3284,6 +3416,7 @@ impl<T> core::ops::index::IndexMut<(usize, usize)> for xlfn::value::Matrix<T>
 pub fn xlfn::value::Matrix<T>::index_mut(&mut self, (usize, usize)) -> &mut Self::Output
 impl<T> serde_core::ser::Serialize for xlfn::value::Matrix<T> where T: serde_core::ser::Serialize
 pub fn xlfn::value::Matrix<T>::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<T> core::marker::Forget for xlfn::value::Matrix<T>
 impl<T> core::marker::Freeze for xlfn::value::Matrix<T> where alloc::vec::Vec<T>: core::marker::Freeze
 impl<T> core::marker::Send for xlfn::value::Matrix<T> where alloc::vec::Vec<T>: core::marker::Send
 impl<T> core::marker::Sync for xlfn::value::Matrix<T> where alloc::vec::Vec<T>: core::marker::Sync
@@ -3327,6 +3460,7 @@ pub fn xlfn::value::MatrixRef<'_, T>::as_ref(&self) -> &[T]
 impl<T> core::ops::index::Index<(usize, usize)> for xlfn::value::MatrixRef<'_, T>
 pub type xlfn::value::MatrixRef<'_, T>::Output = T
 pub fn xlfn::value::MatrixRef<'_, T>::index(&self, (usize, usize)) -> &Self::Output
+impl<'call, T> core::marker::Forget for xlfn::value::MatrixRef<'call, T>
 impl<'call, T> core::marker::Freeze for xlfn::value::MatrixRef<'call, T> where &'call [T]: core::marker::Freeze
 impl<'call, T> core::marker::Send for xlfn::value::MatrixRef<'call, T> where &'call [T]: core::marker::Send
 impl<'call, T> core::marker::Sync for xlfn::value::MatrixRef<'call, T> where &'call [T]: core::marker::Sync
@@ -3362,6 +3496,7 @@ pub type xlfn::value::NumericMatrixRef<'call>::Item = &'call f64
 pub fn xlfn::value::NumericMatrixRef<'call>::into_iter(self) -> Self::IntoIter
 impl<'call> core::marker::Copy for xlfn::value::NumericMatrixRef<'call>
 impl<'call> core::marker::StructuralPartialEq for xlfn::value::NumericMatrixRef<'call>
+impl<'call> core::marker::Forget for xlfn::value::NumericMatrixRef<'call>
 impl<'call> core::marker::Freeze for xlfn::value::NumericMatrixRef<'call>
 impl<'call> core::marker::Send for xlfn::value::NumericMatrixRef<'call>
 impl<'call> core::marker::Sync for xlfn::value::NumericMatrixRef<'call>
@@ -3419,6 +3554,7 @@ impl<T> core::ops::deref::DerefMut for xlfn::value::Row<T>
 pub fn xlfn::value::Row<T>::deref_mut(&mut self) -> &mut Self::Target
 impl<T> serde_core::ser::Serialize for xlfn::value::Row<T> where T: serde_core::ser::Serialize
 pub fn xlfn::value::Row<T>::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<T> core::marker::Forget for xlfn::value::Row<T>
 impl<T> core::marker::Freeze for xlfn::value::Row<T> where alloc::vec::Vec<T>: core::marker::Freeze
 impl<T> core::marker::Send for xlfn::value::Row<T> where alloc::vec::Vec<T>: core::marker::Send
 impl<T> core::marker::Sync for xlfn::value::Row<T> where alloc::vec::Vec<T>: core::marker::Sync

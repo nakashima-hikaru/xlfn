@@ -453,7 +453,7 @@ fn close_isolates_panicking_cancellation_waker_and_completes_shutdown() {
         .unwrap();
     let (source, token) = CancellationSource::new(CancellationGuarantee::CalculationScoped);
     let panic_waker = std::task::Waker::from(Arc::new(PanicWake));
-    let mut waiter = Box::pin(token.cancelled());
+    let mut waiter = std::pin::pin!(token.cancelled());
     assert_eq!(
         waiter
             .as_mut()

@@ -1,0 +1,41 @@
+diff --git a/crates/xlfn/src/value/input.rs b/crates/xlfn/src/value/input.rs
+--- a/crates/xlfn/src/value/input.rs
++++ b/crates/xlfn/src/value/input.rs
+@@ -545,16 +545,27 @@
+         let mut budget =
+             super::ArrayInputBudget::new::<f64>(self.grid.cells().len(), self.argument)?;
+         let argument = self.argument;
+-        identity.f64_sequence(self.grid.cells().iter().map(|cell| {
+-            if let Some(number) = super::raw::plain_numeric_grid_cell(cell) {
+-                // The initial budget already covers a numeric cell. Only
+-                // other payloads need the generic per-cell budget check.
+-                return super::validate_finite_number(number, argument);
+-            }
+-            let value = super::raw::checked_grid_cell(cell, argument)?;
+-            budget.include(value)?;
+-            f64::from_excel(value, argument.into())
+-        }))?;
++        // Keep ordinary finite cells in the streaming loop. Other tags and
++        // nonfinite inputs retain the complete budget and validation path.
++        #[inline(never)]
++        fn other(
++            cell: &XLOPER12,
++            argument: &'static str,
++            budget: &mut super::ArrayInputBudget,
++        ) -> XllResult<f64> {
++            let value = super::raw::checked_grid_cell(cell, argument)?;
++            budget.include(value)?;
++            f64::from_excel(value, argument.into())
++        }
++        identity.f64_sequence(self.grid.cells().iter().map(|cell| {
++            if let Some(n) = super::raw::plain_numeric_grid_cell(cell)
++                && n.is_finite()
++            {
++                Ok(n)
++            } else {
++                other(cell, argument, &mut budget)
++            }
++        }))?;
+         Ok(PreparedExcelSequence {
+             state: SequenceState::Borrowed(self),
+             _materializer: PhantomData,

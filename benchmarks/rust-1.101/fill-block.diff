@@ -1,0 +1,39 @@
+diff --git a/crates/xlfn/src/input_identity/backend.rs b/crates/xlfn/src/input_identity/backend.rs
+--- a/crates/xlfn/src/input_identity/backend.rs
++++ b/crates/xlfn/src/input_identity/backend.rs
+@@ -242,16 +242,25 @@
+                 &mut state.buffered,
+                 &bytes,
+             );
+-            let result: XllResult<()> = values.try_for_each(|value| {
+-                let bytes = value?.to_bits().to_le_bytes();
+-                Self::write_hashed(
+-                    &mut state.hasher,
+-                    &mut state.buffer,
+-                    &mut state.buffered,
+-                    &bytes,
+-                );
+-                Ok(())
+-            });
++            // Once promoted, fill the existing staging buffer directly. Its
++            // prefix may be unaligned to eight bytes; chunks of [u8; 8] are
++            // byte-aligned, so no pointer cast or target-endian assumption is needed.
++            let result = 'stream: loop {
++                if state.buffered > HASH_BUFFER_BYTES - 8 {
++                    Self::flush_hashed(&mut state.hasher, &state.buffer, &mut state.buffered);
++                }
++                let (slots, _) = state.buffer[state.buffered..].as_chunks_mut::<8>();
++                for slot in slots {
++                    match values.next() {
++                        Some(Ok(value)) => {
++                            *slot = value.to_bits().to_le_bytes();
++                            state.buffered += 8;
++                        }
++                        Some(Err(error)) => break 'stream Err(error),
++                        None => break 'stream Ok(()),
++                    }
++                }
++            };
+             if let Err(error) = &result {
+                 self.fail(error.clone());
+             }

@@ -557,3 +557,41 @@ fn streamed_utf16_identity_matches_xl_str_across_buffer_boundaries() {
         assert_eq!(eager.finish().unwrap(), candidate.finish().unwrap());
     }
 }
+
+#[test]
+fn prepared_numeric_blocks_keep_order_flags_and_f64_bits() {
+    let mut cells: Vec<_> = (0..769)
+        .map(|i| XLOPER12::number(if i % 17 == 0 { -0.0 } else { i as f64 / 7.0 }))
+        .collect();
+    let same = |cells: &mut [XLOPER12]| {
+        let root = array_root(cells);
+        let (eager, eager_id) = numeric_matrix_identity(&root, false).unwrap();
+        let (borrowed, id) = numeric_matrix_ref_identity(&root, true).unwrap();
+        assert_eq!(id, eager_id);
+        assert!(
+            borrowed
+                .iter()
+                .zip(eager.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+        );
+        id
+    };
+    let plain = same(&mut cells);
+    cells[255].xltype |= xlfn_sys::XLBIT_DLL_FREE;
+    assert_eq!(same(&mut cells), plain);
+    cells[256] = XLOPER12::integer(-17);
+    cells[511].xltype |= xlfn_sys::XLBIT_XL_FREE;
+    let mixed = same(&mut cells);
+    assert_ne!(mixed, plain);
+    cells[256] = XLOPER12::number(-17.0);
+    assert_eq!(same(&mut cells), mixed);
+    for idx in [0, 255, 256, 511, 512, 768] {
+        let old = cells[idx];
+        cells[idx] = XLOPER12::number(f64::NAN);
+        let root = array_root(&mut cells);
+        let expected = numeric_matrix_identity(&root, false).unwrap_err();
+        let actual = numeric_matrix_ref_identity(&root, true).unwrap_err();
+        assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+        cells[idx] = old;
+    }
+}

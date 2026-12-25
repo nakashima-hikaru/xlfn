@@ -1,9 +1,8 @@
 # Developer and CI command surface. Keep CI workflows and the testing guide
 # aligned with these recipes.
 
-# Supports the Rust 1.100.0 stabilized APIs (`DropGuard`, `Allocator`,
-# `UnsafeCell::as_mut_unchecked`).
-miri-toolchain := "nightly-2026-09-28"
+# Keep Miri and the API extractor on a nightly supporting the workspace MSRV.
+miri-toolchain := "nightly-2026-11-10"
 # These return-ABI cases record a diagnostic with a wall-clock timestamp.
 # The core lane runs them explicitly without isolation; keep isolation for
 # the remaining tests in the async and RTD sweeps.
