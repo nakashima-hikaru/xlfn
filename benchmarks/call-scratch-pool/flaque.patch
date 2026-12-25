@@ -1,0 +1,247 @@
+diff --git a/crates/xlfn/src/call.rs b/crates/xlfn/src/call.rs
+--- a/crates/xlfn/src/call.rs
++++ b/crates/xlfn/src/call.rs
+@@ -21,37 +21,57 @@
+ // Keep common small conversions warm without retaining a large worksheet.
+ const MAX_IDLE_ARENA_BYTES: usize = 64 * 1024;
+ 
++type Builder = fn() -> Box<bumpalo::Bump>;
++type ArenaPool = flaque::Pool<Box<bumpalo::Bump>, flaque::Sync<Builder>>;
++type Loan = flaque::Object<Box<bumpalo::Bump>, flaque::Sync<Builder>>;
++
+ thread_local! {
+-    // Only admitted calls to process-resident add-ins may access this slot.
+-    // Owned memory on an Excel thread is not safe across physical DLL unload.
+-    static IDLE_ARENA: Cell<Option<bumpalo::Bump>> = const { Cell::new(None) };
+-}
+-
+-// A u32 covers the entire logical budget on both supported pointer widths
+-// and leaves the inactive/active policy within the call's existing stack budget.
++    static ARENA_POOL: ArenaPool = flaque::Pool::new(8, (|| Box::new(bumpalo::Bump::new())) as Builder);
++    // Preserve the common 1-spare policy. Nested calls may take a different
++    // slot, but only the outermost returning call retains backing storage.
++    static POOL_DEPTH: Cell<usize> = const { Cell::new(0) };
++}
+ const _: () = assert!(MAX_CALL_SCRATCH_BYTES <= u32::MAX as usize);
+ 
++enum Arena {
++    Standalone(bumpalo::Bump),
++    Pooled(Loan),
++}
++
++impl std::ops::Deref for Arena {
++    type Target = bumpalo::Bump;
++    fn deref(&self) -> &Self::Target {
++        match self {
++            Self::Standalone(arena) => arena,
++            Self::Pooled(loan) => loan,
++        }
++    }
++}
++
+ struct ActiveScratch {
+-    arena: bumpalo::Bump,
++    arena: Arena,
+     requested_bytes: Cell<u32>,
+-    reuse: bool,
+-}
+-
++}
+ impl ActiveScratch {
+     fn new(reuse: bool) -> Self {
+-        let arena = if reuse {
+-            IDLE_ARENA
+-                .try_with(Cell::take)
++        let loan = if reuse {
++            ARENA_POOL
++                .try_with(|pool| pool.try_get().ok())
+                 .ok()
+                 .flatten()
+-                .unwrap_or_default()
+         } else {
+-            bumpalo::Bump::new()
++            None
++        };
++        let arena = match loan {
++            Some(loan) => {
++                POOL_DEPTH.with(|depth| depth.set(depth.get() + 1));
++                Arena::Pooled(loan)
++            }
++            None => Arena::Standalone(bumpalo::Bump::new()),
+         };
+         Self {
+             arena,
+             requested_bytes: Cell::new(0),
+-            reuse,
+         }
+     }
+ }
+@@ -152,15 +172,17 @@
+ 
+ impl Drop for ActiveScratch {
+     fn drop(&mut self) {
+-        if self.reuse {
+-            // Exclusive access: every slice and its call brand are gone. No
+-            // permit, charge, slice length, or initialized T crosses calls.
+-            self.arena.reset();
+-            if self.arena.allocated_bytes_including_metadata() <= MAX_IDLE_ARENA_BYTES {
+-                let arena = std::mem::take(&mut self.arena);
+-                // Reentrant calls may return another idle arena; drop that
+-                // outside TLS. During TLS teardown the closure drops ours.
+-                let _ = IDLE_ARENA.try_with(|slot| slot.replace(Some(arena)));
++        if let Arena::Pooled(loan) = &mut self.arena {
++            loan.reset();
++            let last = POOL_DEPTH
++                .try_with(|depth| {
++                    depth.set(depth.get() - 1);
++                    depth.get() == 0
++                })
++                .unwrap_or(false);
++            if !last || loan.allocated_bytes_including_metadata() > MAX_IDLE_ARENA_BYTES {
++                // The small Box is kept by the pool; no oversized chunks.
++                ***loan = bumpalo::Bump::new();
+             }
+         }
+     }
+@@ -431,5 +453,5 @@
+ }
+ 
+ #[cfg(test)]
+-#[path = "call/scratch_tests.rs"]
++#[path = "call/flaque_tests.rs"]
+ mod scratch_budget_tests;
+diff --git a/crates/xlfn/src/call/flaque_tests.rs b/crates/xlfn/src/call/flaque_tests.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/xlfn/src/call/flaque_tests.rs
+@@ -0,0 +1,83 @@
++use super::*;
++
++#[test]
++fn miri_candidate_lifetimes_and_nested_fallback() {
++    assert_eq!(POOL_DEPTH.with(Cell::get), 0);
++    let outer = CallScratch::new(true);
++    assert!(LazyCell::get(&outer.active).is_none());
++    let values = outer.collect_copy(16, Ok).unwrap();
++    let nested: Vec<_> = (0..10).map(|_| CallScratch::new(true)).collect();
++    for (n, scratch) in nested.iter().enumerate() {
++        let child = scratch.collect_copy(16, |_| Ok(n)).unwrap();
++        assert!(!std::ptr::eq(child.as_ptr(), values.as_ptr()));
++        assert!(child.iter().all(|x| *x == n));
++    }
++    assert_eq!(POOL_DEPTH.with(Cell::get), 8);
++    drop(nested);
++    assert_eq!(values, &(0..16).collect::<Vec<_>>());
++    drop(outer);
++    assert_eq!(POOL_DEPTH.with(Cell::get), 0);
++    let again = CallScratch::new(true);
++    assert!(again.active.arena.allocated_bytes() > 0);
++    assert_eq!(again.active.requested_bytes.get(), 0);
++}
++
++#[test]
++fn miri_candidate_error_and_unwind_return_the_loan() {
++    let result = std::panic::catch_unwind(|| {
++        let call = CallScratch::new(true);
++        let _ = call.collect_copy(16, |i| {
++            if i == 3 {
++                panic!("intentional panic");
++            }
++            Ok(i)
++        });
++    });
++    assert!(result.is_err());
++    assert_eq!(POOL_DEPTH.with(Cell::get), 0);
++    let call = CallScratch::new(true);
++    assert!(
++        call.collect_copy::<()>(5, |_| Err(crate::XllError::OVERLOADED))
++            .is_err()
++    );
++    assert_eq!(call.collect_copy(3, Ok).unwrap(), &[0, 1, 2]);
++    drop(call);
++    assert_eq!(POOL_DEPTH.with(Cell::get), 0);
++}
++
++#[test]
++fn miri_candidate_no_unload_or_unused_pool_access_and_bounded_capacity() {
++    let local = CallScratch::new(false);
++    assert!(
++        local
++            .collect_copy::<u32>(0, |_| unreachable!())
++            .unwrap()
++            .is_empty()
++    );
++    assert_eq!(POOL_DEPTH.with(Cell::get), 0);
++    let values = local.collect_copy(16, Ok).unwrap();
++    assert_eq!(POOL_DEPTH.with(Cell::get), 0);
++    assert_eq!(values[3], 3);
++    let oversized = CallScratch::new(true);
++    oversized
++        .collect_copy(MAX_IDLE_ARENA_BYTES + 1, |_| Ok(0u8))
++        .unwrap();
++    drop(oversized);
++    let next = CallScratch::new(true);
++    assert_eq!(next.active.arena.allocated_bytes(), 0);
++}
++
++#[test]
++fn candidate_worker_exit() {
++    std::thread::spawn(|| {
++        let scratch = CallScratch::new(true);
++        scratch.collect_copy(32, Ok).unwrap();
++    })
++    .join()
++    .unwrap();
++}
++
++#[test]
++fn candidate_layout_observation() {
++    println!("CallStorage={} Scratch={}", std::mem::size_of::<CallStorage<'static,'static>>(), std::mem::size_of::<CallScratch>());
++}
+diff --git a/crates/xlfn/Cargo.toml b/crates/xlfn/Cargo.toml
+--- a/crates/xlfn/Cargo.toml
++++ b/crates/xlfn/Cargo.toml
+@@ -127,6 +127,7 @@
+ blake3 = { workspace = true, optional = true }
+ jiff = { workspace = true, optional = true }
+ bumpalo.workspace = true
++flaque = "=0.3.3"
+ bytemuck = { workspace = true, optional = true }
+ constant_time_eq = { workspace = true, optional = true }
+ crossbeam-deque = { workspace = true, optional = true }
+diff --git a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -400,6 +400,15 @@
+ checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
+ 
+ [[package]]
++name = "flaque"
++version = "0.3.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "eeea8a51c0b60d30ecdfa01ad4f2771f53594707ebf5049875ff8459199e3343"
++dependencies = [
++ "loom",
++]
++
++[[package]]
+ name = "fnv"
+ version = "1.0.7"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -617,6 +626,8 @@
+  "cfg-if",
+  "generator",
+  "scoped-tls",
++ "serde",
++ "serde_json",
+  "tracing",
+  "tracing-subscriber",
+ ]
+@@ -1482,6 +1493,7 @@
+  "criterion",
+  "crossbeam-deque",
+  "crossbeam-utils",
++ "flaque",
+  "foldhash",
+  "futures-util",
+  "getrandom",
