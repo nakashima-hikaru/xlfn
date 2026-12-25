@@ -160,6 +160,22 @@
     "reason": "Checks the fixed u8 test panic payload and verifies that unwinding returns the thread-local hash scratch for clean reuse."
   },
   {
+    "path": "crates/xlfn/src/call/scratch_tests.rs",
+    "context": "# [ test ] fn miri_scratch_error_and_unwind_return_the_loan_but_not_partial_values",
+    "code": "let result = std::panic::catch_unwind(|| {",
+    "count": 1,
+    "category": "test",
+    "reason": "Observes a deterministic conversion assertion panic in a test-only Copy-slice builder to verify the acquired scratch arena is returned and reusable after unwinding. Only ordinary fixture assertion payloads are produced; observing and dropping them avoids deliberately retaining a payload under Miri."
+  },
+  {
+    "path": "crates/xlfn/src/call/scratch_tests.rs",
+    "context": "# [ test ] fn miri_scratch_short_and_overlong_fills_never_expose_uninitialized_storage",
+    "code": "let failed = std::panic::catch_unwind(|| {",
+    "count": 1,
+    "category": "test",
+    "reason": "Observes standard assertion and bounds-check panics from deterministic incomplete or overlong test fills and verifies that the same scratch scope remains usable without exposing uninitialized storage. No user panics or arbitrary payload destructors are involved."
+  },
+  {
     "path": "crates/xlfn/src/subscription/tests.rs",
     "context": "module root",
     "code": "use std::panic::{AssertUnwindSafe, catch_unwind};",

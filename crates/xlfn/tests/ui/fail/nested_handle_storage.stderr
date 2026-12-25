@@ -16,8 +16,6 @@ help: the trait `xlfn::handle::ExcelHandleObject` is conditionally implemented f
    |          unsatisfied requirement introduced here: `Nested<'_>: Send`
    |          unsatisfied requirement introduced here: `Nested<'_>: Sync`
    |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
 note: required because it appears within the type `xlfn_services::handle_objects::TypedObjectProjection<Inner>`
   --> $WORKSPACE/crates/xlfn-services/src/handle_objects.rs
    |
@@ -66,8 +64,6 @@ help: the trait `xlfn::handle::ExcelHandleObject` is conditionally implemented f
    |          unsatisfied requirement introduced here: `Nested<'_>: Send`
    |          unsatisfied requirement introduced here: `Nested<'_>: Sync`
    |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
 note: required because it appears within the type `xlfn_services::handle_objects::TypedObjectProjection<Inner>`
   --> $WORKSPACE/crates/xlfn-services/src/handle_objects.rs
    |
@@ -115,8 +111,6 @@ help: the trait `xlfn::handle::ExcelHandleObject` is conditionally implemented f
    |          unsatisfied requirement introduced here: `Nested<'_>: Sync`
    |          unsatisfied requirement introduced here: `Nested<'_>: Send`
    |          unsatisfied requirement introduced here: `Nested<'_>: Sync`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
    |          unsatisfied requirement introduced here: `Nested<'_>: Send`
 note: required because it appears within the type `xlfn::call::HandleWitnessSource<'_>`
   --> src/call.rs
@@ -181,8 +175,6 @@ help: the trait `xlfn::handle::ExcelHandleObject` is conditionally implemented f
    |          unsatisfied requirement introduced here: `Nested<'_>: Send`
    |          unsatisfied requirement introduced here: `Nested<'_>: Sync`
    |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
 note: required because it appears within the type `xlfn::call::HandleWitnessSource<'_>`
   --> src/call.rs
    |
@@ -228,14 +220,13 @@ note: required by a bound in `require_handle_object`
    |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `require_handle_object`
    = note: this error originates in the derive macro `ExcelHandleObject` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Cell<usize>` cannot be shared between threads safely
+error[E0277]: `UnsafeCell<cell::lazy::State<xlfn::call::ActiveScratch, fn() -> xlfn::call::ActiveScratch>>` cannot be shared between threads safely
   --> tests/ui/fail/nested_handle_storage.rs:14:29
    |
 14 |     require_handle_object::<Nested<'static>>();
-   |                             ^^^^^^^^^^^^^^^ `Cell<usize>` cannot be shared between threads safely
+   |                             ^^^^^^^^^^^^^^^ `UnsafeCell<cell::lazy::State<xlfn::call::ActiveScratch, fn() -> xlfn::call::ActiveScratch>>` cannot be shared between threads safely
    |
-   = help: within `xlfn::__private::v1::CallScope<'_>`, the trait `Sync` is not implemented for `Cell<usize>`
-   = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` or `std::sync::atomic::AtomicUsize` instead
+   = help: within `xlfn::__private::v1::CallScope<'_>`, the trait `Sync` is not implemented for `UnsafeCell<cell::lazy::State<xlfn::call::ActiveScratch, fn() -> xlfn::call::ActiveScratch>>`
 help: the trait `xlfn::handle::ExcelHandleObject` is conditionally implemented for `Nested<'_>`
   --> tests/ui/fail/nested_handle_storage.rs:6:10
    |
@@ -247,153 +238,12 @@ help: the trait `xlfn::handle::ExcelHandleObject` is conditionally implemented f
    |          unsatisfied requirement introduced here: `Nested<'_>: Send`
    |          unsatisfied requirement introduced here: `Nested<'_>: Sync`
    |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-note: required because it appears within the type `AssertUnwindSafe<Cell<usize>>`
-  --> $RUST/core/src/panic/unwind_safe.rs
+note: required because it appears within the type `LazyCell<xlfn::call::ActiveScratch>`
+  --> $RUST/core/src/cell/lazy.rs
    |
-   | pub struct AssertUnwindSafe<T>(#[stable(feature = "catch_unwind", since = "1.9.0")] pub T);
-   |            ^^^^^^^^^^^^^^^^
-note: required because it appears within the type `xlfn::call::CallScratch`
-  --> src/call.rs
-   |
-   | pub(crate) struct CallScratch {
-   |                   ^^^^^^^^^^^
-note: required because it appears within the type `xlfn::__private::v1::CallScope<'_>`
-  --> src/call.rs
-   |
-   | pub struct CallScope<'call> {
-   |            ^^^^^^^^^
-   = note: required for `&xlfn::__private::v1::CallScope<'_>` to implement `Send`
-note: required because it appears within the type `PhantomData<&xlfn::__private::v1::CallScope<'_>>`
-  --> $RUST/core/src/marker.rs
-   |
-   | pub struct PhantomData<T: PointeeSized>;
-   |            ^^^^^^^^^^^
-note: required because it appears within the type `xlfn::handle::Handle<'_, Inner>`
-  --> src/handle/typed.rs
-   |
-   | pub struct Handle<'call, T: ExcelHandleObject> {
-   |            ^^^^^^
-note: required because it appears within the type `Nested<'_>`
-  --> tests/ui/fail/nested_handle_storage.rs:8:5
-   |
- 7 | struct Nested<'call> {
- 8 |     inner: Handle<'call, Inner>,
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this field
-note: required for `Nested<'static>` to implement `xlfn::handle::ExcelHandleObject`
-  --> tests/ui/fail/nested_handle_storage.rs:7:8
-   |
- 6 | #[derive(ExcelHandleObject)]
-   |          ----------------- type parameter would need to implement `xlfn::handle::ExcelHandleObject`
- 7 | struct Nested<'call> {
-   |        ^^^^^^^^^^^^^
-note: required by a bound in `require_handle_object`
-  --> tests/ui/fail/nested_handle_storage.rs:11:29
-   |
-11 | fn require_handle_object<T: xlfn::handle::ExcelHandleObject>() {}
-   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `require_handle_object`
-   = note: this error originates in the derive macro `ExcelHandleObject` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0277]: `Cell<NonNull<bumpalo::ChunkFooter>>` cannot be shared between threads safely
-  --> tests/ui/fail/nested_handle_storage.rs:14:29
-   |
-14 |     require_handle_object::<Nested<'static>>();
-   |                             ^^^^^^^^^^^^^^^ `Cell<NonNull<bumpalo::ChunkFooter>>` cannot be shared between threads safely
-   |
-   = help: within `xlfn::__private::v1::CallScope<'_>`, the trait `Sync` is not implemented for `Cell<NonNull<bumpalo::ChunkFooter>>`
-   = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock`
-help: the trait `xlfn::handle::ExcelHandleObject` is conditionally implemented for `Nested<'_>`
-  --> tests/ui/fail/nested_handle_storage.rs:6:10
-   |
- 6 | #[derive(ExcelHandleObject)]
-   |          ^^^^^^^^^^^^^^^^^
-   |          |
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Sync`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Sync`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-note: required because it appears within the type `bumpalo::Bump`
-  --> $CARGO/bumpalo-$VERSION/src/lib.rs
-   |
-   | pub struct Bump<const MIN_ALIGN: usize = 1> {
-   |            ^^^^
-note: required because it appears within the type `AssertUnwindSafe<bumpalo::Bump>`
-  --> $RUST/core/src/panic/unwind_safe.rs
-   |
-   | pub struct AssertUnwindSafe<T>(#[stable(feature = "catch_unwind", since = "1.9.0")] pub T);
-   |            ^^^^^^^^^^^^^^^^
-note: required because it appears within the type `xlfn::call::CallScratch`
-  --> src/call.rs
-   |
-   | pub(crate) struct CallScratch {
-   |                   ^^^^^^^^^^^
-note: required because it appears within the type `xlfn::__private::v1::CallScope<'_>`
-  --> src/call.rs
-   |
-   | pub struct CallScope<'call> {
-   |            ^^^^^^^^^
-   = note: required for `&xlfn::__private::v1::CallScope<'_>` to implement `Send`
-note: required because it appears within the type `PhantomData<&xlfn::__private::v1::CallScope<'_>>`
-  --> $RUST/core/src/marker.rs
-   |
-   | pub struct PhantomData<T: PointeeSized>;
-   |            ^^^^^^^^^^^
-note: required because it appears within the type `xlfn::handle::Handle<'_, Inner>`
-  --> src/handle/typed.rs
-   |
-   | pub struct Handle<'call, T: ExcelHandleObject> {
-   |            ^^^^^^
-note: required because it appears within the type `Nested<'_>`
-  --> tests/ui/fail/nested_handle_storage.rs:8:5
-   |
- 7 | struct Nested<'call> {
- 8 |     inner: Handle<'call, Inner>,
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this field
-note: required for `Nested<'static>` to implement `xlfn::handle::ExcelHandleObject`
-  --> tests/ui/fail/nested_handle_storage.rs:7:8
-   |
- 6 | #[derive(ExcelHandleObject)]
-   |          ----------------- type parameter would need to implement `xlfn::handle::ExcelHandleObject`
- 7 | struct Nested<'call> {
-   |        ^^^^^^^^^^^^^
-note: required by a bound in `require_handle_object`
-  --> tests/ui/fail/nested_handle_storage.rs:11:29
-   |
-11 | fn require_handle_object<T: xlfn::handle::ExcelHandleObject>() {}
-   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `require_handle_object`
-   = note: this error originates in the derive macro `ExcelHandleObject` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0277]: `Cell<Option<usize>>` cannot be shared between threads safely
-  --> tests/ui/fail/nested_handle_storage.rs:14:29
-   |
-14 |     require_handle_object::<Nested<'static>>();
-   |                             ^^^^^^^^^^^^^^^ `Cell<Option<usize>>` cannot be shared between threads safely
-   |
-   = help: within `xlfn::__private::v1::CallScope<'_>`, the trait `Sync` is not implemented for `Cell<Option<usize>>`
-   = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock`
-help: the trait `xlfn::handle::ExcelHandleObject` is conditionally implemented for `Nested<'_>`
-  --> tests/ui/fail/nested_handle_storage.rs:6:10
-   |
- 6 | #[derive(ExcelHandleObject)]
-   |          ^^^^^^^^^^^^^^^^^
-   |          |
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Sync`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Sync`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-   |          unsatisfied requirement introduced here: `Nested<'_>: Send`
-note: required because it appears within the type `bumpalo::Bump`
-  --> $CARGO/bumpalo-$VERSION/src/lib.rs
-   |
-   | pub struct Bump<const MIN_ALIGN: usize = 1> {
-   |            ^^^^
-note: required because it appears within the type `AssertUnwindSafe<bumpalo::Bump>`
+   | pub struct LazyCell<T, F = fn() -> T> {
+   |            ^^^^^^^^
+note: required because it appears within the type `AssertUnwindSafe<LazyCell<xlfn::call::ActiveScratch>>`
   --> $RUST/core/src/panic/unwind_safe.rs
    |
    | pub struct AssertUnwindSafe<T>(#[stable(feature = "catch_unwind", since = "1.9.0")] pub T);

@@ -11,83 +11,159 @@ use crate::XllResult;
 #[cfg(feature = "handles")]
 use ghost_cell::GhostCell;
 use ghost_cell::GhostToken;
-use std::cell::Cell;
+use std::cell::{Cell, LazyCell};
 use std::marker::PhantomData;
 use std::panic::AssertUnwindSafe;
 
 const MAX_CALL_SCRATCH_BYTES: usize = crate::value::MAX_ARRAY_BYTES;
 
+// This bounds *idle* allocator capacity, not the per-call logical byte budget.
+// Keep common small conversions warm without retaining a large worksheet.
+const MAX_IDLE_ARENA_BYTES: usize = 64 * 1024;
+
+thread_local! {
+    // Only admitted calls to process-resident add-ins may access this slot.
+    // Owned memory on an Excel thread is not safe across physical DLL unload.
+    static IDLE_ARENA: Cell<Option<bumpalo::Bump>> = const { Cell::new(None) };
+}
+
+// A u32 covers the entire logical budget on both supported pointer widths
+// and leaves the inactive/active policy within the call's existing stack budget.
+const _: () = assert!(MAX_CALL_SCRATCH_BYTES <= u32::MAX as usize);
+
+struct ActiveScratch {
+    arena: bumpalo::Bump,
+    requested_bytes: Cell<u32>,
+    reuse: bool,
+}
+
+impl ActiveScratch {
+    fn new(reuse: bool) -> Self {
+        let arena = if reuse {
+            IDLE_ARENA
+                .try_with(Cell::take)
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+        } else {
+            bumpalo::Bump::new()
+        };
+        Self {
+            arena,
+            requested_bytes: Cell::new(0),
+            reuse,
+        }
+    }
+}
+
 pub(crate) struct CallScratch {
-    arena: AssertUnwindSafe<bumpalo::Bump>,
-    // A panic may leave a conservative charge, but cannot invalidate a borrow.
-    requested_bytes: AssertUnwindSafe<Cell<usize>>,
+    // The initializer cannot call user code. A conversion panic can leave a
+    // conservative charge but never invalidates a slice loaned to this call.
+    active: AssertUnwindSafe<LazyCell<ActiveScratch, fn() -> ActiveScratch>>,
 }
 
 impl CallScratch {
-    fn new() -> Self {
+    fn new(reuse: bool) -> Self {
+        let init: fn() -> ActiveScratch = if reuse {
+            || ActiveScratch::new(true)
+        } else {
+            || ActiveScratch::new(false)
+        };
         Self {
-            arena: AssertUnwindSafe(bumpalo::Bump::new()),
-            requested_bytes: AssertUnwindSafe(Cell::new(0)),
+            active: AssertUnwindSafe(LazyCell::new(init)),
         }
     }
 
-    fn charge(&self, bytes: usize) -> XllResult<()> {
-        let total = self
-            .requested_bytes
-            .get()
+    // Keep policy selection and LazyCell initialization out of the generic
+    // per-element conversion loop. The latter benefits from the caller's
+    // concrete element decoder; there is only one charge per slice.
+    #[inline(never)]
+    fn charged_arena(&self, bytes: usize) -> XllResult<&bumpalo::Bump> {
+        if bytes > MAX_CALL_SCRATCH_BYTES {
+            return Err(crate::XllError::OVERLOADED);
+        }
+        let active = LazyCell::force(&self.active);
+        let total = (active.requested_bytes.get() as usize)
             .checked_add(bytes)
             .filter(|&total| total <= MAX_CALL_SCRATCH_BYTES)
             .ok_or(crate::XllError::OVERLOADED)?;
-        self.requested_bytes.set(total);
-        Ok(())
+        active.requested_bytes.set(total as u32);
+        Ok(&active.arena)
     }
 
     #[cfg(test)]
     pub(crate) fn allocated_bytes(&self) -> usize {
-        self.arena.allocated_bytes()
+        LazyCell::get(&self.active).map_or(0, |active| active.arena.allocated_bytes())
     }
 
+    #[inline(always)]
     pub(crate) fn collect_copy<T: Copy>(
         &self,
         len: usize,
         mut build: impl FnMut(usize) -> XllResult<T>,
     ) -> XllResult<&[T]> {
-        self.charge(
+        self.fill_copy(len, |out| {
+            for index in 0..len {
+                out.push(build(index)?);
+            }
+            Ok(())
+        })
+    }
+
+    #[inline(always)]
+    pub(crate) fn fill_copy<T: Copy>(
+        &self,
+        len: usize,
+        fill: impl FnOnce(&mut ScratchWriter<'_, T>) -> XllResult<()>,
+    ) -> XllResult<&[T]> {
+        if len == 0 {
+            return Ok(&[]);
+        }
+        let arena = self.charged_arena(
             len.checked_mul(std::mem::size_of::<T>())
                 .ok_or(crate::XllError::OVERLOADED)?,
         )?;
-        let mut values = std::vec::Vec::new_in(BumpAllocator(&self.arena.0));
-        values
-            .try_reserve_exact(len)
+        let slots = arena
+            .try_alloc_slice_fill_with(len, |_| std::mem::MaybeUninit::<T>::uninit())
             .map_err(|_| crate::XllError::OVERLOADED)?;
-        for index in 0..len {
-            values.push(build(index)?);
-        }
-        Ok(values.leak())
+        let mut writer = ScratchWriter { slots, count: 0 };
+        fill(&mut writer)?;
+        assert_eq!(
+            writer.count, len,
+            "scratch fill must supply the requested length"
+        );
+        // SAFETY: push is the sole writer, advancing count only after writing
+        // the slot. No slice escapes an error, unwind or incomplete fill.
+        Ok(unsafe { writer.slots[..writer.count].assume_init_ref() })
     }
 }
 
-#[derive(Clone, Copy)]
-struct BumpAllocator<'a>(&'a bumpalo::Bump);
-
-// SAFETY: `BumpAllocator` delegates allocations to `bumpalo::Bump::try_alloc_layout`,
-// which returns memory valid for at least the arena's lifetime `'a`. `deallocate`
-// is a no-op because the bump arena reclaims all chunks together on drop, so
-// leaked allocations stay valid until the arena is dropped.
-unsafe impl std::alloc::Allocator for BumpAllocator<'_> {
-    #[inline]
-    fn allocate(
-        &self,
-        layout: std::alloc::Layout,
-    ) -> Result<std::ptr::NonNull<[u8]>, std::alloc::AllocError> {
-        self.0
-            .try_alloc_layout(layout)
-            .map(|ptr| std::ptr::NonNull::slice_from_raw_parts(ptr, layout.size()))
-            .map_err(|_| std::alloc::AllocError)
+pub(crate) struct ScratchWriter<'slots, T: Copy> {
+    slots: &'slots mut [std::mem::MaybeUninit<T>],
+    count: usize,
+}
+impl<T: Copy> ScratchWriter<'_, T> {
+    #[inline(always)]
+    pub(crate) fn push(&mut self, value: T) {
+        self.slots[self.count].write(value);
+        self.count += 1;
     }
+}
 
-    #[inline]
-    unsafe fn deallocate(&self, _ptr: std::ptr::NonNull<u8>, _layout: std::alloc::Layout) {}
+impl Drop for ActiveScratch {
+    fn drop(&mut self) {
+        if self.reuse {
+            // Exclusive access: every slice and its call brand are gone. No
+            // permit, charge, slice length, or initialized T crosses calls.
+            self.arena.reset();
+            if self.arena.allocated_bytes_including_metadata() <= MAX_IDLE_ARENA_BYTES {
+                let arena = std::mem::take(&mut self.arena);
+                // Reentrant calls may return another idle arena; drop that
+                // outside TLS. During TLS teardown the closure drops ours.
+                let _ = IDLE_ARENA.try_with(|slot| slot.replace(Some(arena)));
+            }
+        }
+    }
 }
 
 #[cfg(feature = "handles")]
@@ -142,9 +218,9 @@ pub struct CallScope<'call> {
 }
 
 impl<'call> CallScope<'call> {
-    fn new() -> Self {
+    fn new(reuse: bool) -> Self {
         Self {
-            scratch: CallScratch::new(),
+            scratch: CallScratch::new(reuse),
             lifetime: PhantomData,
         }
     }
@@ -169,6 +245,9 @@ pub struct CallStorage<'brand, 'call> {
 }
 impl<'brand, 'call> CallStorage<'brand, 'call> {
     fn new() -> Self {
+        Self::with_scratch_policy(false)
+    }
+    fn with_scratch_policy(reuse: bool) -> Self {
         Self {
             #[cfg(feature = "handles")]
             handle_permits: GhostCell::new(HandlePermits::Empty),
@@ -176,7 +255,7 @@ impl<'brand, 'call> CallStorage<'brand, 'call> {
             handle_service: std::cell::OnceCell::new(),
             #[cfg(not(feature = "handles"))]
             brand: PhantomData,
-            scope: CallScope::new(),
+            scope: CallScope::new(reuse),
         }
     }
     #[cfg(feature = "handles")]
@@ -265,7 +344,7 @@ pub fn with_branded_call_scope_and_state<S, R>(
 pub fn with_excel_call_scope<R>(
     operation: impl for<'scope> FnOnce(&'scope CallScope<'scope>) -> R,
 ) -> R {
-    let scope = CallScope::new();
+    let scope = CallScope::new(false);
     operation(&scope)
 }
 
@@ -276,7 +355,7 @@ pub fn with_excel_call_scope_and_state<S, R>(
     state: &S,
     operation: impl for<'scope> FnOnce(&'scope S, &'scope CallScope<'scope>) -> R,
 ) -> R {
-    let scope = CallScope::new();
+    let scope = CallScope::new(false);
     operation(state, &scope)
 }
 
@@ -294,7 +373,7 @@ pub(crate) fn with_excel_call_scope_and_call<A: crate::Addin, R>(
     ) -> R,
 ) -> R {
     GhostToken::new(|token| {
-        let storage = CallStorage::new();
+        let storage = CallStorage::with_scratch_policy(call.reuses_input_scratch());
         operation(call, &storage, token)
     })
 }
@@ -312,7 +391,7 @@ pub(crate) fn with_excel_callback_scope_and_call<A: crate::Addin, R>(
     ) -> R,
 ) -> R {
     GhostToken::new(|token| {
-        let storage = CallStorage::new();
+        let storage = CallStorage::with_scratch_policy(call.reuses_input_scratch());
         operation(call, &storage, token, callbacks)
     })
 }
@@ -352,16 +431,5 @@ mod scratch_tests {
 }
 
 #[cfg(test)]
-mod scratch_budget_tests {
-    use super::*;
-    #[test]
-    fn aggregate_scratch_budget_rejects_before_building_elements() {
-        let scratch = CallScratch::new();
-        scratch.charge(MAX_CALL_SCRATCH_BYTES - 1).unwrap();
-        assert!(matches!(
-            scratch.collect_copy::<u16>(1, |_| panic!("must reject before conversion")),
-            Err(__err) if __err.is_overloaded()
-        ));
-        assert_eq!(scratch.allocated_bytes(), 0);
-    }
-}
+#[path = "call/scratch_tests.rs"]
+mod scratch_budget_tests;
