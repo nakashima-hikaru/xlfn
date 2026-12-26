@@ -55,6 +55,22 @@ class WorkloadTests(unittest.TestCase):
                 if case.id in ("A03", "A04", "A05"):
                     self.assertLessEqual(case.params["cells"], 4_096)
 
+    def test_managed_fixture_only_supports_common_scalar_cases(self) -> None:
+        self.assertIn("S05", runner.MANAGED_CASES)
+        self.assertNotIn("A01", runner.MANAGED_CASES)
+        self.assertNotIn("C02", runner.MANAGED_CASES)
+        self.assertIn("excel_dna_managed/benchmark.xll", artifact_manifest.FILES)
+
+    def test_dependency_topologies_share_outputs_and_calculation_settings(self) -> None:
+        pairs = [case for case in workloads.cases("smoke") if case.id == "S05"]
+        self.assertEqual([case.variant for case in pairs], ["independent-100", "chain-100"])
+        independent, chain = (case.params for case in pairs)
+        self.assertEqual(independent["threads"], chain["threads"])
+        self.assertEqual(independent["cells"], chain["cells"])
+        self.assertEqual(runner.formula("S05", 1, chain), "=BENCH.ID(B1+1)")
+        self.assertEqual(runner.formula("S05", 2, chain), "=BENCH.ID(A1+1)")
+        self.assertEqual(runner.formula("S05", 2, independent), "=BENCH.ID(B2+1)")
+
     def test_formulas_cover_scalar_text_async_rtd_and_native_abi(self) -> None:
         self.assertEqual(runner.formula("S01", 3, {"cells": 10}), "=BENCH.ID(3)")
         self.assertEqual(runner.formula("S02", 2, {"argc": 4}), "=BENCH.SUM4(2,3,4,5)")
@@ -197,6 +213,18 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(by_id["P01"]["reason"], "measurement settings or Excel build differ")
         self.assertFalse(by_id["A05"]["comparable"])
         self.assertIn("xlfn: interactive only", by_id["A05"]["reason"])
+
+    def test_managed_pair_uses_matching_provenance(self) -> None:
+        records = [
+            self._base_record("S01", "100", "xlfn", {"p50_s": 0.01}),
+            self._base_record("S01", "100", "excel_dna", {"p50_s": 0.02}),
+            self._base_record("S01", "100", "excel_dna_managed", {"p50_s": 0.03}),
+        ]
+        row = summarize.summarize(records)[0]
+        self.assertEqual(row["xlfn_vs_managed_advantage_ratio"], 3.0)
+        self.assertEqual(row["xlfn_advantage_ratio"], 2.0)
+        records[-1]["excel_build"] = "other-build"
+        self.assertFalse(summarize.summarize(records)[0]["managed_comparable"])
 
     def test_summarize_handles_within_xlfn_comparisons(self) -> None:
         rows = summarize.summarize(

@@ -28,6 +28,7 @@ class Profile(StrEnum):
 class Implementation(StrEnum):
     XLFN = "xlfn"
     EXCEL_DNA = "excel_dna"
+    EXCEL_DNA_MANAGED = "excel_dna_managed"
 
 
 @app.command("run")
