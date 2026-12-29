@@ -1,6 +1,6 @@
 //! Owned scalar encoding completed while the Rust return value is live.
 
-use super::storage::ScalarStringStorage;
+use super::detached_scalar::DetachedString;
 use crate::error::InputError;
 use crate::value::output::ExcelCellSink;
 use crate::value::{ExcelCellOutput, IntoExcel};
@@ -17,10 +17,15 @@ pub struct XlScalarOutput(pub(super) ScalarOutput);
 #[derive(Debug)]
 pub(super) enum ScalarOutput {
     Primitive(XLOPER12),
-    String(ScalarStringStorage),
+    String(DetachedString),
 }
 
 impl XlScalarOutput {
+    #[inline]
+    pub(super) fn from_detached_string(storage: DetachedString) -> Self {
+        Self(ScalarOutput::String(storage))
+    }
+
     #[cfg(test)]
     pub(crate) fn as_raw(&self) -> &XLOPER12 {
         match &self.0 {
@@ -43,23 +48,15 @@ impl XlScalarOutput {
 
     #[inline]
     fn from_xl_str(text: &crate::text::XlStr) -> XllResult<Self> {
-        let storage = ScalarStringStorage::new(text)?;
+        let storage = DetachedString::from_xl_str(text)?;
         Ok(Self(ScalarOutput::String(storage)))
     }
 
     #[cfg(feature = "handles")]
     #[inline]
     pub(crate) fn from_token(token: &str) -> XllResult<Self> {
-        if token.is_ascii() && token.len() <= 128 {
-            let mut units = [0_u16; 128];
-            for (&byte, slot) in token.as_bytes().iter().zip(&mut units) {
-                *slot = u16::from(byte);
-            }
-            Self::from_xl_str(crate::text::XlStr::from_utf16(&units[..token.len()]))
-        } else {
-            let owned = crate::text::XlString::from(token);
-            Self::from_xl_str(&owned)
-        }
+        let storage = DetachedString::from_str_utf8(token)?;
+        Ok(Self(ScalarOutput::String(storage)))
     }
 }
 

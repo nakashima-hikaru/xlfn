@@ -7,7 +7,121 @@ use xlfn_common::EXCEL_STRING_LIMIT;
 use xlfn_engine::error::{InputError, XllError, XllResult};
 use xlfn_sys::{XLOPER12, XLOPER12Value, XLTYPE_STR};
 
-pub type CountedString = SmallVec<[u16; 64]>;
+/// Owned length-prefixed UTF-16 string within Excel's [`EXCEL_STRING_LIMIT`].
+///
+/// Invariant: `units` is non-empty, `usize::from(units[0]) <= EXCEL_STRING_LIMIT`,
+/// and `units.len() == usize::from(units[0]) + 1`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CountedString {
+    units: SmallVec<[u16; 64]>,
+}
+
+impl Default for CountedString {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CountedString {
+    /// Creates an empty counted string without allocating.
+    pub fn new() -> Self {
+        let mut units = SmallVec::new();
+        units.push(0);
+        Self { units }
+    }
+
+    /// Encodes a UTF-8 string into an owned Excel counted string.
+    pub fn encode(text: &str, argument: &'static str) -> XllResult<Self> {
+        let mut storage = Self::new();
+        storage.encode_into(text, argument)?;
+        Ok(storage)
+    }
+
+    /// Borrows the length-prefixed UTF-16 slice (count unit followed by payload).
+    pub fn as_counted(&self) -> &[u16] {
+        self.units.as_slice()
+    }
+
+    /// Re-encodes `text` into this buffer, retaining any allocated capacity.
+    /// Rejecting an oversized string leaves the previous contents unchanged.
+    pub fn encode_into(&mut self, text: &str, argument: &'static str) -> XllResult<()> {
+        let (capacity, ascii) = if text.len() < 64 && text.len() <= EXCEL_STRING_LIMIT {
+            (text.len() + 1, text.is_ascii())
+        } else {
+            let length = xlfn_common::utf16_code_units(text);
+            if length > EXCEL_STRING_LIMIT {
+                return Err(XllError::input(
+                    argument,
+                    InputError::TooLarge {
+                        limit: EXCEL_STRING_LIMIT,
+                        actual: length,
+                    },
+                ));
+            }
+            (length + 1, text.len() == length)
+        };
+        self.units.clear();
+        self.units.reserve(capacity);
+        if ascii {
+            self.units.push(text.len() as u16);
+            self.units.extend(text.bytes().map(u16::from));
+        } else if text.len() == (capacity - 1) * 3 {
+            self.units.push((capacity - 1) as u16);
+            self.units.extend(xlfn_common::fixed_bmp_units(text));
+        } else {
+            self.units.push(0);
+            self.units.extend(text.encode_utf16());
+            self.units[0] = (self.units.len() - 1) as u16;
+        }
+        debug_assert_eq!(self.units.len(), usize::from(self.units[0]) + 1);
+        Ok(())
+    }
+
+    fn clear_to_empty(&mut self) {
+        self.units.truncate(1);
+        self.units[0] = 0;
+    }
+
+    fn encode_units_into(
+        &mut self,
+        units: impl IntoIterator<Item = u16>,
+        capacity_hint: usize,
+        argument: &'static str,
+    ) -> XllResult<()> {
+        let reserve = capacity_hint.min(EXCEL_STRING_LIMIT) + 1;
+        self.units.clear();
+        self.units.reserve(reserve);
+        self.units.push(0);
+        let mut count = 0usize;
+        for unit in units {
+            if count == EXCEL_STRING_LIMIT {
+                self.clear_to_empty();
+                return Err(XllError::input(
+                    argument,
+                    InputError::TooLarge {
+                        limit: EXCEL_STRING_LIMIT,
+                        actual: count + 1,
+                    },
+                ));
+            }
+            self.units.push(unit);
+            count += 1;
+        }
+        self.units[0] = count as u16;
+        debug_assert_eq!(self.units.len(), usize::from(self.units[0]) + 1);
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn spilled(&self) -> bool {
+        self.units.spilled()
+    }
+
+    #[cfg(test)]
+    fn as_ptr(&self) -> *const u16 {
+        self.units.as_ptr()
+    }
+}
 
 pub struct CountedModuleName {
     units: Box<[u16]>,
@@ -46,20 +160,16 @@ static EMPTY_COUNTED: [u16; 1] = [0];
 #[derive(Default)]
 struct LastRegistrationText {
     text: &'static str,
-    units: SmallVec<[u16; 64]>,
+    units: CountedString,
 }
 
 impl LastRegistrationText {
-    fn prepare(
-        &mut self,
-        text: &'static str,
-        encode: &impl Fn(&mut CountedString, &str) -> XllResult<()>,
-    ) -> XllResult<()> {
+    fn prepare(&mut self, text: &'static str) -> XllResult<()> {
         if !std::ptr::eq(self.text, text) && self.text != text {
             if text.is_empty() {
-                self.units.clear();
+                self.units.clear_to_empty();
             } else {
-                encode(&mut self.units, text)?;
+                self.units.encode_into(text, "registration")?;
             }
             self.text = text;
         }
@@ -70,25 +180,8 @@ impl LastRegistrationText {
         if self.text.is_empty() {
             &EMPTY_COUNTED
         } else {
-            self.units.as_slice()
+            self.units.as_counted()
         }
-    }
-}
-
-fn store_validated_units(
-    storage: &mut SmallVec<[u16; 64]>,
-    length: usize,
-    units: impl Iterator<Item = u16>,
-) {
-    if length > EXCEL_STRING_LIMIT {
-        xlfn_common::invariant::fail_stop();
-    }
-    storage.clear();
-    storage.reserve(length + 1);
-    storage.push(length as u16);
-    storage.extend(units);
-    if storage.len() != length + 1 {
-        xlfn_common::invariant::fail_stop();
     }
 }
 
@@ -108,10 +201,10 @@ fn string_operand(units: &[u16]) -> XLOPER12 {
 /// Form pointers only after their respective backing stores stop growing.
 #[derive(Default)]
 pub struct RegistrationScratch {
-    procedure: SmallVec<[u16; 64]>,
-    signature: SmallVec<[u16; 64]>,
-    function: SmallVec<[u16; 64]>,
-    arguments: SmallVec<[u16; 64]>,
+    procedure: CountedString,
+    signature: CountedString,
+    function: CountedString,
+    arguments: CountedString,
     category: LastRegistrationText,
     help_topic: LastRegistrationText,
     function_help: LastRegistrationText,
@@ -127,24 +220,24 @@ impl RegistrationScratch {
             impl Iterator<Item = u16>,
             impl ExactSizeIterator<Item = &'static str>,
         >,
-        encode: impl Fn(&mut CountedString, &str) -> XllResult<()>,
     ) -> XllResult<PreparedRegistration<'_>> {
-        encode(&mut self.procedure, registration.export_name)?;
-        store_validated_units(
-            &mut self.signature,
-            registration.signature.0,
+        self.procedure
+            .encode_into(registration.export_name, "registration")?;
+        self.signature.encode_units_into(
             registration.signature.1,
-        );
-        encode(&mut self.function, registration.excel_name)?;
-        store_validated_units(
-            &mut self.arguments,
-            registration.argument_names.0,
+            registration.signature.0,
+            "registration",
+        )?;
+        self.function
+            .encode_into(registration.excel_name, "registration")?;
+        self.arguments.encode_units_into(
             registration.argument_names.1,
-        );
-        self.category.prepare(registration.category, &encode)?;
-        self.help_topic.prepare(registration.help_topic, &encode)?;
-        self.function_help
-            .prepare(registration.function_help, &encode)?;
+            registration.argument_names.0,
+            "registration",
+        )?;
+        self.category.prepare(registration.category)?;
+        self.help_topic.prepare(registration.help_topic)?;
+        self.function_help.prepare(registration.function_help)?;
         let help_count = registration.argument_help.len();
         if self.argument_help.len() < help_count {
             self.argument_help
@@ -155,7 +248,7 @@ impl RegistrationScratch {
             .iter_mut()
             .zip(registration.argument_help)
         {
-            cached.prepare(description, &encode)?;
+            cached.prepare(description)?;
         }
         Ok(PreparedRegistration {
             scratch: self,
@@ -183,10 +276,10 @@ impl PreparedRegistration<'_> {
         let call = RegistrationCall(&mut scratch.frame);
         call.0.operands.extend([
             string_operand(&module.units),
-            string_operand(&scratch.procedure),
-            string_operand(&scratch.signature),
-            string_operand(&scratch.function),
-            string_operand(&scratch.arguments),
+            string_operand(scratch.procedure.as_counted()),
+            string_operand(scratch.signature.as_counted()),
+            string_operand(scratch.function.as_counted()),
+            string_operand(scratch.arguments.as_counted()),
             XLOPER12::number(self.macro_type),
             string_operand(scratch.category.units()),
             string_operand(&EMPTY_COUNTED),
@@ -240,18 +333,13 @@ pub struct RegistrationArgs<Signature, Arguments, Help> {
 }
 
 pub struct TemporaryString {
-    storage: SmallVec<[u16; 64]>,
+    storage: CountedString,
     oper: XLOPER12,
 }
 
 impl TemporaryString {
-    /// Takes an encoded counted string. The prefix must match its length.
+    /// Wraps a validated counted string without re-checking its prefix invariant.
     pub fn from_counted(storage: CountedString) -> Self {
-        if storage.first().is_none_or(|length| {
-            usize::from(*length) > EXCEL_STRING_LIMIT || usize::from(*length) + 1 != storage.len()
-        }) {
-            xlfn_common::invariant::fail_stop();
-        }
         Self {
             storage,
             oper: XLOPER12::nil(),
@@ -259,10 +347,11 @@ impl TemporaryString {
     }
 
     pub fn pointer(&mut self) -> NonNull<XLOPER12> {
-        debug_assert_eq!(self.storage.len(), self.storage[0] as usize + 1);
+        let units = &mut self.storage.units;
+        debug_assert_eq!(units.len(), usize::from(units[0]) + 1);
         self.oper = XLOPER12 {
             value: XLOPER12Value {
-                string: self.storage.as_mut_ptr(),
+                string: units.as_mut_ptr(),
             },
             xltype: XLTYPE_STR,
         };
@@ -276,12 +365,6 @@ mod tests {
 
     #[test]
     fn retained_frame_reuses_spilled_allocations_after_overwrite_and_shorter_calls() {
-        let encode = |units: &mut CountedString, text: &str| {
-            units.clear();
-            units.push(text.encode_utf16().count() as u16);
-            units.extend(text.encode_utf16());
-            Ok(())
-        };
         let help = ["A long help string whose encoding spills out of the inline buffer to prove retained allocation.";
             6];
         let module = CountedModuleName::from_units(&[65]).unwrap();
@@ -289,20 +372,17 @@ mod tests {
         let mut spilled = None;
         for count in [0, 5, 6, 1, 0, 6] {
             let prepared = scratch
-                .prepare(
-                    RegistrationArgs {
-                        export_name: "entry",
-                        excel_name: "ENTRY",
-                        signature: (1, [66].into_iter()),
-                        argument_names: (0, std::iter::empty()),
-                        macro_type: 1.0,
-                        category: "",
-                        help_topic: "",
-                        function_help: "",
-                        argument_help: help[..count].iter().copied(),
-                    },
-                    encode,
-                )
+                .prepare(RegistrationArgs {
+                    export_name: "entry",
+                    excel_name: "ENTRY",
+                    signature: (1, [66].into_iter()),
+                    argument_names: (0, std::iter::empty()),
+                    macro_type: 1.0,
+                    category: "",
+                    help_topic: "",
+                    function_help: "",
+                    argument_help: help[..count].iter().copied(),
+                })
                 .unwrap();
             prepared.with_arguments(&module, |pointers| {
                 assert_eq!(pointers.len(), 10 + count + usize::from(count != 0));
@@ -341,27 +421,64 @@ mod tests {
         assert!(!std::ptr::eq(long, alternate));
         assert_eq!(long, alternate);
 
-        let encode = |units: &mut CountedString, text: &str| {
-            units.clear();
-            units.push(text.encode_utf16().count() as u16);
-            units.extend(text.encode_utf16());
-            Ok(())
-        };
         let mut text = LastRegistrationText::default();
         assert!(std::ptr::eq(text.units(), &EMPTY_COUNTED));
-        text.prepare(long, &encode).unwrap();
+        text.prepare(long).unwrap();
         let counted = text.units().as_ptr();
-        text.prepare(alternate, &encode).unwrap();
+        text.prepare(alternate).unwrap();
         assert_eq!(text.units().as_ptr(), counted);
 
-        text.prepare("価格💡", &encode).unwrap();
+        text.prepare("価格💡").unwrap();
         assert_eq!(text.units.as_ptr(), counted);
         let expected: Vec<_> = std::iter::once(4).chain("価格💡".encode_utf16()).collect();
         assert_eq!(text.units(), expected);
-        text.prepare("", &encode).unwrap();
+        text.prepare("").unwrap();
         assert!(std::ptr::eq(text.units(), &EMPTY_COUNTED));
         assert_eq!(text.units.as_ptr(), counted);
-        text.prepare(long, &encode).unwrap();
+        text.prepare(long).unwrap();
         assert_eq!(text.units.as_ptr(), counted);
+    }
+
+    #[test]
+    fn counted_string_reuses_capacity_and_rejects_oversized_inputs_without_fail_stop() {
+        let mut storage = CountedString::new();
+        assert_eq!(storage.as_counted(), &[0]);
+
+        let long = "説".repeat(100);
+        storage.encode_into(&long, "registration").unwrap();
+        let allocation = storage.as_ptr();
+        let saved = storage.clone();
+        assert!(storage.spilled());
+
+        let oversized = "x".repeat(EXCEL_STRING_LIMIT + 1);
+        assert!(storage.encode_into(&oversized, "registration").is_err());
+        assert_eq!(storage, saved);
+
+        for text in ["", "試", "💡Ａ", "ASCII", &long] {
+            storage.encode_into(text, "registration").unwrap();
+            assert_eq!(
+                storage.as_counted(),
+                CountedString::encode(text, "registration")
+                    .unwrap()
+                    .as_counted()
+            );
+            assert_eq!(storage.as_ptr(), allocation);
+        }
+
+        assert!(
+            storage
+                .encode_units_into(
+                    std::iter::repeat_n(b'a' as u16, EXCEL_STRING_LIMIT + 1),
+                    0,
+                    "registration",
+                )
+                .is_err()
+        );
+        assert_eq!(storage.as_counted(), &[0]);
+
+        storage
+            .encode_units_into([b'Q' as u16, b'B' as u16], 0, "registration")
+            .unwrap();
+        assert_eq!(storage.as_counted(), &[2, b'Q' as u16, b'B' as u16]);
     }
 }

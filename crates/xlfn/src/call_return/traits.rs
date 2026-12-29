@@ -3,7 +3,6 @@
 use super::ReturnContext;
 use crate::error::IntoXllError;
 use crate::value::input::{ExcelParameter, InputMode, PlainInputMode};
-use crate::value::output::DetachedNumeric;
 use crate::{XllResult, value::IntoExcel};
 
 /// Framework-side return dispatch used by generated proc-macro code.
@@ -41,12 +40,6 @@ pub trait ExcelReturn: ExcelReturnSealed + Sized {
     /// The ABI this type should use when `#[excel_function]` cannot see it.
     #[doc(hidden)]
     type ImplicitAbi;
-
-    #[doc(hidden)]
-    #[inline]
-    fn detached_numeric() -> Option<DetachedNumeric<Self>> {
-        None
-    }
 
     #[doc(hidden)]
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
@@ -113,11 +106,6 @@ impl<T: IntoExcel> ExcelReturn for T {
     type Payload = crate::return_abi::XlScalarOutput;
     type ImplicitAbi = Xloper12Return;
 
-    #[inline]
-    fn detached_numeric() -> Option<DetachedNumeric<Self>> {
-        <T as IntoExcel>::detached_numeric()
-    }
-
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         self,
         _: &mut ReturnContext<'_, '_, Self::InputMode, S, C>,
@@ -141,11 +129,6 @@ where
     type InputMode = T::InputMode;
     type Payload = T::Payload;
     type ImplicitAbi = T::ImplicitAbi;
-
-    #[inline]
-    fn detached_numeric() -> Option<DetachedNumeric<Self>> {
-        T::detached_numeric().map(|_| DetachedNumeric::new())
-    }
 
     fn into_excel<S: crate::RtdSubscription, C: crate::RtdSourceCatalog<S>>(
         self,

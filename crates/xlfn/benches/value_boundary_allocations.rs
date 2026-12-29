@@ -316,12 +316,7 @@ fn main() {
                 ARRAY_OUTPUT_CALLS,
                 || benchmark.run_async_borrowed(),
             );
-            assert_eq!(scoped.allocations, ARRAY_OUTPUT_CALLS);
-            assert_eq!(scoped.deallocations, ARRAY_OUTPUT_CALLS);
-            assert_eq!(scoped.reallocations, 0);
-            if !cfg!(feature = "refinement") {
-                assert_eq!(scoped, borrowed, "both ABI paths use one string allocation");
-            }
+            assert_runtime_allocation_free("async borrowed scalar output", scoped);
         }
         let owned = measure_calls(
             &format!("scalar_output/{label}/owned"),
@@ -333,22 +328,23 @@ fn main() {
             ARRAY_OUTPUT_CALLS,
             || benchmark.run_copy(),
         );
+        let direct = measure_calls(
+            &format!("scalar_output/{label}/direct_repeat"),
+            ARRAY_OUTPUT_CALLS,
+            || benchmark.run_direct_repeat(),
+        );
         if !cfg!(feature = "refinement") {
-            assert_eq!(borrowed.allocations, ARRAY_OUTPUT_CALLS);
-            assert_eq!(borrowed.deallocations, ARRAY_OUTPUT_CALLS);
-            assert_eq!(borrowed.reallocations, 0);
-            assert_eq!(
-                copied, borrowed,
-                "borrowed UTF-16 copy must allocate only the Excel return block"
-            );
+            assert_runtime_allocation_free("borrowed scalar output", borrowed);
+            assert_runtime_allocation_free("copied scalar output", copied);
+            assert_runtime_allocation_free("direct repeat scalar output", direct);
             let clones = usize::from(utf16_units != 0) * ARRAY_OUTPUT_CALLS;
-            assert_eq!(owned.allocations, borrowed.allocations + clones);
-            assert_eq!(owned.deallocations, borrowed.deallocations + clones);
-            assert_eq!(owned.reallocations, borrowed.reallocations);
+            assert_eq!(owned.allocations, clones);
+            assert_eq!(owned.deallocations, clones);
+            assert_eq!(owned.reallocations, 0);
             assert_eq!(
                 owned.requested_bytes,
-                borrowed.requested_bytes + ARRAY_OUTPUT_CALLS * utf16_bytes,
-                "borrowed scalar output must avoid an intermediate owned XlString allocation"
+                ARRAY_OUTPUT_CALLS * utf16_bytes,
+                "owned scalar output must allocate only the caller's XlString"
             );
         }
     }
@@ -359,11 +355,7 @@ fn main() {
         enumeration, text,
         "scalar enum labels must use the borrowed writer"
     );
-    if !cfg!(feature = "refinement") {
-        assert_eq!(text.allocations, MEASURED_CALLS);
-        assert_eq!(text.deallocations, MEASURED_CALLS);
-        assert_eq!(text.reallocations, 0);
-    }
+    assert_runtime_allocation_free("scalar_output/Ready/borrowed", text);
     let numbers = measure("scalar_output/number", || scalar.run_number());
     assert_runtime_allocation_free("scalar_output/number", numbers);
 
@@ -470,6 +462,13 @@ fn main() {
             || mixed.run_borrowed_mixed_cells(),
         );
         if !cfg!(feature = "refinement") {
+            if cells == 1_000 {
+                assert_eq!(
+                    borrowed,
+                    Counts::default(),
+                    "warm borrowed mixed cells must reuse scratch"
+                );
+            }
             assert!(
                 borrowed.allocations + borrowed.reallocations
                     < owned.allocations + owned.reallocations,
@@ -500,21 +499,26 @@ fn main() {
                 prepared.requested_bytes <= 16 * 1024 * ARRAY_OUTPUT_CALLS,
                 "warm numeric MatrixRef preparation must use only the hash workspace",
             );
-            assert_eq!(
-                materialized.allocations,
-                prepared.allocations + ARRAY_OUTPUT_CALLS
-            );
-            assert_eq!(
-                materialized.deallocations,
-                prepared.deallocations + ARRAY_OUTPUT_CALLS,
-            );
-            assert_eq!(materialized.reallocations, prepared.reallocations);
-            assert!(
-                materialized.requested_bytes
-                    >= prepared.requested_bytes
-                        + ARRAY_OUTPUT_CALLS * cells * std::mem::size_of::<f64>(),
-                "preparation must avoid the typed numeric scratch buffer",
-            );
+            if cells == 1_000 {
+                // The resident call has warmed its one bounded TLS loan.
+                assert_eq!(materialized, prepared);
+            } else {
+                // An oversized worksheet buffer is deliberately not retained.
+                assert_eq!(
+                    materialized.allocations,
+                    prepared.allocations + ARRAY_OUTPUT_CALLS
+                );
+                assert_eq!(
+                    materialized.deallocations,
+                    prepared.deallocations + ARRAY_OUTPUT_CALLS
+                );
+                assert_eq!(materialized.reallocations, prepared.reallocations);
+                assert!(
+                    materialized.requested_bytes
+                        >= prepared.requested_bytes
+                            + ARRAY_OUTPUT_CALLS * cells * std::mem::size_of::<f64>()
+                );
+            }
         }
     }
 

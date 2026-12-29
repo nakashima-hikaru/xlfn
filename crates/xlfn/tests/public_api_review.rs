@@ -113,4 +113,13 @@ fn completed_arrays_and_dates_have_named_shapes() {
         year, month, day, ..
     } = serial.to_ymd().unwrap();
     assert_eq!((year, month, day), (2026, 10, 5));
+
+    let repeated = xlfn::output::ExcelStringOutput::repeat_unit('日' as u16, 4).unwrap();
+    assert_eq!(repeated.len(), 4);
+    assert_eq!(repeated.as_xl_str(), "日日日日");
+    let mut builder = xlfn::output::ExcelStringBuilder::with_capacity(8).unwrap();
+    builder.push_str("ok:").unwrap();
+    builder.push_xl_str(repeated.as_xl_str()).unwrap();
+    let built = builder.finish();
+    assert_eq!(built.as_xl_str(), "ok:日日日日");
 }

@@ -352,12 +352,13 @@ pub mod task {
     pub use crate::cancellation::{CancellationGuarantee, CancellationToken, Cancelled};
 }
 
-/// Worksheet function return types and efficient array construction.
+/// Worksheet function return types and efficient string/array construction.
 pub mod output {
     pub use crate::call_return::ExcelReturn;
     pub use crate::return_abi::{
-        ExcelArrayBuilder, ExcelArrayOutput, NumericArrayBuilder, NumericArrayOutput,
-        NumericReturnLimits, NumericReturnMemoryMetrics, numeric_return_memory_metrics,
+        ExcelArrayBuilder, ExcelArrayOutput, ExcelStringBuilder, ExcelStringOutput,
+        NumericArrayBuilder, NumericArrayOutput, NumericReturnLimits, NumericReturnMemoryMetrics,
+        numeric_return_memory_metrics,
     };
 }
 

@@ -663,6 +663,57 @@ impl core::marker::Unpin for xlfn::output::ExcelArrayOutput
 impl core::marker::UnsafeUnpin for xlfn::output::ExcelArrayOutput
 impl core::panic::unwind_safe::RefUnwindSafe for xlfn::output::ExcelArrayOutput
 impl core::panic::unwind_safe::UnwindSafe for xlfn::output::ExcelArrayOutput
+pub struct xlfn::output::ExcelStringBuilder
+impl xlfn::output::ExcelStringBuilder
+pub fn xlfn::output::ExcelStringBuilder::as_xl_str(&self) -> &xlfn_common::text::XlStr
+pub fn xlfn::output::ExcelStringBuilder::capacity(&self) -> usize
+pub fn xlfn::output::ExcelStringBuilder::finish(self) -> xlfn::output::ExcelStringOutput
+pub fn xlfn::output::ExcelStringBuilder::is_empty(&self) -> bool
+pub fn xlfn::output::ExcelStringBuilder::len(&self) -> usize
+pub fn xlfn::output::ExcelStringBuilder::new() -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::output::ExcelStringBuilder::push_char(&mut self, char) -> xlfn_engine::error::XllResult<()>
+pub fn xlfn::output::ExcelStringBuilder::push_repeat_unit(&mut self, u16, usize) -> xlfn_engine::error::XllResult<()>
+pub fn xlfn::output::ExcelStringBuilder::push_str(&mut self, &str) -> xlfn_engine::error::XllResult<()>
+pub fn xlfn::output::ExcelStringBuilder::push_unit(&mut self, u16) -> xlfn_engine::error::XllResult<()>
+pub fn xlfn::output::ExcelStringBuilder::push_units(&mut self, &[u16]) -> xlfn_engine::error::XllResult<()>
+pub fn xlfn::output::ExcelStringBuilder::push_xl_str(&mut self, &xlfn_common::text::XlStr) -> xlfn_engine::error::XllResult<()>
+pub fn xlfn::output::ExcelStringBuilder::with_capacity(usize) -> xlfn_engine::error::XllResult<Self>
+impl core::fmt::Debug for xlfn::output::ExcelStringBuilder
+pub fn xlfn::output::ExcelStringBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for xlfn::output::ExcelStringBuilder
+impl core::marker::Send for xlfn::output::ExcelStringBuilder
+impl core::marker::Sync for xlfn::output::ExcelStringBuilder
+impl core::marker::Unpin for xlfn::output::ExcelStringBuilder
+impl core::marker::UnsafeUnpin for xlfn::output::ExcelStringBuilder
+impl core::panic::unwind_safe::RefUnwindSafe for xlfn::output::ExcelStringBuilder
+impl core::panic::unwind_safe::UnwindSafe for xlfn::output::ExcelStringBuilder
+pub struct xlfn::output::ExcelStringOutput
+impl xlfn::output::ExcelStringOutput
+pub fn xlfn::output::ExcelStringOutput::as_xl_str(&self) -> &xlfn_common::text::XlStr
+pub fn xlfn::output::ExcelStringOutput::empty() -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::output::ExcelStringOutput::from_str_utf8(&str) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::output::ExcelStringOutput::from_xl_str(&xlfn_common::text::XlStr) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::output::ExcelStringOutput::is_empty(&self) -> bool
+pub fn xlfn::output::ExcelStringOutput::len(&self) -> usize
+pub fn xlfn::output::ExcelStringOutput::repeat_char(char, usize) -> xlfn_engine::error::XllResult<Self>
+pub fn xlfn::output::ExcelStringOutput::repeat_unit(u16, usize) -> xlfn_engine::error::XllResult<Self>
+impl core::convert::AsRef<[u16]> for xlfn::output::ExcelStringOutput
+pub fn xlfn::output::ExcelStringOutput::as_ref(&self) -> &[u16]
+impl core::convert::AsRef<xlfn_common::text::XlStr> for xlfn::output::ExcelStringOutput
+pub fn xlfn::output::ExcelStringOutput::as_ref(&self) -> &xlfn_common::text::XlStr
+impl core::fmt::Debug for xlfn::output::ExcelStringOutput
+pub fn xlfn::output::ExcelStringOutput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::ops::deref::Deref for xlfn::output::ExcelStringOutput
+pub type xlfn::output::ExcelStringOutput::Target = xlfn_common::text::XlStr
+pub fn xlfn::output::ExcelStringOutput::deref(&self) -> &Self::Target
+impl xlfn::output::ExcelReturn for xlfn::output::ExcelStringOutput
+impl core::marker::Freeze for xlfn::output::ExcelStringOutput
+impl core::marker::Send for xlfn::output::ExcelStringOutput
+impl core::marker::Sync for xlfn::output::ExcelStringOutput
+impl core::marker::Unpin for xlfn::output::ExcelStringOutput
+impl core::marker::UnsafeUnpin for xlfn::output::ExcelStringOutput
+impl core::panic::unwind_safe::RefUnwindSafe for xlfn::output::ExcelStringOutput
+impl core::panic::unwind_safe::UnwindSafe for xlfn::output::ExcelStringOutput
 pub struct xlfn::output::NumericArrayBuilder
 impl xlfn::output::NumericArrayBuilder
 pub fn xlfn::output::NumericArrayBuilder::finish(self) -> xlfn_engine::error::XllResult<xlfn::output::NumericArrayOutput>
@@ -749,6 +800,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for xlfn::output::NumericReturnMemo
 impl core::panic::unwind_safe::UnwindSafe for xlfn::output::NumericReturnMemoryMetrics
 pub trait xlfn::output::ExcelReturn: ExcelReturnSealed + core::marker::Sized
 impl xlfn::output::ExcelReturn for xlfn::output::ExcelArrayOutput
+impl xlfn::output::ExcelReturn for xlfn::output::ExcelStringOutput
 impl xlfn::output::ExcelReturn for xlfn::output::NumericArrayOutput
 impl<T, E> xlfn::output::ExcelReturn for core::result::Result<T, E> where T: xlfn::output::ExcelReturn, E: xlfn_engine::error::IntoXllError
 impl<T: xlfn::value::IntoExcel> xlfn::output::ExcelReturn for T

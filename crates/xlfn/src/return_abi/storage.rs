@@ -1,14 +1,11 @@
 use std::alloc::{Allocator, Global, Layout};
 use std::mem::MaybeUninit;
-use std::num::NonZeroU16;
 use std::panic::AssertUnwindSafe;
 use std::ptr::NonNull;
 
-use super::{ReturnHeader, ReturnProducerGuard};
 use crate::error::InputError;
 use crate::text::XlStr;
 use crate::{XllError, XllResult};
-use xlfn_sys::{XLOPER12, XLOPER12Value, XLTYPE_STR};
 
 /// Allocates the exact boxed layout with a recoverable allocator failure.
 #[allow(
@@ -73,143 +70,6 @@ impl ReturnStorage {
     }
 }
 
-/// An initialized Excel root followed by its counted UTF-16 payload.
-#[derive(Debug)]
-pub(super) struct ScalarStringStorage {
-    allocation: ScalarStringAllocation,
-}
-
-/// Releases the allocation even if initialization or header destruction panics.
-#[derive(Debug)]
-struct ScalarStringAllocation {
-    header: NonNull<ReturnHeader>,
-    layout: Layout,
-}
-
-impl Drop for ScalarStringAllocation {
-    fn drop(&mut self) {
-        // SAFETY: this is the unique owner of the exact Global allocation.
-        unsafe { Global.deallocate(self.header.cast(), self.layout) };
-    }
-}
-
-fn scalar_string_layout(units: NonZeroU16) -> XllResult<(Layout, usize)> {
-    let overflow = |_| XllError::domain(crate::error::DomainErrorCode::Overflow);
-    let tail = Layout::array::<u16>(usize::from(units.get())).map_err(overflow)?;
-    let (layout, offset) = Layout::new::<ReturnHeader>()
-        .extend(tail)
-        .map_err(overflow)?;
-    Ok((layout.pad_to_align(), offset))
-}
-
-#[cfg(test)]
-std::thread_local! {
-    pub(super) static FAIL_SCALAR_ALLOCATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-impl ScalarStringStorage {
-    pub(super) fn new(text: &XlStr) -> XllResult<Self> {
-        let source = text.as_utf16();
-        let length = source.len();
-        if length > crate::utf16::EXCEL_STRING_LIMIT {
-            return Err(XllError::input(
-                "<return>",
-                InputError::TooLarge {
-                    limit: crate::utf16::EXCEL_STRING_LIMIT,
-                    actual: length,
-                },
-            ));
-        }
-        let count = NonZeroU16::new((length as u16) + 1).expect("length + 1 is non-zero");
-        let (layout, offset) = scalar_string_layout(count)?;
-        super::enforce_return_limit(layout.size())?;
-        #[cfg(test)]
-        if FAIL_SCALAR_ALLOCATION.replace(false) {
-            return Err(XllError::OVERLOADED);
-        }
-        let memory = Global.allocate(layout).map_err(|_| XllError::OVERLOADED)?;
-        let allocation = ScalarStringAllocation {
-            header: memory.cast(),
-            layout,
-        };
-        // SAFETY: `offset` is the aligned beginning of the count-unit tail
-        // within this allocation, obtained without borrowing the header.
-        let pointer = unsafe { memory.cast::<u8>().add(offset) }
-            .cast::<u16>()
-            .as_ptr();
-        // SAFETY: the owner holds the exact allocation and its entire tail
-        // permits uninitialized u16 values. The borrow ends before the root
-        // stores the original raw pointer to those units.
-        let units =
-            unsafe { std::slice::from_raw_parts_mut(pointer.cast(), usize::from(count.get())) };
-        write_counted_utf16_units(source, length as u16, units);
-        let header = ReturnHeader::new(
-            XLOPER12 {
-                value: XLOPER12Value { string: pointer },
-                xltype: XLTYPE_STR,
-            },
-            Some(count),
-        );
-        // SAFETY: this initializes the aligned prefix of our unique allocation.
-        unsafe { allocation.header.write(header) };
-        Ok(Self { allocation })
-    }
-
-    pub(super) fn publish_excel(self, producer: ReturnProducerGuard<'static>) -> *mut XLOPER12 {
-        let mut pointer = self.allocation.header;
-        // SAFETY: we exclusively own the initialized prefix until handoff.
-        unsafe { pointer.as_mut() }.publish_excel(
-            producer,
-            #[cfg(test)]
-            (true, false),
-        );
-        // Excel receives ownership of the whole allocation. Leave the raw
-        // pointer's allocation provenance intact for the free callback.
-        let published = std::mem::ManuallyDrop::new(self);
-        published.allocation.header.as_ptr().cast()
-    }
-
-    /// Reclaims the exact scalar allocation transferred to Excel.
-    ///
-    /// # Safety
-    /// The caller owns the initialized allocation at `header` with the given
-    /// private tail extent. No Excel reader or other owner may remain.
-    pub(super) unsafe fn from_raw(header: NonNull<ReturnHeader>, units: NonZeroU16) -> Self {
-        let (layout, _) =
-            scalar_string_layout(units).unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
-        Self {
-            allocation: ScalarStringAllocation { header, layout },
-        }
-    }
-
-    #[cfg(feature = "async")]
-    pub(super) fn as_raw_mut(&mut self) -> &mut XLOPER12 {
-        // SAFETY: borrow only the initialized root field. The independent
-        // UTF-16 tail remains covered by its original raw pointer.
-        unsafe { &mut (*self.allocation.header.as_ptr()).oper }
-    }
-
-    #[cfg(test)]
-    pub(super) fn as_raw(&self) -> &XLOPER12 {
-        // SAFETY: our owner retains the initialized root during the borrow.
-        unsafe { &(*self.allocation.header.as_ptr()).oper }
-    }
-
-    #[cfg(test)]
-    fn text_ptr(&self) -> *mut u16 {
-        // SAFETY: this storage always owns an initialized string operand.
-        unsafe { self.as_raw().value.string }
-    }
-}
-
-impl Drop for ScalarStringStorage {
-    fn drop(&mut self) {
-        // SAFETY: the allocation owns this initialized prefix. The tail is
-        // plain u16 data, and allocation drop glue runs even during unwind.
-        unsafe { self.allocation.header.drop_in_place() };
-    }
-}
-
 fn write_counted_utf16_units(source: &[u16], length: u16, units: &mut [MaybeUninit<u16>]) {
     debug_assert_eq!(source.len(), usize::from(length));
     debug_assert_eq!(units.len(), source.len() + 1);
@@ -254,11 +114,8 @@ mod tests {
             proptest::prop_assert_eq!(usize::from(actual[0]), units.len());
             proptest::prop_assert_eq!(&actual[1..], &units);
 
-            let scalar = ScalarStringStorage::new(text).unwrap();
-            // SAFETY: scalar retains every initialized unit through the read.
-            let actual = unsafe { std::slice::from_raw_parts(scalar.text_ptr(), units.len() + 1) };
-            proptest::prop_assert_eq!(usize::from(actual[0]), units.len());
-            proptest::prop_assert_eq!(&actual[1..], &units);
+            let scalar = super::super::detached_scalar::DetachedString::from_xl_str(text).unwrap();
+            proptest::prop_assert_eq!(scalar.as_xl_str(), text);
         }
     }
 
@@ -275,11 +132,15 @@ mod tests {
         ];
         for text in &samples {
             let expected = text.as_utf16();
-            let storage = ScalarStringStorage::new(text).unwrap();
-            let pointer = storage.text_ptr();
+            let storage = super::super::detached_scalar::DetachedString::from_xl_str(text).unwrap();
+            // SAFETY: the checked tag selects the initialized string pointer.
+            let pointer = unsafe { storage.as_raw().value.string };
             let mut owners = vec![storage];
             for _ in 0..64 {
-                owners.push(ScalarStringStorage::new(XlStr::empty()).unwrap());
+                owners.push(
+                    super::super::detached_scalar::DetachedString::from_xl_str(XlStr::empty())
+                        .unwrap(),
+                );
             }
             let original = owners.remove(0);
             owners.push(original);
@@ -288,7 +149,9 @@ mod tests {
             let actual = unsafe { std::slice::from_raw_parts(pointer, expected.len() + 1) };
             assert_eq!(usize::from(actual[0]), expected.len());
             assert_eq!(&actual[1..], expected);
-            assert_eq!(owners.last().unwrap().text_ptr(), pointer);
+            // SAFETY: the last owner still owns the same string operand.
+            let last_pointer = unsafe { owners.last().unwrap().as_raw().value.string };
+            assert_eq!(last_pointer, pointer);
         }
     }
 

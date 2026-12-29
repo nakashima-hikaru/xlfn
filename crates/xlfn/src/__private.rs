@@ -85,7 +85,7 @@ pub mod v1 {
         cell_presence_from_raw,
     };
     #[doc(hidden)]
-    pub use crate::value::output::{DetachedNumeric, ExcelCellSink};
+    pub use crate::value::output::ExcelCellSink;
     #[doc(hidden)]
     pub use crate::{__xlfn_addin_async_type, __xlfn_addin_rtd_types};
 

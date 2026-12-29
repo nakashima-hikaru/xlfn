@@ -24,9 +24,15 @@ impl ReturnPayload {
 /// Concrete return encoding retained until ABI publication.
 #[doc(hidden)]
 pub trait EncodedReturn: Sized {
+    /// True when every value of this payload can be published into a detached
+    /// per-thread root or string buffer without `ReturnTracker` / `xlAutoFree12`.
+    const DETACHED_SCALAR: bool = false;
+
     fn prepare(self) -> XllResult<crate::return_abi::PreparedReturn>;
 }
 impl EncodedReturn for XlScalarOutput {
+    const DETACHED_SCALAR: bool = true;
+
     fn prepare(self) -> XllResult<crate::return_abi::PreparedReturn> {
         Ok(crate::return_abi::PreparedReturn::from_scalar_output(self))
     }
