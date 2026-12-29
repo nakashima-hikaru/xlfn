@@ -270,6 +270,19 @@ impl AdmittedExport<'_> {
             .stripe
             .expect("admitted export must own an active ingress reservation")
     }
+
+    /// Returns true when this guard owns a live `udf_exports` permit on the
+    /// process-wide module ingress.
+    #[inline]
+    pub(crate) fn is_module_udf(&self) -> bool {
+        self.guard.is_udf && std::ptr::eq(self.guard.ingress, crate::module_runtime::ingress())
+    }
+
+    /// Returns the ingress epoch observed when this export was admitted.
+    #[inline]
+    pub(crate) fn epoch(&self) -> u64 {
+        self.guard.epoch
+    }
 }
 
 #[cfg(any(test, feature = "refinement"))]
@@ -429,16 +442,18 @@ impl ExportIngress {
 
     /// Attempts to enter a UDF export entry and runs `on_accepted` after the
     /// accepting state transition has reserved its striped counter.
+    #[inline]
     pub(crate) fn enter_udf_with<F>(&self, on_accepted: F) -> ExportEntry<'_>
     where
         F: FnOnce(),
     {
-        match self.enter_observed(self.phase.load(Ordering::Acquire), true, on_accepted) {
+        match self.enter_observed(self.phase.load(Ordering::Relaxed), true, on_accepted) {
             Ok((entry, ())) => ExportEntry::Admitted(entry),
             Err(entry) => ExportEntry::Rejected(entry),
         }
     }
 
+    #[inline]
     fn enter_observed<T>(
         &self,
         observed_phase: u8,
@@ -471,9 +486,10 @@ impl ExportIngress {
         }
         let entry = ExportCallGuard {
             ingress: self,
-            epoch: self.epoch.load(Ordering::Acquire),
+            epoch: self.epoch.load(Ordering::Relaxed),
             stripe: Some(stripe_index),
             permit: Some(permit),
+            is_udf: udf,
         };
         if phase == PHASE_OPEN {
             let result = on_accepted();
@@ -539,6 +555,10 @@ impl ExportIngress {
     fn wait_for_quiescence(&self) {
         drop(self.udf_exports.control().wait_idle());
         drop(self.other_exports.control().wait_idle());
+    }
+
+    pub(crate) fn wait_for_udfs_idle(&self) {
+        drop(self.udf_exports.control().wait_idle());
     }
 
     fn drain_exports(&self, wait: impl FnOnce() + Send) -> crate::XllResult<()> {
@@ -669,6 +689,7 @@ impl ExportIngress {
                 epoch: self.epoch.load(Ordering::Acquire),
                 stripe: None,
                 permit: None,
+                is_udf: false,
             },
         }
     }
@@ -680,15 +701,17 @@ pub(crate) struct ExportCallGuard<'a> {
     epoch: u64,
     stripe: Option<usize>,
     permit: Option<StripedDrainPermit<'a, INGRESS_STRIPE_COUNT>>,
+    is_udf: bool,
 }
 
 impl Drop for ExportCallGuard<'_> {
+    #[inline]
     fn drop(&mut self) {
         if self.stripe.is_none() {
             return;
         }
-        assert_eq!(
-            self.ingress.epoch.load(Ordering::Acquire),
+        debug_assert_eq!(
+            self.ingress.epoch.load(Ordering::Relaxed),
             self.epoch,
             "export guard crossed ingress epochs"
         );

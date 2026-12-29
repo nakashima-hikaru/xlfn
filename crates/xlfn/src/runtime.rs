@@ -601,11 +601,12 @@ impl<A: crate::Addin, P: UnloadPolicy<A>> Runtime<A, P> {
         self.host.metadata_debt_status().pending_buckets
     }
 
+    #[inline]
     pub(crate) fn enter<'call>(
         &'call self,
         ingress: &'call AdmittedExport<'call>,
     ) -> XllResult<CallGuard<'call, A>> {
-        let admission = self.lifecycle.try_admit_on(ingress.admitted_stripe())?;
+        let admission = self.lifecycle.try_admit_with_ingress(ingress)?;
         let observation = self.observer().observe_call();
         Ok(CallGuard {
             diagnostics: &self.diagnostics,
@@ -696,6 +697,7 @@ impl<A: crate::Addin, P: UnloadPolicy<A>> Runtime<A, P> {
         self.return_protocol.next_call_id()
     }
 
+    #[inline]
     pub(crate) fn calculation_id(&self) -> crate::execution::CalculationId {
         #[cfg(feature = "async")]
         {
@@ -1441,6 +1443,36 @@ pub(crate) mod tests {
         drop(admission);
 
         assert_eq!(runtime.take_current_generation().unwrap().shared_state, 23);
+        finish_test_close(&runtime, close);
+    }
+
+    #[test]
+    fn miri_sync_udf_ingress_skips_publication_readers_and_survives_close_transition() {
+        let _test_guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let runtime = Runtime::<TestU32Addin>::new();
+        let opening = runtime.begin_open().unwrap();
+        let opening = runtime.publish(opening, 29_u32, ());
+        runtime.finish_open(opening, Vec::new()).unwrap();
+
+        let ingress = crate::module_runtime::ingress()
+            .enter_udf_with(|| {})
+            .into_admitted()
+            .unwrap();
+        let call = runtime.enter(&ingress).unwrap();
+        assert_eq!(runtime.lifecycle.publication_readers_active(), 0);
+        assert_eq!(call.state(), &29);
+
+        // Closing clears `published_module_epoch` and seals `publication_readers`
+        // while the live module UDF ingress permit keeps the generation readable.
+        let close = runtime.begin_final_removal().unwrap();
+        assert_eq!(runtime.phase(), LifecyclePhase::Closing);
+        assert_eq!(call.state(), &29);
+        assert!(runtime.enter(&ingress).is_err());
+
+        drop(call);
+        drop(ingress);
+
+        assert_eq!(runtime.take_current_generation().unwrap().shared_state, 29);
         finish_test_close(&runtime, close);
     }
 

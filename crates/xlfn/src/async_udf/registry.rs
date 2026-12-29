@@ -338,6 +338,7 @@ impl TaskRegistry {
         }
     }
 
+    #[inline]
     pub(crate) fn current_epoch(&self) -> CalculationEpoch {
         CalculationEpoch::try_new(self.published_epoch.load(Ordering::Acquire))
             .expect("published calculation epochs are non-zero")

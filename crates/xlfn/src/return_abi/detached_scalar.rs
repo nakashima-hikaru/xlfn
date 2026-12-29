@@ -26,7 +26,7 @@ const INITIAL_STRING_CAPACITY: usize = 256;
 const MAX_STRING_UNITS: usize = EXCEL_STRING_LIMIT + 1;
 
 #[repr(C)]
-struct DetachedStringBlock {
+pub(super) struct DetachedStringBlock {
     // Offset 0: Excel receives `*mut XLOPER12` pointing directly to this field.
     oper: XLOPER12,
     next: *mut DetachedStringBlock,
@@ -116,30 +116,54 @@ unsafe fn read_capacity(block: *mut DetachedStringBlock) -> usize {
     unsafe { (*block).capacity }
 }
 
+/// Packed hot-path TLS state for synchronous worksheet execution.
+///
+/// Keeping nesting depth, FP12/string epoch heads, scalar root, and warm string
+/// cache in one `!needs_drop` TLS slot collapses four independent TLS lookups
+/// into one and guarantees no TLS destructor can run after physical unload.
+#[repr(C)]
+pub(super) struct SyncThreadState {
+    pub(super) depth: Cell<usize>,
+    pub(super) fp12_head: Cell<*mut super::numeric::NumericBlock>,
+    pub(super) string_head: Cell<*mut DetachedStringBlock>,
+    pub(super) scalar_root: Cell<*mut XLOPER12>,
+    pub(super) idle_string: Cell<*mut DetachedStringBlock>,
+}
+
+impl SyncThreadState {
+    const fn new() -> Self {
+        Self {
+            depth: Cell::new(0),
+            fp12_head: Cell::new(std::ptr::null_mut()),
+            string_head: Cell::new(std::ptr::null_mut()),
+            scalar_root: Cell::new(std::ptr::null_mut()),
+            idle_string: Cell::new(std::ptr::null_mut()),
+        }
+    }
+}
+
 thread_local! {
-    // Only raw pointers live in TLS. Pointees survive thread exit and physical
-    // module unload; no TLS destructor can enter unloaded code.
-    static ROOT: Cell<*mut XLOPER12> = const { Cell::new(std::ptr::null_mut()) };
-    static IDLE_STRING: Cell<*mut DetachedStringBlock> = const { Cell::new(std::ptr::null_mut()) };
-    static PUBLISHED_STRING_HEAD: Cell<*mut DetachedStringBlock> = const { Cell::new(std::ptr::null_mut()) };
+    // Only raw pointers and counters live in TLS. Pointees survive thread exit
+    // and physical module unload; no TLS destructor can enter unloaded code.
+    pub(super) static SYNC_THREAD: SyncThreadState = const { SyncThreadState::new() };
     #[cfg(test)]
     pub(super) static FAIL_SCALAR_ALLOCATION: Cell<bool> = const { Cell::new(false) };
 }
 
-const _: () = assert!(!std::mem::needs_drop::<Cell<*mut XLOPER12>>());
-const _: () = assert!(!std::mem::needs_drop::<Cell<*mut DetachedStringBlock>>());
+const _: () = assert!(!std::mem::needs_drop::<SyncThreadState>());
 
+#[inline]
 pub(super) fn publish(value: XLOPER12) -> *mut XLOPER12 {
     debug_assert!(matches!(
         value.base_type(),
         xlfn_sys::XLTYPE_NUM | xlfn_sys::XLTYPE_BOOL | xlfn_sys::XLTYPE_ERR
     ));
     debug_assert_eq!(value.xltype & xlfn_sys::XLBIT_DLL_FREE, 0);
-    ROOT.with(|root| {
-        let mut pointer = root.get();
+    SYNC_THREAD.with(|state| {
+        let mut pointer = state.scalar_root.get();
         if pointer.is_null() {
             pointer = allocate_root();
-            root.set(pointer);
+            state.scalar_root.set(pointer);
         }
         // SAFETY: Each thread owns its own process-lifetime root. Excel has
         // consumed the previous result before its next call on this thread,
@@ -152,53 +176,42 @@ pub(super) fn publish(value: XLOPER12) -> *mut XLOPER12 {
 
 /// Reclaims scalar-string buffers published by the preceding outer worksheet
 /// call on this thread, retaining at most one warm buffer for immediate reuse.
-#[inline]
-pub(super) fn reclaim_string_epoch() {
-    let Ok(head) = PUBLISHED_STRING_HEAD.try_with(Cell::take) else {
-        return;
-    };
-    if head.is_null() {
-        return;
-    }
+pub(super) fn reclaim_string_epoch_head(state: &SyncThreadState, head: *mut DetachedStringBlock) {
+    debug_assert!(!head.is_null());
     // SAFETY: `head` was published on this thread and the next outer worksheet
     // call proves Excel has finished reading the preceding outer epoch.
     let next = unsafe { (*head).next };
     if next.is_null() {
-        let _ = IDLE_STRING.try_with(|idle| {
-            let previous = idle.get();
-            if previous.is_null() {
-                // SAFETY: `head` is exclusively reclaimed above.
-                unsafe { write_next(head, std::ptr::null_mut()) };
-                idle.set(head);
-                return;
-            }
-            // SAFETY: `head` is exclusively owned on this thread.
-            let head_cap = unsafe { read_capacity(head) };
-            // SAFETY: `previous` is exclusively owned in `IDLE_STRING`.
-            let prev_cap = unsafe { read_capacity(previous) };
-            let (keep, discard) = if head_cap >= prev_cap {
-                (head, previous)
-            } else {
-                (previous, head)
-            };
-            // SAFETY: `keep` is exclusively owned.
-            unsafe { write_next(keep, std::ptr::null_mut()) };
-            idle.set(keep);
-            let discard = NonNull::new(discard).expect("discarded block is non-null");
-            // SAFETY: `discard` is exclusively owned and no longer referenced.
-            unsafe { release_string_block(discard) };
-        });
+        let previous = state.idle_string.get();
+        if previous.is_null() {
+            // SAFETY: `head` is exclusively reclaimed above.
+            unsafe { write_next(head, std::ptr::null_mut()) };
+            state.idle_string.set(head);
+            return;
+        }
+        // SAFETY: `head` is exclusively owned on this thread.
+        let head_cap = unsafe { read_capacity(head) };
+        // SAFETY: `previous` is exclusively owned in `idle_string`.
+        let prev_cap = unsafe { read_capacity(previous) };
+        let (keep, discard) = if head_cap >= prev_cap {
+            (head, previous)
+        } else {
+            (previous, head)
+        };
+        // SAFETY: `keep` is exclusively owned.
+        unsafe { write_next(keep, std::ptr::null_mut()) };
+        state.idle_string.set(keep);
+        let discard = NonNull::new(discard).expect("discarded block is non-null");
+        // SAFETY: `discard` is exclusively owned and no longer referenced.
+        unsafe { release_string_block(discard) };
         return;
     }
-    reclaim_string_list(head);
+    reclaim_string_list(state, head);
 }
 
 #[cold]
-fn reclaim_string_list(mut cursor: *mut DetachedStringBlock) {
-    let mut best = IDLE_STRING
-        .try_with(Cell::take)
-        .ok()
-        .unwrap_or(std::ptr::null_mut());
+fn reclaim_string_list(state: &SyncThreadState, mut cursor: *mut DetachedStringBlock) {
+    let mut best = state.idle_string.take();
     while !cursor.is_null() {
         // SAFETY: every node in the published epoch list is exclusively owned
         // once the next outer worksheet call begins.
@@ -223,13 +236,10 @@ fn reclaim_string_list(mut cursor: *mut DetachedStringBlock) {
         }
         cursor = next;
     }
-    if let Some(best_non_null) = NonNull::new(best) {
+    if !best.is_null() {
         // SAFETY: `best` is exclusively owned.
         unsafe { write_next(best, std::ptr::null_mut()) };
-        if IDLE_STRING.try_with(|idle| idle.set(best)).is_err() {
-            // SAFETY: TLS is tearing down; release the unused block directly.
-            unsafe { release_string_block(best_non_null) };
-        }
+        state.idle_string.set(best);
     }
 }
 
@@ -269,8 +279,8 @@ impl DetachedString {
             return Err(XllError::OVERLOADED);
         }
         let needed_units = min_payload_units + 1;
-        let idle = IDLE_STRING
-            .try_with(Cell::take)
+        let idle = SYNC_THREAD
+            .try_with(|state| state.idle_string.take())
             .ok()
             .unwrap_or(std::ptr::null_mut());
         let block = if let Some(existing) = NonNull::new(idle) {
@@ -585,12 +595,12 @@ impl DetachedString {
     pub(super) fn publish(self) -> *mut XLOPER12 {
         let owned = ManuallyDrop::new(self);
         let block = owned.block.as_ptr();
-        let _ = PUBLISHED_STRING_HEAD.try_with(|head| {
-            let previous = head.get();
+        let _ = SYNC_THREAD.try_with(|state| {
+            let previous = state.string_head.get();
             // SAFETY: `block` is exclusively owned until recorded in this thread's
             // published list.
             unsafe { write_next(block, previous) };
-            head.set(block);
+            state.string_head.set(block);
         });
         block.cast::<XLOPER12>()
     }
@@ -599,17 +609,17 @@ impl DetachedString {
 impl Drop for DetachedString {
     fn drop(&mut self) {
         let block = self.block.as_ptr();
-        let returned = IDLE_STRING.try_with(|idle| {
-            let previous = idle.get();
+        let returned = SYNC_THREAD.try_with(|state| {
+            let previous = state.idle_string.get();
             if previous.is_null() {
                 // SAFETY: `block` is exclusively owned.
                 unsafe { write_next(block, std::ptr::null_mut()) };
-                idle.set(block);
+                state.idle_string.set(block);
                 return;
             }
             // SAFETY: `block` is exclusively owned.
             let block_cap = unsafe { read_capacity(block) };
-            // SAFETY: `previous` is exclusively owned in `IDLE_STRING`.
+            // SAFETY: `previous` is exclusively owned in `idle_string`.
             let prev_cap = unsafe { read_capacity(previous) };
             let (keep, discard) = if block_cap >= prev_cap {
                 (block, previous)
@@ -618,7 +628,7 @@ impl Drop for DetachedString {
             };
             // SAFETY: `keep` is exclusively owned.
             unsafe { write_next(keep, std::ptr::null_mut()) };
-            idle.set(keep);
+            state.idle_string.set(keep);
             let discard = NonNull::new(discard).expect("discarded block is non-null");
             // SAFETY: `discard` is exclusively owned and detached from TLS.
             unsafe { release_string_block(discard) };
@@ -658,6 +668,7 @@ pub(super) fn permanent(value: XLOPER12) -> PermanentRoot {
     PermanentRoot(NonNull::new(pointer).expect("root allocation never returns null"))
 }
 
+#[cold]
 #[cfg(target_os = "windows")]
 fn allocate_root() -> *mut XLOPER12 {
     windows_link::link!("kernel32.dll" "system" fn GetProcessHeap() -> *mut core::ffi::c_void);
@@ -717,6 +728,7 @@ unsafe impl Send for ProcessRoot {}
 #[cfg(not(target_os = "windows"))]
 static PROCESS_ROOTS: std::sync::Mutex<Vec<ProcessRoot>> = std::sync::Mutex::new(Vec::new());
 
+#[cold]
 #[cfg(not(target_os = "windows"))]
 fn allocate_root() -> *mut XLOPER12 {
     let root = ProcessRoot(Box::into_non_null(Box::new(XLOPER12::nil())));

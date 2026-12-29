@@ -80,7 +80,7 @@ impl NumericReturnLimits {
 }
 
 #[repr(C)]
-struct NumericBlock {
+pub(super) struct NumericBlock {
     next: *mut NumericBlock,
     charge: MaybeUninit<process::PublishedCharge>,
     fp: FP12,
@@ -117,8 +117,6 @@ impl ThreadStats {
 }
 
 thread_local! {
-    static THREAD_DEPTH: Cell<usize> = const { Cell::new(0) };
-    static THREAD_HEAD: Cell<*mut NumericBlock> = const { Cell::new(std::ptr::null_mut()) };
     static THREAD_STATS: Cell<ThreadStats> = const { Cell::new(ThreadStats::new()) };
     #[cfg(test)]
     static FAIL_NEXT_BLOCK_FREE: Cell<bool> = const { Cell::new(false) };
@@ -126,8 +124,6 @@ thread_local! {
 
 // No TLS destructor may free memory still readable by Excel, or call module
 // code after physical unload.
-const _: () = assert!(!std::mem::needs_drop::<Cell<usize>>());
-const _: () = assert!(!std::mem::needs_drop::<Cell<*mut NumericBlock>>());
 const _: () = assert!(!std::mem::needs_drop::<Cell<ThreadStats>>());
 
 /// Retained FP12 memory for this thread and the current loaded module image.
@@ -202,35 +198,30 @@ impl Fp12CallGuard {
     /// Every synchronous UDF and async launch keeps this frame around its
     /// ingress guard. It cannot drain itself during same-thread Excel reentry.
     pub(crate) fn on_current_thread() -> bool {
-        THREAD_DEPTH
-            .try_with(|depth| depth.get() != 0)
+        super::detached_scalar::SYNC_THREAD
+            .try_with(|state| state.depth.get() != 0)
             .unwrap_or(true)
     }
 
+    #[inline]
     pub(crate) fn enter() -> Self {
-        let depth = THREAD_DEPTH.get();
-        if depth == 0 {
-            THREAD_DEPTH.set(1);
-            super::detached_scalar::reclaim_string_epoch();
-            let head = THREAD_HEAD.get();
-            if !head.is_null() {
-                THREAD_HEAD.set(std::ptr::null_mut());
-                THREAD_STATS.with(|slot| {
-                    let mut stats = slot.get();
-                    stats.bytes = 0;
-                    stats.buffers = 0;
-                    slot.set(stats);
-                });
-                // SAFETY: this is the next outer worksheet entry on this
-                // thread. Excel has consumed the preceding outer epoch, and
-                // no nested call can still be using its results.
-                unsafe { reclaim_epoch(head) };
+        super::detached_scalar::SYNC_THREAD.with(|state| {
+            let depth = state.depth.get();
+            if depth == 0 {
+                state.depth.set(1);
+                let fp12_head = state.fp12_head.get();
+                let string_head = state.string_head.get();
+                if !fp12_head.is_null() || !string_head.is_null() {
+                    reclaim_outer_epoch(state, fp12_head, string_head);
+                }
+            } else {
+                // Stack exhaustion necessarily occurs long before usize depth
+                // could overflow. Keep this checked rather than wrap to zero.
+                state
+                    .depth
+                    .set(depth.checked_add(1).expect("FP12 call depth overflow"));
             }
-        } else {
-            // Stack exhaustion necessarily occurs long before usize depth
-            // could overflow. Keep this checked rather than wrap to zero.
-            THREAD_DEPTH.set(depth.checked_add(1).expect("FP12 call depth overflow"));
-        }
+        });
         Self {
             _thread_bound: PhantomData,
         }
@@ -238,10 +229,39 @@ impl Fp12CallGuard {
 }
 
 impl Drop for Fp12CallGuard {
+    #[inline]
     fn drop(&mut self) {
-        let depth = THREAD_DEPTH.get();
-        debug_assert!(depth > 0);
-        THREAD_DEPTH.set(depth - 1);
+        super::detached_scalar::SYNC_THREAD.with(|state| {
+            let depth = state.depth.get();
+            debug_assert!(depth > 0);
+            state.depth.set(depth - 1);
+        });
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn reclaim_outer_epoch(
+    state: &super::detached_scalar::SyncThreadState,
+    fp12_head: *mut NumericBlock,
+    string_head: *mut super::detached_scalar::DetachedStringBlock,
+) {
+    if !string_head.is_null() {
+        state.string_head.set(std::ptr::null_mut());
+        super::detached_scalar::reclaim_string_epoch_head(state, string_head);
+    }
+    if !fp12_head.is_null() {
+        state.fp12_head.set(std::ptr::null_mut());
+        THREAD_STATS.with(|slot| {
+            let mut stats = slot.get();
+            stats.bytes = 0;
+            stats.buffers = 0;
+            slot.set(stats);
+        });
+        // SAFETY: this is the next outer worksheet entry on this
+        // thread. Excel has consumed the preceding outer epoch, and
+        // no nested call can still be using its results.
+        unsafe { reclaim_epoch(fp12_head) };
     }
 }
 
@@ -413,7 +433,7 @@ impl NumericArrayOutput {
     }
 
     pub(crate) fn publish(self, _call: &Fp12CallGuard) -> XllResult<*mut FP12> {
-        debug_assert!(THREAD_DEPTH.get() > 0);
+        debug_assert!(super::detached_scalar::SYNC_THREAD.with(|state| state.depth.get() > 0));
         let mut stats = THREAD_STATS.get();
         let bytes = self.allocation.bytes;
         let thread_bytes = retained_bytes_after(
@@ -438,10 +458,12 @@ impl NumericArrayOutput {
         // SAFETY: this unpublished exclusive header has no initialized
         // charge yet; install its matching charge before linking it.
         unsafe { (*pointer).charge.write(charge) };
-        // SAFETY: this is an unpublished exclusive block; changing its
-        // private list link does not touch any already published FP12.
-        unsafe { (*pointer).next = THREAD_HEAD.get() };
-        THREAD_HEAD.set(pointer);
+        super::detached_scalar::SYNC_THREAD.with(|state| {
+            // SAFETY: this is an unpublished exclusive block; changing its
+            // private list link does not touch any already published FP12.
+            unsafe { (*pointer).next = state.fp12_head.get() };
+            state.fp12_head.set(pointer);
+        });
         stats.bytes = thread_bytes;
         stats.buffers += 1;
         stats.peak_bytes = stats.peak_bytes.max(thread_bytes);

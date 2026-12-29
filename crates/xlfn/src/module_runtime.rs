@@ -59,6 +59,14 @@ impl ModuleEpochId {
     pub(crate) fn is_current(self) -> bool {
         self.module.ingress().epoch() == self.epoch
     }
+
+    pub(crate) fn epoch(self) -> u64 {
+        self.epoch
+    }
+
+    pub(crate) fn is_module_ingress(self) -> bool {
+        std::ptr::eq(self.module.ingress(), crate::module_runtime::ingress())
+    }
 }
 
 /// The module epoch that is established while the framework is opening.

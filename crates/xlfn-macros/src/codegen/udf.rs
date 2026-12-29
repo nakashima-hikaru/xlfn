@@ -220,18 +220,16 @@ fn emit_sync<'a>(
     let export_ident = &plan.symbols.export_ident;
     let gating = &plan.gating;
     let numeric_return = plan.return_abi == ReturnAbi::NumericArray12;
-    let (return_pointer, sync_boundary, export_boundary, return_trait) = if numeric_return {
+    let (return_pointer, sync_boundary, return_trait) = if numeric_return {
         (
             quote_spanned!(generated=>*mut #krate::__private::v1::FP12),
             quote_spanned!(generated=>sync_udf_fp12_with_mode),
-            quote_spanned!(generated=>export_numeric_boundary),
             quote_spanned!(generated=>NumericReturn),
         )
     } else {
         (
             quote_spanned!(generated=>*mut #krate::__private::v1::XLOPER12),
             quote_spanned!(generated=>sync_udf_with_mode),
-            quote_spanned!(generated=>export_value_boundary),
             quote_spanned!(generated=>ExcelReturn),
         )
     };
@@ -295,7 +293,7 @@ fn emit_sync<'a>(
         pub unsafe extern "system" fn #export_ident(
             #(#raw_parameters),*
         ) -> #return_pointer {
-            #krate::__private::v1::#export_boundary(|| { #boundary })
+            #boundary
         }
     }
 }

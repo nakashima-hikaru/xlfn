@@ -225,6 +225,7 @@ impl<E: AsyncExecutor> AsyncRuntime<E> {
         startup::StartupClaim::acquire(self, executor)?.publish(limit)
     }
 
+    #[inline]
     pub(crate) fn current_epoch(&self) -> CalculationEpoch {
         // No rotation can be published before the registry exists. A racing
         // first initialization can therefore be observed as the initial epoch.
