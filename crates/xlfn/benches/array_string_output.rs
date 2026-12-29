@@ -80,6 +80,9 @@ fn scalar_output_benchmarks(c: &mut Criterion) {
         group.bench_function(format!("{label}/owned"), |b| {
             b.iter(|| benchmark.run_owned())
         });
+        group.bench_function(format!("{label}/direct_repeat"), |b| {
+            b.iter(|| benchmark.run_direct_repeat())
+        });
     }
     for (label, payload) in [
         ("ascii_8", "a".repeat(8)),

@@ -211,6 +211,7 @@ impl Fp12CallGuard {
         let depth = THREAD_DEPTH.get();
         if depth == 0 {
             THREAD_DEPTH.set(1);
+            super::detached_scalar::reclaim_string_epoch();
             let head = THREAD_HEAD.get();
             if !head.is_null() {
                 THREAD_HEAD.set(std::ptr::null_mut());

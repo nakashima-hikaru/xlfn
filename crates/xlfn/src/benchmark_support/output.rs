@@ -33,6 +33,15 @@ impl ScalarOutputBenchmark {
         self.run(self.text.clone(), xlfn_sys::XLTYPE_STR);
     }
 
+    pub fn run_direct_repeat(&self) {
+        let unit = self.utf16.first().copied().unwrap_or(u16::from(b'a'));
+        let len = std::hint::black_box(self.utf16.len());
+        self.run(
+            crate::return_abi::ExcelStringOutput::repeat_unit(unit, len),
+            xlfn_sys::XLTYPE_STR,
+        );
+    }
+
     /// Encodes a string owned for the duration of the async return callback.
     #[cfg(feature = "async")]
     pub fn run_async_borrowed(&self) {
@@ -62,7 +71,7 @@ impl ScalarOutputBenchmark {
         value: T,
         expected_type: u32,
     ) {
-        let pointer = crate::return_abi::udf_boundary_named(
+        let pointer = crate::return_abi::udf_boundary_for_return::<_, T, _>(
             self.runtime,
             "bench_scalar_output",
             "BENCH.SCALAR.OUTPUT",

@@ -2288,18 +2288,7 @@ impl IntoExcel for ExcelCellOutput {
     }
 }
 
-macro_rules! detached_numeric_output {
-    () => {
-        #[inline]
-        fn detached_numeric() -> Option<output::DetachedNumeric<Self>> {
-            Some(output::DetachedNumeric::new())
-        }
-    };
-}
-
 impl IntoExcel for f64 {
-    detached_numeric_output!();
-
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         output::validate_number(self).map(ExcelCellOutput::Number)
     }
@@ -2314,8 +2303,6 @@ impl IntoExcel for f64 {
 }
 
 impl IntoExcel for bool {
-    detached_numeric_output!();
-
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         Ok(ExcelCellOutput::Boolean(self))
     }
@@ -2326,8 +2313,6 @@ impl IntoExcel for bool {
 }
 
 impl IntoExcel for i32 {
-    detached_numeric_output!();
-
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         Ok(ExcelCellOutput::Number(self as f64))
     }
@@ -2340,8 +2325,6 @@ impl IntoExcel for i32 {
 macro_rules! into_excel_via_f64 {
     ($($type:ty),+ $(,)?) => {
         $(impl IntoExcel for $type {
-            detached_numeric_output!();
-
             fn into_excel(self) -> XllResult<ExcelCellOutput> {
                 IntoExcel::into_excel(f64::from(self))
             }
@@ -2357,8 +2340,6 @@ macro_rules! into_excel_via_f64 {
 into_excel_via_f64!(f32, i8, i16, u8, u16, u32);
 
 impl IntoExcel for i64 {
-    detached_numeric_output!();
-
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         const EXACT_LIMIT: i64 = 1_i64 << 53;
         if (-EXACT_LIMIT..=EXACT_LIMIT).contains(&self) {
@@ -2379,8 +2360,6 @@ impl IntoExcel for i64 {
 }
 
 impl IntoExcel for u64 {
-    detached_numeric_output!();
-
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         if self <= 1_u64 << 53 {
             Ok(ExcelCellOutput::Number(self as f64))
@@ -2399,8 +2378,6 @@ impl IntoExcel for u64 {
 }
 
 impl IntoExcel for usize {
-    detached_numeric_output!();
-
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         IntoExcel::into_excel(self as u64)
     }
@@ -2411,8 +2388,6 @@ impl IntoExcel for usize {
 }
 
 impl IntoExcel for isize {
-    detached_numeric_output!();
-
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         IntoExcel::into_excel(self as i64)
     }
@@ -2423,8 +2398,6 @@ impl IntoExcel for isize {
 }
 
 impl IntoExcel for ExcelSerialDate {
-    detached_numeric_output!();
-
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         IntoExcel::into_excel(self.serial)
     }
@@ -2488,8 +2461,6 @@ impl IntoExcel for std::borrow::Cow<'_, XlStr> {
 }
 
 impl IntoExcel for ExcelError {
-    detached_numeric_output!();
-
     fn into_excel(self) -> XllResult<ExcelCellOutput> {
         Ok(ExcelCellOutput::Error(self))
     }

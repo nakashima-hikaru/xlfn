@@ -21,7 +21,7 @@ use xlfn::rtd::RtdConfig;
 use xlfn::addin::RuntimeConfig;
 use xlfn::{
     error::InputError,
-    output::{NumericArrayBuilder, NumericArrayOutput, ExcelArrayOutput},
+    output::{ExcelArrayOutput, ExcelStringOutput, NumericArrayBuilder, NumericArrayOutput},
     prelude::*,
     rtd::{RtdCapacity, RtdLimits, RtdSourceHandle, RtdValue},
 };
@@ -191,13 +191,13 @@ pub fn matrix_mixed(values: MatrixRef<'_, ExcelCellRef<'_>>) -> f64 {
 
 #[excel_function(name = "BENCH.STR.IN", thread_safe)]
 pub fn string_input(#[excel_arg(native)] value: &XlStr) -> f64 {
-    value.chars().count() as f64
+    value.len() as f64
 }
 
 #[excel_function(name = "BENCH.STR.OUT", thread_safe)]
-pub fn string_output(#[excel_arg(native)] length: i32, #[excel_arg(native)] japanese: bool) -> XlString {
+pub fn string_output(#[excel_arg(native)] length: i32, #[excel_arg(native)] japanese: bool) -> XllResult<ExcelStringOutput> {
     let unit = if japanese { '日' as u16 } else { u16::from(b'a') };
-    XlString::repeat_unit(unit, length.max(0) as usize)
+    ExcelStringOutput::repeat_unit(unit, length.max(0) as usize)
 }
 
 #[excel_function(name = "BENCH.STR.COPY", thread_safe)]

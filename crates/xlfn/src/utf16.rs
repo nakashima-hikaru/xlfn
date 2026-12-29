@@ -1,9 +1,24 @@
 use crate::error::InputError;
 use crate::{XllError, XllResult};
+#[cfg(any(
+    test,
+    feature = "bench-internals",
+    all(target_os = "windows", any(feature = "rtd", feature = "handles"))
+))]
 use smallvec::SmallVec;
+#[cfg(any(
+    test,
+    feature = "bench-internals",
+    all(target_os = "windows", any(feature = "rtd", feature = "handles"))
+))]
 use std::mem::MaybeUninit;
 
 pub(crate) use xlfn_common::EXCEL_STRING_LIMIT;
+#[cfg(any(
+    test,
+    feature = "bench-internals",
+    all(target_os = "windows", any(feature = "rtd", feature = "handles"))
+))]
 const INLINE_UTF16_CAPACITY: usize = 64;
 
 /// Borrows the payload of Excel's counted UTF-16 representation (`D%` or `Q`).
@@ -58,6 +73,11 @@ pub(crate) unsafe fn borrow_counted_xl_str<'input>(
     Ok(crate::text::XlStr::from_utf16(units))
 }
 
+#[cfg(any(
+    test,
+    feature = "bench-internals",
+    all(target_os = "windows", any(feature = "rtd", feature = "handles"))
+))]
 pub(crate) fn checked_utf16_len(
     text: &str,
     argument: &'static str,
@@ -114,6 +134,11 @@ const fn fold_ascii(unit: u16) -> u16 {
     }
 }
 
+#[cfg(any(
+    test,
+    feature = "bench-internals",
+    all(target_os = "windows", any(feature = "rtd", feature = "handles"))
+))]
 pub(crate) fn encode_counted(
     text: &str,
     argument: &'static str,
@@ -125,6 +150,11 @@ pub(crate) fn encode_counted(
     Ok(units)
 }
 
+#[cfg(any(
+    test,
+    feature = "bench-internals",
+    all(target_os = "windows", any(feature = "rtd", feature = "handles"))
+))]
 #[inline]
 fn counted_capacity(text: &str, argument: &'static str, limit: usize) -> XllResult<(usize, bool)> {
     let limit = limit.min(usize::from(u16::MAX));
@@ -140,6 +170,11 @@ fn counted_capacity(text: &str, argument: &'static str, limit: usize) -> XllResu
     }
 }
 
+#[cfg(any(
+    test,
+    feature = "bench-internals",
+    all(target_os = "windows", any(feature = "rtd", feature = "handles"))
+))]
 #[allow(
     unsafe_code,
     reason = "initializes checked-capacity UTF-16 storage before publishing its length"
