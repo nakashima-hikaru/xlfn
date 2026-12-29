@@ -226,12 +226,12 @@ actually execute and pass the same checksum.
 
 ### Observed Windows CI results (without Excel)
 
-[Run #708](https://github.com/nakashima-hikaru/xlfn/actions/runs/51572235985)
+[Run #752](https://github.com/nakashima-hikaru/xlfn/actions/runs/52459142232)
 measured all three implementations on the same Windows Server 2025 runner
-(Intel64 Family 6 Model 106 Stepping 6). The verified XLLs and benchmark sources
-are from merge commit `f0da49ae590d39b5bcd3e4dcf96898d2e31255b4`.
-Raw samples and provenance: [loader results](https://github.com/nakashima-hikaru/xlfn/actions/runs/51572235985/artifacts/17764950281)
-and [scalar host results](https://github.com/nakashima-hikaru/xlfn/actions/runs/51572235985/artifacts/17763719494).
+(AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD). The verified XLLs and
+benchmark sources are from merge commit `89294b48b6c118ee3cb5f41b4d5898f96b0b9300`.
+Raw samples and provenance: [loader results](https://github.com/nakashima-hikaru/xlfn/actions/runs/52459142232/artifacts/18119194724)
+and [scalar host results](https://github.com/nakashima-hikaru/xlfn/actions/runs/52459142232/artifacts/18120237953).
 Artifact retention is limited; the table preserves the measured summary.
 
 All 11 OS-loader samples per image ran in fresh processes after warming the
@@ -241,19 +241,19 @@ The timer covers `LoadLibraryExW`, not add-in/runtime initialization via
 
 | XLL | File bytes | Median load (ms) | Min–max (ms) |
 | --- | ---: | ---: | ---: |
-| xlfn/benchmark.xll | 2,606,592 | 1.2832 | 1.1974–1.5276 |
-| xlfn/registration-10.xll | 2,642,944 | 1.4394 | 1.2429–1.7531 |
-| xlfn/registration-100.xll | 2,790,400 | 1.2720 | 1.2255–1.6609 |
-| xlfn/registration-1000.xll | 4,545,024 | 1.4768 | 1.3485–1.9577 |
-| xlfn/registration-5000.xll | 12,355,584 | 1.9950 | 1.8049–2.3255 |
-| excel_dna/benchmark.xll | 6,713,344 | 3.2397 | 3.0307–4.1205 |
-| excel_dna/registration-10.xll | 6,720,000 | 3.1766 | 3.0640–3.6127 |
-| excel_dna/registration-100.xll | 6,750,720 | 3.3829 | 3.0977–3.6943 |
-| excel_dna/registration-1000.xll | 7,031,808 | 3.1487 | 3.0476–3.7448 |
-| excel_dna/registration-5000.xll | 8,413,184 | 3.2471 | 3.1063–3.6969 |
-| excel_dna_managed/benchmark.xll | 1,171,456 | 3.3035 | 3.0925–11.4176 |
+| xlfn/benchmark.xll | 2,625,536 | 1.1024 | 1.0249–1.4554 |
+| xlfn/registration-10.xll | 2,669,056 | 1.1076 | 1.0054–1.3162 |
+| xlfn/registration-100.xll | 2,849,792 | 1.0956 | 1.0437–1.3234 |
+| xlfn/registration-1000.xll | 4,639,232 | 1.2092 | 1.1274–1.2744 |
+| xlfn/registration-5000.xll | 12,642,816 | 1.6176 | 1.5493–1.7812 |
+| excel_dna/benchmark.xll | 6,713,344 | 2.7540 | 2.7138–2.8296 |
+| excel_dna/registration-10.xll | 6,720,000 | 2.7784 | 2.6283–2.8294 |
+| excel_dna/registration-100.xll | 6,750,720 | 2.6998 | 2.6606–2.7716 |
+| excel_dna/registration-1000.xll | 7,031,808 | 2.7002 | 2.6223–2.8830 |
+| excel_dna/registration-5000.xll | 8,413,184 | 2.7128 | 2.6604–3.4665 |
+| excel_dna_managed/benchmark.xll | 1,171,456 | 2.7046 | 2.6575–2.9849 |
 
-The baseline xlfn image loads about 2.52x as fast as NativeAOT and 2.57x
+The baseline xlfn image loads about 2.50x as fast as NativeAOT and 2.45x
 as fast as managed in this OS-loader test. It is smaller than the NativeAOT
 baseline, but its larger per-registration size reverses that ordering by
 5,000 extra functions. The packed managed image contains fewer functions and
@@ -273,12 +273,12 @@ warmup and process startup.
 
 | Implementation | Registered ABI | Timed samples | Median (ns) | Min–max (ns) |
 | --- | --- | ---: | ---: | ---: |
-| xlfn | `QB$` | 33 | 104.835 | 102.715–116.278 |
-| excel_dna | `QE$` | 33 | 1065.620 | 1048.870–1153.410 |
-| excel_dna_managed | `QE$` | 33 | 35.094 | 31.394–43.967 |
+| xlfn | `QB$` | 33 | 102.146 | 100.966–116.299 |
+| excel_dna | `QE$` | 33 | 1039.990 | 1001.720–1515.030 |
+| excel_dna_managed | `QE$` | 33 | 47.245 | 46.688–50.181 |
 
-For this one cheap scalar call, xlfn is about 10.16x faster than the tested
-Excel-DNA NativeAOT fixture; standard managed Excel-DNA is about 2.99x faster
+For this one cheap scalar call, xlfn is about 10.18x faster than the tested
+Excel-DNA NativeAOT fixture; standard managed Excel-DNA is about 2.16x faster
 than xlfn. The return ABI is Q for all three; xlfn's native double input
 uses B (by value), and both DNA variants use E (pointer to double). This is
 not an identical-ABI microbenchmark but compares the actual registered
@@ -289,7 +289,8 @@ Equal warmup is not a guarantee of identical JIT-tier state. No conclusion
 about general AOT-versus-JIT performance, Excel calculation time or non-scalar
 workloads follows from these measurements.
 
-Earlier [run #707](https://github.com/nakashima-hikaru/xlfn/actions/runs/51567356229)
-also loaded all eleven images and ran both DNA scalar paths, but its synthetic
-host lacked the xlfn registration-name lookup. Its results are intentionally
-not pooled with the complete three-way run, which uses different hardware.
+Earlier [run #708](https://github.com/nakashima-hikaru/xlfn/actions/runs/51572235985)
+(before merging recent `main` changes, on an Intel runner) and
+[run #707](https://github.com/nakashima-hikaru/xlfn/actions/runs/51567356229)
+(whose synthetic host lacked xlfn registration-name lookup) are intentionally
+not pooled with this run.
