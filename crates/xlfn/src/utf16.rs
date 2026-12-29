@@ -125,21 +125,6 @@ pub(crate) fn encode_counted(
     Ok(units)
 }
 
-/// Re-encodes a counted string into caller-owned scratch. Invalid input leaves
-/// the previous payload unchanged; successful shorter input retains capacity.
-pub(crate) fn encode_counted_into(
-    text: &str,
-    argument: &'static str,
-    limit: usize,
-    units: &mut SmallVec<[u16; INLINE_UTF16_CAPACITY]>,
-) -> XllResult<()> {
-    let (capacity, ascii) = counted_capacity(text, argument, limit)?;
-    units.clear();
-    units.reserve(capacity);
-    write_counted(text, capacity, ascii, units);
-    Ok(())
-}
-
 #[inline]
 fn counted_capacity(text: &str, argument: &'static str, limit: usize) -> XllResult<(usize, bool)> {
     let limit = limit.min(usize::from(u16::MAX));
@@ -235,26 +220,6 @@ mod tests {
             proptest::prop_assert_eq!(&actual[1..], expected);
             let borrowed = crate::text::XlStr::from_utf16(&actual[1..]);
             proptest::prop_assert_eq!(borrowed.try_to_string().unwrap(), text);
-        }
-    }
-
-    #[test]
-    fn counted_encoder_reuses_capacity_and_keeps_previous_value_on_error() {
-        let mut units = SmallVec::new();
-        let long = "説".repeat(100);
-        encode_counted_into(&long, "test", EXCEL_STRING_LIMIT, &mut units).unwrap();
-        let allocation = units.as_ptr();
-        let saved = units.clone();
-        assert!(units.spilled());
-        assert!(encode_counted_into("long", "test", 3, &mut units).is_err());
-        assert_eq!(units, saved);
-        for text in ["", "試", "💡Ａ", "ASCII", &long] {
-            encode_counted_into(text, "test", EXCEL_STRING_LIMIT, &mut units).unwrap();
-            assert_eq!(
-                units,
-                encode_counted(text, "test", EXCEL_STRING_LIMIT).unwrap()
-            );
-            assert_eq!(units.as_ptr(), allocation);
         }
     }
 

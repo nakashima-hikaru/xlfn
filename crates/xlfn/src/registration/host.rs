@@ -102,7 +102,7 @@ impl<'call> RegistrationHost<'call> {
                 .iter()
                 .map(|argument| argument.description),
         };
-        match scratch.prepare(args, encode_registration_into) {
+        match scratch.prepare(args) {
             Ok(prepared) => prepared.with_arguments(module, |pointers| {
                 // SAFETY: the prepared frame owns and pins each operand through
                 // the synchronous invocation and typed result release.
@@ -467,18 +467,8 @@ const fn macro_type(visibility: FunctionVisibility) -> f64 {
     }
 }
 
-fn encode_registration_into(units: &mut CountedString, text: &str) -> XllResult<()> {
-    crate::utf16::encode_counted_into(
-        text,
-        "registration",
-        crate::utf16::EXCEL_STRING_LIMIT,
-        units,
-    )
-}
-
 fn temporary_string(text: &str) -> XllResult<TemporaryString> {
-    crate::utf16::encode_counted(text, "registration", crate::utf16::EXCEL_STRING_LIMIT)
-        .map(TemporaryString::from_counted)
+    CountedString::encode(text, "registration").map(TemporaryString::from_counted)
 }
 
 pub(crate) struct ModuleName {

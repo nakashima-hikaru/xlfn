@@ -93,13 +93,46 @@ impl Drop for ScalarStringAllocation {
     }
 }
 
-fn scalar_string_layout(units: NonZeroU16) -> XllResult<(Layout, usize)> {
-    let overflow = |_| XllError::domain(crate::error::DomainErrorCode::Overflow);
-    let tail = Layout::array::<u16>(usize::from(units.get())).map_err(overflow)?;
-    let (layout, offset) = Layout::new::<ReturnHeader>()
-        .extend(tail)
-        .map_err(overflow)?;
-    Ok((layout.pad_to_align(), offset))
+const SCALAR_STRING_ALIGN: usize = {
+    let header_align = std::mem::align_of::<ReturnHeader>();
+    let unit_align = std::mem::align_of::<u16>();
+    if header_align >= unit_align {
+        header_align
+    } else {
+        unit_align
+    }
+};
+
+const SCALAR_STRING_TAIL_OFFSET: usize = {
+    let size = std::mem::size_of::<ReturnHeader>();
+    let align = std::mem::align_of::<u16>();
+    let rem = size % align;
+    if rem == 0 { size } else { size + (align - rem) }
+};
+
+const fn scalar_string_padded_size(units: usize) -> usize {
+    let raw = SCALAR_STRING_TAIL_OFFSET + units * std::mem::size_of::<u16>();
+    let mask = SCALAR_STRING_ALIGN - 1;
+    (raw + mask) & !mask
+}
+
+// Compile-time proof that every `NonZeroU16` (1..=u16::MAX) produces a valid
+// `Layout` without overflow on this target.
+const _: () = {
+    assert!(SCALAR_STRING_ALIGN.is_power_of_two());
+    let max_size = scalar_string_padded_size(u16::MAX as usize);
+    assert!(Layout::from_size_align(max_size, SCALAR_STRING_ALIGN).is_ok());
+};
+
+#[inline]
+fn scalar_string_layout(units: NonZeroU16) -> (Layout, usize) {
+    let size = scalar_string_padded_size(usize::from(units.get()));
+    // SAFETY: `SCALAR_STRING_ALIGN` is a power of two and `size <= max_size`,
+    // where `Layout::from_size_align(max_size, SCALAR_STRING_ALIGN)` is
+    // verified at compile time above; `size` is already a multiple of
+    // `SCALAR_STRING_ALIGN`.
+    let layout = unsafe { Layout::from_size_align_unchecked(size, SCALAR_STRING_ALIGN) };
+    (layout, SCALAR_STRING_TAIL_OFFSET)
 }
 
 #[cfg(test)]
@@ -121,7 +154,7 @@ impl ScalarStringStorage {
             ));
         }
         let count = NonZeroU16::new((length as u16) + 1).expect("length + 1 is non-zero");
-        let (layout, offset) = scalar_string_layout(count)?;
+        let (layout, offset) = scalar_string_layout(count);
         super::enforce_return_limit(layout.size())?;
         #[cfg(test)]
         if FAIL_SCALAR_ALLOCATION.replace(false) {
@@ -175,8 +208,7 @@ impl ScalarStringStorage {
     /// The caller owns the initialized allocation at `header` with the given
     /// private tail extent. No Excel reader or other owner may remain.
     pub(super) unsafe fn from_raw(header: NonNull<ReturnHeader>, units: NonZeroU16) -> Self {
-        let (layout, _) =
-            scalar_string_layout(units).unwrap_or_else(|_| xlfn_common::invariant::fail_stop());
+        let (layout, _) = scalar_string_layout(units);
         Self {
             allocation: ScalarStringAllocation { header, layout },
         }
@@ -234,6 +266,21 @@ mod tests {
         assert!(matches!(
             try_uninit_boxed_slice::<u16>(usize::MAX),
             Err(__err) if __err.is_overloaded()));
+    }
+
+    #[test]
+    fn scalar_string_layout_matches_layout_extend_across_boundaries() {
+        for raw in [1u16, 2, 3, 4, 7, 8, 64, 32_767, 32_768, u16::MAX] {
+            let units = NonZeroU16::new(raw).unwrap();
+            let tail = Layout::array::<u16>(usize::from(raw)).unwrap();
+            let (expected_layout, expected_offset) =
+                Layout::new::<ReturnHeader>().extend(tail).unwrap();
+            assert_eq!(
+                scalar_string_layout(units),
+                (expected_layout.pad_to_align(), expected_offset),
+                "units={raw}"
+            );
+        }
     }
 
     proptest::proptest! {
