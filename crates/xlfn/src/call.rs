@@ -63,6 +63,7 @@ pub(crate) struct CallScratch {
 }
 
 impl CallScratch {
+    #[inline]
     fn new(reuse: bool) -> Self {
         let init: fn() -> ActiveScratch = if reuse {
             || ActiveScratch::new(true)
@@ -218,6 +219,7 @@ pub struct CallScope<'call> {
 }
 
 impl<'call> CallScope<'call> {
+    #[inline]
     fn new(reuse: bool) -> Self {
         Self {
             scratch: CallScratch::new(reuse),
@@ -247,6 +249,7 @@ impl<'brand, 'call> CallStorage<'brand, 'call> {
     fn new() -> Self {
         Self::with_scratch_policy(false)
     }
+    #[inline]
     fn with_scratch_policy(reuse: bool) -> Self {
         Self {
             #[cfg(feature = "handles")]
@@ -380,6 +383,7 @@ pub(crate) fn with_excel_call_scope_and_call<A: crate::Addin, R>(
 
 /// Reborrows entrypoint authority alongside a fresh invocation-owned token.
 /// This cannot be entered without the session issued by the Excel entrypoint.
+#[inline]
 pub(crate) fn with_excel_callback_scope_and_call<A: crate::Addin, R>(
     call: &crate::runtime::CallGuard<'_, A>,
     callbacks: &crate::host_callback::HostCallbackSession,

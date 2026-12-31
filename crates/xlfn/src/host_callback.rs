@@ -30,6 +30,7 @@ pub(crate) struct HostCallbackSession {
 }
 
 impl HostCallbackSession {
+    #[inline]
     pub(crate) fn new() -> Self {
         Self {
             state: Cell::new(HostCallbackState::Available),

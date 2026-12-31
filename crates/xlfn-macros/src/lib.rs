@@ -600,6 +600,30 @@ mod tests {
         assert!(matches!(call.args.last(), Some(syn::Expr::Closure(_))));
     }
 
+    fn assert_sync_udf_single_boundary(item: &ItemFn, expected_sync_fn: &str) {
+        assert!(
+            item.sig.abi.is_some(),
+            "fixture must inspect an actual extern function"
+        );
+        let [
+            syn::Stmt::Local(_),
+            syn::Stmt::Expr(syn::Expr::Unsafe(unsafe_block), None),
+        ] = item.block.stmts.as_slice()
+        else {
+            panic!(
+                "sync UDF export must prepare its callback and call the single sync boundary directly"
+            );
+        };
+        let [syn::Stmt::Expr(syn::Expr::Call(call), None)] = unsafe_block.block.stmts.as_slice()
+        else {
+            panic!("sync UDF unsafe block must call the single sync boundary directly");
+        };
+        let syn::Expr::Path(path) = call.func.as_ref() else {
+            panic!("sync boundary must be called directly");
+        };
+        assert_eq!(path.path.segments.last().unwrap().ident, expected_sync_fn);
+    }
+
     #[test]
     fn generated_udf_and_lifecycle_exports_wrap_the_complete_body() {
         for (source, expected) in [
@@ -609,15 +633,7 @@ mod tests {
                         1.0
                     }
                 ),
-                "export_value_boundary",
-            ),
-            (
-                quote!(
-                    async fn value() -> f64 {
-                        1.0
-                    }
-                ),
-                "export_void_boundary",
+                "sync_udf_with_mode",
             ),
             (
                 quote!(
@@ -625,7 +641,7 @@ mod tests {
                         unreachable!()
                     }
                 ),
-                "export_numeric_boundary",
+                "sync_udf_fp12_with_mode",
             ),
         ] {
             let expanded = expand_excel_function(quote!(), function(source)).unwrap();
@@ -644,8 +660,34 @@ mod tests {
                 })
                 .collect();
             assert_eq!(exported.len(), 1);
-            assert_outer_abi_boundary(exported[0], expected);
+            assert_sync_udf_single_boundary(exported[0], expected);
         }
+
+        let expanded = expand_excel_function(
+            quote!(),
+            function(quote!(
+                async fn value() -> f64 {
+                    1.0
+                }
+            )),
+        )
+        .unwrap();
+        let file: syn::File = syn::parse2(expanded).unwrap();
+        let exported: Vec<_> = file
+            .items
+            .iter()
+            .filter_map(|item| {
+                if let syn::Item::Fn(function) = item
+                    && function.sig.abi.is_some()
+                {
+                    Some(function)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(exported.len(), 1);
+        assert_outer_abi_boundary(exported[0], "export_void_boundary");
 
         let expanded = expand_excel_addin_impl(
             quote!(),
@@ -775,7 +817,7 @@ mod tests {
         .to_string();
         assert!(expanded.contains("sync_udf_fp12"));
         assert!(expanded.contains("NumericReturn :: invoke"));
-        assert!(expanded.contains("export_numeric_boundary"));
+        assert!(!expanded.contains("export_numeric_boundary"));
         assert!(expanded.contains("-> * mut :: xlfn :: __private :: v1 :: FP12"));
         assert!(expanded.contains("ReturnAbi :: NumericArray12"));
 
@@ -791,7 +833,8 @@ mod tests {
         .to_string();
         assert!(explicit_value.contains("ReturnAbi :: Value12"));
         assert!(explicit_value.contains("ExcelReturn :: invoke"));
-        assert!(explicit_value.contains("export_value_boundary"));
+        assert!(explicit_value.contains("sync_udf_with_mode"));
+        assert!(!explicit_value.contains("export_value_boundary"));
         assert!(!explicit_value.contains("sync_udf_fp12"));
 
         let explicit_alias = expand_excel_function(

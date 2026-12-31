@@ -1134,6 +1134,7 @@ pub mod v1 {
     /// creates fresh callback authority and must never be called to restart
     /// an active invocation, including after Abort or Uncalced.
     #[doc(hidden)]
+    #[inline]
     #[allow(unsafe_code, reason = "Generated Excel entrypoint authority boundary")]
     pub unsafe fn sync_udf_with_mode<A: Addin, R: ExcelReturn, X: ExecutionMode, F>(
         runtime: &'static MacroRuntime<A, impl UnloadPolicy<A>>,
@@ -1180,6 +1181,7 @@ pub mod v1 {
     /// # Safety
     /// The caller must satisfy the entrypoint and callback authority contract of [`sync_udf`].
     #[doc(hidden)]
+    #[inline]
     #[allow(unsafe_code, reason = "Generated Excel entrypoint authority boundary")]
     pub unsafe fn sync_udf_fp12_with_mode<A: Addin, R: NumericReturn, X: ExecutionMode, F>(
         runtime: &'static MacroRuntime<A, impl UnloadPolicy<A>>,
@@ -1817,6 +1819,7 @@ pub mod v1 {
     }
     /// Type-check the generated callback in its own safe lexical context.
     #[doc(hidden)]
+    #[inline]
     pub fn prepare_sync_udf_with_mode<A: Addin, R: ExcelReturn, X: ExecutionMode, F>(
         _runtime: &'static MacroRuntime<A, impl UnloadPolicy<A>>,
         execute: F,
@@ -1839,6 +1842,7 @@ pub mod v1 {
 
     /// Type-check the generated callback in its own safe lexical context.
     #[doc(hidden)]
+    #[inline]
     pub fn prepare_sync_udf_fp12_with_mode<A: Addin, R: NumericReturn, X: ExecutionMode, F>(
         _runtime: &'static MacroRuntime<A, impl UnloadPolicy<A>>,
         execute: F,

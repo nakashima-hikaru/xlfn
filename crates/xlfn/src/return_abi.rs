@@ -541,6 +541,7 @@ impl SyncReturnAbi for NumericReturnAbi {
 }
 
 /// Runs a generated Q UDF with return admission selected by its Rust type.
+#[inline]
 #[must_use]
 pub(crate) fn udf_boundary_for_return<A, R, F>(
     runtime: &'static Runtime<A, impl crate::runtime::UnloadPolicy<A>>,
@@ -593,6 +594,7 @@ where
 }
 
 /// Runs a generated K% UDF; null is Excel's #NUM! pointer result.
+#[inline]
 #[must_use]
 pub(crate) fn udf_boundary_numeric_named<A, F>(
     runtime: &'static Runtime<A, impl crate::runtime::UnloadPolicy<A>>,
@@ -619,6 +621,8 @@ where
     )
 }
 
+#[cold]
+#[inline(never)]
 fn report_sync_panic<A: crate::Addin>(
     runtime: &Runtime<A, impl crate::runtime::UnloadPolicy<A>>,
     udf_id: &'static str,
@@ -635,6 +639,8 @@ fn report_sync_panic<A: crate::Addin>(
     );
 }
 
+#[cold]
+#[inline(never)]
 fn report_sync_failure<A: crate::Addin, B: SyncReturnAbi>(
     runtime: &Runtime<A, impl crate::runtime::UnloadPolicy<A>>,
     udf_id: &'static str,
@@ -722,8 +728,6 @@ where
         report_sync_failure::<A, B>(runtime, udf_id, None, calculation_id, &XllError::CLOSING);
         return B::rejected();
     };
-    // Allocate correlation even without a sink, layer, or tracing subscriber.
-    let call_id = CallId::new(runtime.next_call_id());
     let result = match crate::panic_boundary::catch_udf_no_unwind(AssertUnwindSafe(|| {
         sync_boundary_inner::<A, B, F>(
             runtime,
@@ -731,14 +735,19 @@ where
             &numeric,
             udf_id,
             excel_name,
-            call_id,
             calculation_id,
             operation,
         )
     })) {
         Ok(pointer) => pointer,
         Err(message) => {
-            report_sync_panic(runtime, udf_id, call_id, calculation_id, &message);
+            report_sync_panic(
+                runtime,
+                udf_id,
+                CallId::new(runtime.next_call_id()),
+                calculation_id,
+                &message,
+            );
             B::error(&XllError::PANIC)
         }
     };
@@ -762,7 +771,6 @@ fn sync_boundary_inner<A, B, F>(
     numeric: &numeric::Fp12CallGuard,
     udf_id: &'static str,
     excel_name: &'static str,
-    call_id: CallId,
     calculation_id: crate::execution::CalculationId,
     operation: F,
 ) -> B::Prepared
@@ -781,11 +789,18 @@ where
         return match result {
             Ok(pointer) => pointer,
             Err(error) => {
-                report_sync_failure::<A, B>(runtime, udf_id, Some(call_id), calculation_id, &error);
+                report_sync_failure::<A, B>(
+                    runtime,
+                    udf_id,
+                    Some(CallId::new(runtime.next_call_id())),
+                    calculation_id,
+                    &error,
+                );
                 B::error(&error)
             }
         };
     }
+    let call_id = CallId::new(runtime.next_call_id());
     let (entry, ()) = instrumentation.start(udf_id, excel_name, call_id, || (calculation_id, ()));
     let observation = match entry.enter(guard.layers(), |error, timer| (error, timer.elapsed())) {
         Ok(observation) => observation,
@@ -2683,7 +2698,8 @@ mod tests {
     }
 
     #[test]
-    fn uninstrumented_udf_allocates_correlation_ids_for_history() {
+    fn uninstrumented_udf_allocates_correlation_ids_lazily() {
+        use crate::diagnostics::DiagnosticCursor;
         let _test = test_lock();
         static RUNTIME: Runtime<()> = Runtime::new();
         let fixture = open_test_runtime(crate::runtime::StaticTestRuntime::from_static(&RUNTIME));
@@ -2698,8 +2714,28 @@ mod tests {
             let free_guard = unsafe { free_return_boundary(ptr) };
             drop(free_guard);
         }
-        let after = runtime.next_call_id();
-        assert_eq!(after.get() - before.get(), 101);
+        let after_success = runtime.next_call_id();
+        assert_eq!(after_success.get() - before.get(), 1);
+
+        let err_ptr = udf_boundary_named(runtime, "test_err_path", "TEST.ERR_PATH", |_, _| {
+            Err::<ReturnPayload, _>(XllError::domain(
+                crate::error::DomainErrorCode::InvalidInput,
+            ))
+        });
+        // SAFETY: err_ptr is a live ReturnBlock produced above.
+        let free_guard = unsafe { free_return_boundary(err_ptr) };
+        drop(free_guard);
+        let after_error = runtime.next_call_id();
+        assert_eq!(after_error.get() - after_success.get(), 2);
+
+        let page = runtime
+            .diagnostics()
+            .errors_since(DiagnosticCursor::START, 16);
+        assert_eq!(page.errors.len(), 1);
+        assert_eq!(
+            page.errors[0].call_id.map(crate::execution::CallId::get),
+            Some(after_success.get() + 1)
+        );
     }
     #[test]
     fn fp12_failures_record_original_error_and_correlation_without_sink() {

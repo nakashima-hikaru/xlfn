@@ -12,7 +12,7 @@ use quiescent::drain_gate::{
 use quiescent::published_owner::PublishedOwner;
 use std::mem;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicPtr, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU8, AtomicU64, Ordering};
 use xlfn_engine::canonical::{Access as CanonicalAccess, Canonical};
 use xlfn_engine::lifecycle_sequence::{LifecycleSequence, OpenClaimError};
 use xlfn_engine::quarantine::{CleanupClaim, CleanupObservation, CleanupOutcome, CleanupProtocol};
@@ -159,7 +159,7 @@ unsafe impl<A: crate::Addin> Sync for ExecutionLease<A> {}
 /// callers do not need to combine it with a separately observed phase.
 pub(crate) struct GenerationAdmission<'lifecycle, A: crate::Addin> {
     publication: NonNull<PublishedGeneration<A>>,
-    _permit: StripedDrainPermit<'lifecycle, DEFAULT_STRIPE_COUNT>,
+    _permit: Option<StripedDrainPermit<'lifecycle, DEFAULT_STRIPE_COUNT>>,
     #[cfg(feature = "async")]
     execution_issuer: Option<&'static LifecycleCoordinator<A>>,
 }
@@ -171,7 +171,17 @@ impl<'lifecycle, A: crate::Addin> GenerationAdmission<'lifecycle, A> {
     ) -> Self {
         Self {
             publication,
-            _permit: permit,
+            _permit: Some(permit),
+            #[cfg(feature = "async")]
+            execution_issuer: None,
+        }
+    }
+
+    #[inline]
+    fn from_ingress(publication: NonNull<PublishedGeneration<A>>) -> Self {
+        Self {
+            publication,
+            _permit: None,
             #[cfg(feature = "async")]
             execution_issuer: None,
         }
@@ -1603,6 +1613,7 @@ impl<'coordinator, A: crate::Addin> LifecycleAccess<'coordinator, A> {
 pub(crate) struct LifecycleCoordinator<A: crate::Addin> {
     phase: AtomicU8,
     publication: AtomicPtr<PublishedGeneration<A>>,
+    published_module_epoch: AtomicU64,
     publication_readers: StripedDrainGate<DEFAULT_STRIPE_COUNT>,
     service_readers: DrainGate,
     core: Canonical<LifecycleCore<A>>,
@@ -1646,7 +1657,7 @@ std::thread_local! {
 enum TransitionEffect<A: crate::Addin> {
     Keep,
     ClearPublication,
-    Publish(NonNull<PublishedGeneration<A>>),
+    Publish(NonNull<PublishedGeneration<A>>, u64),
 }
 
 /// Classified together with the canonical mutation, never reconstructed from
@@ -1663,6 +1674,7 @@ impl<A: crate::Addin> LifecycleCoordinator<A> {
         Self {
             phase: AtomicU8::new(LifecyclePhase::Closed as u8),
             publication: AtomicPtr::new(std::ptr::null_mut()),
+            published_module_epoch: AtomicU64::new(0),
             publication_readers: StripedDrainGate::new_sealed(),
             service_readers: DrainGate::new_open(),
             core: Canonical::new(LifecycleCore::new()),
@@ -1951,6 +1963,39 @@ impl<A: crate::Addin> LifecycleCoordinator<A> {
         Ok(GenerationAdmission::new(publication, permit))
     }
 
+    /// Admits a synchronous UDF call using the caller's live module UDF ingress
+    /// permit when it matches the currently published module epoch, avoiding a
+    /// second `StripedDrainGate` RMW pair on the hot path.
+    ///
+    /// Soundness: `module.seal_and_drain()` (and `take_current_bundle`'s
+    /// `wait_for_udfs_idle()`) cannot complete until every `udf_exports` permit
+    /// on `module_runtime::ingress()` has dropped, and no subsequent module
+    /// epoch can open before the current epoch drains. Because the returned
+    /// `GenerationAdmission<'call, A>` borrows `ingress`, the published
+    /// generation remains live for the full admission lifetime.
+    #[inline]
+    pub(crate) fn try_admit_with_ingress<'call>(
+        &'call self,
+        ingress: &'call crate::ingress::AdmittedExport<'call>,
+    ) -> crate::XllResult<GenerationAdmission<'call, A>> {
+        if ingress.is_module_udf() {
+            let epoch = ingress.epoch();
+            if epoch != 0 && self.published_module_epoch.load(Ordering::Acquire) == epoch {
+                let Some(publication) = NonNull::new(self.publication.load(Ordering::Acquire))
+                else {
+                    return Err(crate::XllError::CLOSING);
+                };
+                return Ok(GenerationAdmission::from_ingress(publication));
+            }
+        }
+        self.try_admit_on(ingress.admitted_stripe())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn publication_readers_active(&self) -> usize {
+        self.publication_readers.active()
+    }
+
     /// Async admission records its process-lifetime issuer before returning it.
     /// There is no API accepting an independently supplied generation pointer.
     #[cfg(feature = "async")]
@@ -1992,6 +2037,7 @@ impl<A: crate::Addin> LifecycleCoordinator<A> {
         match effect {
             TransitionEffect::Keep => {}
             TransitionEffect::ClearPublication => {
+                self.published_module_epoch.store(0, Ordering::Release);
                 // Canonical transitions are the only writers of this gate.
                 // Avoid taking its control lock again while a shutdown
                 // owner is draining the already sealed publication.
@@ -2001,7 +2047,7 @@ impl<A: crate::Addin> LifecycleCoordinator<A> {
                 self.publication
                     .store(std::ptr::null_mut(), Ordering::Release);
             }
-            TransitionEffect::Publish(publication) => {
+            TransitionEffect::Publish(publication, module_epoch) => {
                 let control = self.publication_readers.control();
                 require_lifecycle_invariant(
                     self.publication_readers.active() == 0
@@ -2017,6 +2063,8 @@ impl<A: crate::Addin> LifecycleCoordinator<A> {
                 });
                 self.publication
                     .store(publication.as_ptr(), Ordering::Release);
+                self.published_module_epoch
+                    .store(module_epoch, Ordering::Release);
                 drop(drained.reopen());
             }
         }
@@ -2025,7 +2073,12 @@ impl<A: crate::Addin> LifecycleCoordinator<A> {
     }
 
     fn publish_effect(bundle: &OpenGeneration<A>) -> TransitionEffect<A> {
-        TransitionEffect::Publish(NonNull::from(bundle.publication.as_ref()))
+        let module_epoch = if bundle.module_epoch.id().is_module_ingress() {
+            bundle.module_epoch.id().epoch()
+        } else {
+            0
+        };
+        TransitionEffect::Publish(NonNull::from(bundle.publication.as_ref()), module_epoch)
     }
 
     /// One locked acquisition: classify ClosedIdle, allocate an attempt, and
@@ -2803,6 +2856,7 @@ impl<A: crate::Addin> LifecycleCoordinator<A> {
         drop(core);
         if generation.is_some() {
             drop(self.publication_readers.control().wait_idle());
+            crate::module_runtime::ingress().wait_for_udfs_idle();
         }
         // Only restore Box's exclusive ownership after every raw publication
         // lease has drained. Moving a Box earlier would invalidate those
