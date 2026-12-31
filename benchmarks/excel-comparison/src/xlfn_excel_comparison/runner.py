@@ -205,6 +205,9 @@ def percentile(values: list[float], pct: float) -> float | None:
 def formula(id: str, row: int, params: dict[str, Any]) -> str:
     if id in ("S01", "P02", "W03", "L02", "C04"):
         return f"=BENCH.ID({row})"
+    if id == "S05":
+        source = f"A{row - 1}" if row > 1 and params["topology"] == "chain" else f"B{row}"
+        return f"=BENCH.ID({source}+1)"
     if id == "S02":
         argc = params["argc"]
         return f"=BENCH.SUM{argc}({','.join(str(row + i) for i in range(argc))})"
@@ -495,6 +498,11 @@ def check_scalar(target: Any, case: Case) -> None:
 def run_scalar(session: ExcelSession, case: Case, repeat: int) -> dict[str, Any]:
     sheet = session.new_book()
     count = case.params["cells"]
+    if case.id == "S05":
+        if case.params["topology"] == "independent":
+            sheet.Range(f"B1:B{count}").Value2 = tuple((value,) for value in range(count))
+        else:
+            sheet.Range("B1").Value2 = 0
     target = session.add_formulas(sheet, count, lambda row: formula(case.id, row, case.params))
     repeated = case.id == "L02"
     session.calculate(target, full=repeated)
@@ -1563,7 +1571,7 @@ def run_tail(session: ExcelSession, case: Case) -> dict[str, Any]:
 def execute(session: ExcelSession, case: Case, repeat: int) -> dict[str, Any]:
     if case.id.startswith("N"):
         return run_native_abi_pair(session, case, repeat)
-    if case.id in ("S01", "S02", "S03", "S04", "P01", "P02", "P03", "P04", "W03", "L02"):
+    if case.id in ("S01", "S02", "S03", "S04", "S05", "P01", "P02", "P03", "P04", "W03", "L02"):
         return run_scalar(session, case, case.params.get("repetitions", repeat))
     if case.id == "M06":
         return run_numeric_output_pair(session, case, repeat)
@@ -1592,7 +1600,12 @@ def execute(session: ExcelSession, case: Case, repeat: int) -> dict[str, Any]:
     raise ValueError(case.key)
 
 
+MANAGED_CASES = frozenset(("S01", "S02", "S03", "S04", "S05", "P01", "P02", "C03", "W03", "L02"))
+
+
 def artifact(root: Path, implementation: str, case: Case) -> Path:
+    if implementation == "excel_dna_managed" and case.id not in MANAGED_CASES:
+        raise ValueError(f"{case.id} is not supported by the managed scalar fixture")
     filename = (
         f"registration-{case.params['registrations']}.xll" if case.id == "C02" else "benchmark.xll"
     )
@@ -1797,9 +1810,17 @@ def run_suite(
         raise ValueError(f"{out} already contains results; choose a new --out or pass --append")
     out.parent.mkdir(parents=True, exist_ok=True)
     errors = 0
-    implementations = [implementation] if implementation else ["xlfn", "excel_dna"]
+    implementations = (
+        [implementation] if implementation else ["xlfn", "excel_dna", "excel_dna_managed"]
+    )
     for case in selected:
         for impl in implementations:
+            if (
+                impl == "excel_dna_managed"
+                and case.id not in MANAGED_CASES
+                and implementation is None
+            ):
+                continue
             if (
                 (case.id.startswith("N") or case.id == "M06")
                 and impl == "excel_dna"

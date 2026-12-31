@@ -16,7 +16,7 @@ FILES = tuple(
     f"{implementation}/{name}"
     for implementation in ("xlfn", "excel_dna")
     for name in ("benchmark.xll", *(f"registration-{count}.xll" for count in REGISTRATION_COUNTS))
-)
+) + ("excel_dna_managed/benchmark.xll",)
 
 
 def sha256(path: Path) -> str:

@@ -39,6 +39,10 @@ def cases(profile: str = "full") -> list[Case]:
     for period in (0, 2, 10, 100):
         add("S04", f"period-{period}", cells=100 if smoke else 10_000, period=period)
 
+    for n in [100] if smoke else [1_000, 10_000]:
+        for topology in ("independent", "chain"):
+            add("S05", f"{topology}-{n}", cells=n, topology=topology, threads=1)
+
     dimensions = [(10, 10)] if smoke else [(10, 10), (100, 100), (1_000, 100)]
     for id in ("M01", "M02", "M03"):
         for rows, cols in dimensions:
