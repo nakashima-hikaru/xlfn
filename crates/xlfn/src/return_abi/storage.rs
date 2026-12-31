@@ -1,7 +1,6 @@
 use std::alloc::{Allocator, Global, Layout};
 use std::mem::MaybeUninit;
 use std::panic::AssertUnwindSafe;
-use std::ptr::NonNull;
 
 use crate::error::InputError;
 use crate::text::XlStr;
