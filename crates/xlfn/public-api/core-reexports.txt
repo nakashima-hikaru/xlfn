@@ -1,4 +1,4 @@
-# nightly-2026-09-28; cargo-public-api 0.52.0; features=(none)
+# nightly-2026-11-10; cargo-public-api 0.52.0; features=(none)
 pub mod xlfn_engine::diagnostic_id
 #[repr(transparent)] pub struct xlfn_engine::diagnostic_id::DiagnosticId(_)
 impl xlfn_engine::diagnostic_id::DiagnosticId
@@ -16,6 +16,7 @@ impl core::hash::Hash for xlfn_engine::diagnostic_id::DiagnosticId
 pub fn xlfn_engine::diagnostic_id::DiagnosticId::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn_engine::diagnostic_id::DiagnosticId
 impl core::marker::StructuralPartialEq for xlfn_engine::diagnostic_id::DiagnosticId
+impl core::marker::Forget for xlfn_engine::diagnostic_id::DiagnosticId
 impl core::marker::Freeze for xlfn_engine::diagnostic_id::DiagnosticId
 impl core::marker::Send for xlfn_engine::diagnostic_id::DiagnosticId
 impl core::marker::Sync for xlfn_engine::diagnostic_id::DiagnosticId
@@ -42,6 +43,7 @@ impl core::fmt::Display for xlfn_engine::error::DiagnosticInitError
 pub fn xlfn_engine::error::DiagnosticInitError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl xlfn_engine::error::IntoXllError for xlfn_engine::error::DiagnosticInitError
 pub fn xlfn_engine::error::DiagnosticInitError::into_xll_error(self) -> xlfn_engine::error::XllError
+impl core::marker::Forget for xlfn_engine::error::DiagnosticInitError
 impl core::marker::Freeze for xlfn_engine::error::DiagnosticInitError
 impl core::marker::Send for xlfn_engine::error::DiagnosticInitError
 impl core::marker::Sync for xlfn_engine::error::DiagnosticInitError
@@ -62,6 +64,7 @@ impl core::fmt::Debug for xlfn_engine::error::DomainErrorCode
 pub fn xlfn_engine::error::DomainErrorCode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn_engine::error::DomainErrorCode
 impl core::marker::StructuralPartialEq for xlfn_engine::error::DomainErrorCode
+impl core::marker::Forget for xlfn_engine::error::DomainErrorCode
 impl core::marker::Freeze for xlfn_engine::error::DomainErrorCode
 impl core::marker::Send for xlfn_engine::error::DomainErrorCode
 impl core::marker::Sync for xlfn_engine::error::DomainErrorCode
@@ -88,6 +91,7 @@ impl core::hash::Hash for xlfn_engine::error::ExcelApiFailure
 pub fn xlfn_engine::error::ExcelApiFailure::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn_engine::error::ExcelApiFailure
 impl core::marker::StructuralPartialEq for xlfn_engine::error::ExcelApiFailure
+impl core::marker::Forget for xlfn_engine::error::ExcelApiFailure
 impl core::marker::Freeze for xlfn_engine::error::ExcelApiFailure
 impl core::marker::Send for xlfn_engine::error::ExcelApiFailure
 impl core::marker::Sync for xlfn_engine::error::ExcelApiFailure
@@ -123,6 +127,7 @@ impl core::hash::Hash for xlfn_engine::error::ExcelApiFunction
 pub fn xlfn_engine::error::ExcelApiFunction::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn_engine::error::ExcelApiFunction
 impl core::marker::StructuralPartialEq for xlfn_engine::error::ExcelApiFunction
+impl core::marker::Forget for xlfn_engine::error::ExcelApiFunction
 impl core::marker::Freeze for xlfn_engine::error::ExcelApiFunction
 impl core::marker::Send for xlfn_engine::error::ExcelApiFunction
 impl core::marker::Sync for xlfn_engine::error::ExcelApiFunction
@@ -148,6 +153,7 @@ impl core::hash::Hash for xlfn_engine::error::ExcelCallbackStatus
 pub fn xlfn_engine::error::ExcelCallbackStatus::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn_engine::error::ExcelCallbackStatus
 impl core::marker::StructuralPartialEq for xlfn_engine::error::ExcelCallbackStatus
+impl core::marker::Forget for xlfn_engine::error::ExcelCallbackStatus
 impl core::marker::Freeze for xlfn_engine::error::ExcelCallbackStatus
 impl core::marker::Send for xlfn_engine::error::ExcelCallbackStatus
 impl core::marker::Sync for xlfn_engine::error::ExcelCallbackStatus
@@ -187,6 +193,7 @@ impl core::marker::Copy for xlfn_engine::error::ExcelError
 impl core::marker::StructuralPartialEq for xlfn_engine::error::ExcelError
 impl xlfn_engine::error::IntoXllError for xlfn_engine::error::ExcelError
 pub fn xlfn_engine::error::ExcelError::into_xll_error(self) -> xlfn_engine::error::XllError
+impl core::marker::Forget for xlfn_engine::error::ExcelError
 impl core::marker::Freeze for xlfn_engine::error::ExcelError
 impl core::marker::Send for xlfn_engine::error::ExcelError
 impl core::marker::Sync for xlfn_engine::error::ExcelError
@@ -221,6 +228,7 @@ pub fn xlfn_engine::error::InputError::fmt(&self, &mut core::fmt::Formatter<'_>)
 impl core::fmt::Display for xlfn_engine::error::InputError
 pub fn xlfn_engine::error::InputError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for xlfn_engine::error::InputError
+impl core::marker::Forget for xlfn_engine::error::InputError
 impl core::marker::Freeze for xlfn_engine::error::InputError
 impl core::marker::Send for xlfn_engine::error::InputError
 impl core::marker::Sync for xlfn_engine::error::InputError
@@ -258,6 +266,7 @@ impl core::hash::Hash for xlfn_engine::error::XllErrorKind
 pub fn xlfn_engine::error::XllErrorKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn_engine::error::XllErrorKind
 impl core::marker::StructuralPartialEq for xlfn_engine::error::XllErrorKind
+impl core::marker::Forget for xlfn_engine::error::XllErrorKind
 impl core::marker::Freeze for xlfn_engine::error::XllErrorKind
 impl core::marker::Send for xlfn_engine::error::XllErrorKind
 impl core::marker::Sync for xlfn_engine::error::XllErrorKind
@@ -286,6 +295,7 @@ impl core::hash::Hash for xlfn_engine::error::ArgumentName
 pub fn xlfn_engine::error::ArgumentName::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn_engine::error::ArgumentName
 impl core::marker::StructuralPartialEq for xlfn_engine::error::ArgumentName
+impl core::marker::Forget for xlfn_engine::error::ArgumentName
 impl core::marker::Freeze for xlfn_engine::error::ArgumentName
 impl core::marker::Send for xlfn_engine::error::ArgumentName
 impl core::marker::Sync for xlfn_engine::error::ArgumentName
@@ -302,6 +312,7 @@ impl core::fmt::Debug for xlfn_engine::error::ErrorCause
 pub fn xlfn_engine::error::ErrorCause::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for xlfn_engine::error::ErrorCause
 pub fn xlfn_engine::error::ErrorCause::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for xlfn_engine::error::ErrorCause
 impl core::marker::Freeze for xlfn_engine::error::ErrorCause
 impl core::marker::Send for xlfn_engine::error::ErrorCause
 impl core::marker::Sync for xlfn_engine::error::ErrorCause
@@ -326,6 +337,7 @@ impl core::fmt::Display for xlfn_engine::error::InvalidLimit
 pub fn xlfn_engine::error::InvalidLimit::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for xlfn_engine::error::InvalidLimit
 impl core::marker::StructuralPartialEq for xlfn_engine::error::InvalidLimit
+impl core::marker::Forget for xlfn_engine::error::InvalidLimit
 impl core::marker::Freeze for xlfn_engine::error::InvalidLimit
 impl core::marker::Send for xlfn_engine::error::InvalidLimit
 impl core::marker::Sync for xlfn_engine::error::InvalidLimit
@@ -357,6 +369,7 @@ impl core::fmt::Display for xlfn_engine::error::UdfError
 pub fn xlfn_engine::error::UdfError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl xlfn_engine::error::IntoXllError for xlfn_engine::error::UdfError
 pub fn xlfn_engine::error::UdfError::into_xll_error(self) -> xlfn_engine::error::XllError
+impl core::marker::Forget for xlfn_engine::error::UdfError
 impl core::marker::Freeze for xlfn_engine::error::UdfError
 impl core::marker::Send for xlfn_engine::error::UdfError
 impl core::marker::Sync for xlfn_engine::error::UdfError
@@ -420,6 +433,7 @@ impl core::fmt::Display for xlfn_engine::error::XllError
 pub fn xlfn_engine::error::XllError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl xlfn_engine::error::IntoXllError for xlfn_engine::error::XllError
 pub fn xlfn_engine::error::XllError::into_xll_error(self) -> xlfn_engine::error::XllError
+impl core::marker::Forget for xlfn_engine::error::XllError
 impl core::marker::Freeze for xlfn_engine::error::XllError
 impl core::marker::Send for xlfn_engine::error::XllError
 impl core::marker::Sync for xlfn_engine::error::XllError
@@ -468,6 +482,7 @@ impl core::hash::Hash for xlfn_engine::value_types::XlValueType
 pub fn xlfn_engine::value_types::XlValueType::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn_engine::value_types::XlValueType
 impl core::marker::StructuralPartialEq for xlfn_engine::value_types::XlValueType
+impl core::marker::Forget for xlfn_engine::value_types::XlValueType
 impl core::marker::Freeze for xlfn_engine::value_types::XlValueType
 impl core::marker::Send for xlfn_engine::value_types::XlValueType
 impl core::marker::Sync for xlfn_engine::value_types::XlValueType
@@ -489,6 +504,7 @@ impl core::hash::Hash for xlfn_engine::value_types::Shape
 pub fn xlfn_engine::value_types::Shape::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for xlfn_engine::value_types::Shape
 impl core::marker::StructuralPartialEq for xlfn_engine::value_types::Shape
+impl core::marker::Forget for xlfn_engine::value_types::Shape
 impl core::marker::Freeze for xlfn_engine::value_types::Shape
 impl core::marker::Send for xlfn_engine::value_types::Shape
 impl core::marker::Sync for xlfn_engine::value_types::Shape

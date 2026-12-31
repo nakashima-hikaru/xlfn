@@ -1,0 +1,53 @@
+diff --git a/crates/xlfn/src/value/input.rs b/crates/xlfn/src/value/input.rs
+--- a/crates/xlfn/src/value/input.rs
++++ b/crates/xlfn/src/value/input.rs
+@@ -545,16 +545,39 @@
+         let mut budget =
+             super::ArrayInputBudget::new::<f64>(self.grid.cells().len(), self.argument)?;
+         let argument = self.argument;
+-        identity.f64_sequence(self.grid.cells().iter().map(|cell| {
+-            if let Some(number) = super::raw::plain_numeric_grid_cell(cell) {
+-                // The initial budget already covers a numeric cell. Only
+-                // other payloads need the generic per-cell budget check.
+-                return super::validate_finite_number(number, argument);
+-            }
+-            let value = super::raw::checked_grid_cell(cell, argument)?;
+-            budget.include(value)?;
+-            f64::from_excel(value, argument.into())
+-        }))?;
++        let mut decode = |cell: &XLOPER12| {
++            if let Some(number) = super::raw::plain_numeric_grid_cell(cell) {
++                return super::validate_finite_number(number, argument);
++            }
++            let value = super::raw::checked_grid_cell(cell, argument)?;
++            budget.include(value)?;
++            f64::from_excel(value, argument.into())
++        };
++        // Borrowed XLOPER12 cells are strided; they are not a packed FP12
++        // array. Stage only full blocks of checked finite numbers. A block
++        // with any other cell uses the existing ordered conversion unchanged.
++        let (blocks, tail) = self.grid.cells().as_chunks::<256>();
++        if !blocks.is_empty() {
++            let mut packed = [0.0; 256];
++            for block in blocks {
++                let plain = block.iter().zip(&mut packed).all(|(cell, dst)| {
++                    if let Some(n) = super::raw::plain_numeric_grid_cell(cell)
++                        && n.is_finite()
++                    {
++                        *dst = n;
++                        true
++                    } else {
++                        false
++                    }
++                });
++                if plain {
++                    identity.f64_slice(&packed)?;
++                } else {
++                    identity.f64_sequence(block.iter().map(&mut decode))?;
++                }
++            }
++        }
++        identity.f64_sequence(tail.iter().map(decode))?;
+         Ok(PreparedExcelSequence {
+             state: SequenceState::Borrowed(self),
+             _materializer: PhantomData,

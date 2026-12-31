@@ -1,0 +1,14 @@
+diff --git a/crates/xlfn/src/input_identity/backend.rs b/crates/xlfn/src/input_identity/backend.rs
+--- a/crates/xlfn/src/input_identity/backend.rs
++++ b/crates/xlfn/src/input_identity/backend.rs
+@@ -342,8 +342,8 @@
+         state.buffered = bytes.len();
+     }
+ 
+-    #[inline]
+-    fn write_hashed(
++    #[inline(always)]
++    fn write_hashed(
+         hasher: &mut blake3::Hasher,
+         buffer: &mut [u8; HASH_BUFFER_BYTES],
+         buffered: &mut usize,

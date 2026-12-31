@@ -26,7 +26,7 @@ error: lifetime may not live long enough
   --> tests/ui/fail/borrowed_dynamic_value_escape.rs:18:9
    |
 16 |     let _escaped: ExcelValueRef<'static> = with_excel_call_scope(|scope| {
-   |                                                                   ------ return type of closure is ExcelValueRef<'2>
+   |                                                                   ------ return type of closure is `ExcelValueRef<'2>`
    |                                                                   |
    |                                                                   has type `&'1 xlfn::__private::v1::CallScope<'1>`
 17 |         // SAFETY: the raw value remains live throughout the conversion.

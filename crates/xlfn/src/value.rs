@@ -1,9 +1,9 @@
 //! Strict worksheet input conversion and explicit scalar and collection values.
 //!
 //! Input values preserve blank and omitted arguments. Worksheet outputs use
-//! [`ExcelCellOutput`](crate::value::ExcelCellOutput) and explicit
-//! [`Row`](crate::value::Row), [`Column`](crate::value::Column), or
-//! [`Matrix`](crate::value::Matrix) shapes;
+//! [`ExcelCellOutput`] and explicit
+//! [`Row`], [`Column`], or
+//! [`Matrix`] shapes;
 //! they cannot preserve the input-only absence distinctions.
 
 use crate::error::{DomainErrorCode, InputError};

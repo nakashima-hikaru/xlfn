@@ -107,20 +107,6 @@ impl RemovalAttemptId {
     }
 }
 
-#[cfg(test)]
-mod removal_attempt_tests {
-    use super::RemovalAttemptId;
-
-    #[test]
-    fn exhaustion_never_wraps_to_an_old_removal_identity() {
-        let penultimate = const { RemovalAttemptId::try_new(u64::MAX - 1).unwrap() };
-        let last = penultimate.checked_next().unwrap();
-        assert_eq!(last, const { RemovalAttemptId::try_new(u64::MAX).unwrap() });
-        assert!(last.checked_next().is_none());
-        assert_ne!(last, RemovalAttemptId::ONE);
-    }
-}
-
 /// Identity of one COM/RTD server instance. The zero sentinel is reserved for
 /// the absence of an active server and never enters subscription maps.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -153,5 +139,19 @@ impl ConnectionGeneration {
             Some(raw) => Some(Self(raw)),
             None => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod removal_attempt_tests {
+    use super::RemovalAttemptId;
+
+    #[test]
+    fn exhaustion_never_wraps_to_an_old_removal_identity() {
+        let penultimate = const { RemovalAttemptId::try_new(u64::MAX - 1).unwrap() };
+        let last = penultimate.checked_next().unwrap();
+        assert_eq!(last, const { RemovalAttemptId::try_new(u64::MAX).unwrap() });
+        assert!(last.checked_next().is_none());
+        assert_ne!(last, RemovalAttemptId::ONE);
     }
 }

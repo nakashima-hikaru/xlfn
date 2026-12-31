@@ -99,6 +99,24 @@ impl ValidatedSignature {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RegistrationDescriptor {
+    pub(crate) export_name: &'static str,
+    pub(crate) excel_name: &'static str,
+    pub(crate) signature: RegistrationSignature,
+    pub(crate) category: &'static str,
+    pub(crate) description: &'static str,
+    pub(crate) help_topic: &'static str,
+    pub(crate) visibility: FunctionVisibility,
+    pub(crate) arguments: &'static [ArgumentDescriptor],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RegistrationId {
+    pub(crate) id: f64,
+    pub(crate) excel_name: &'static str,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,22 +297,4 @@ mod tests {
             format!(">{}X$!", "Q".repeat(254))
         );
     }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct RegistrationDescriptor {
-    pub(crate) export_name: &'static str,
-    pub(crate) excel_name: &'static str,
-    pub(crate) signature: RegistrationSignature,
-    pub(crate) category: &'static str,
-    pub(crate) description: &'static str,
-    pub(crate) help_topic: &'static str,
-    pub(crate) visibility: FunctionVisibility,
-    pub(crate) arguments: &'static [ArgumentDescriptor],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct RegistrationId {
-    pub(crate) id: f64,
-    pub(crate) excel_name: &'static str,
 }

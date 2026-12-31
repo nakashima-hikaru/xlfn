@@ -1,0 +1,792 @@
+{
+  "base": "c504e4969982aeb56e2f8c27b00ff665297d2c39",
+  "api": "1940709d2e79609ff21a2062982f83ceaab8af1b",
+  "host_commit": "060295f94b883f2844343f3013da7c5341abb452",
+  "cpu": "AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD",
+  "platform": "Windows-2025Server-10.0.26100-SP0",
+  "run_id": "51682059521",
+  "builds": {
+    "rust100": {
+      "bytes": 2606080,
+      "sha256": "af6f25822063b2f8806da59edb44b0fe8709f6d6c49200a21bc14cc62e42424d",
+      "source": "c504e4969982aeb56e2f8c27b00ff665297d2c39",
+      "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-pc-windows-msvc\nrelease: 1.100.0\nLLVM version: 23.1.5\n",
+      "hints": [],
+      "cases": [
+        "argument_ingress/matrix_ref_f64_100k/prepare_identity",
+        "cache_borrowed_keys/calculation_borrowed_warm_hit/16"
+      ]
+    },
+    "rust101": {
+      "bytes": 2617856,
+      "sha256": "4cd954ae3174662e6d7a0a0dbe0cdea8dfab72e2a720cf2527ea01d348404431",
+      "source": "c504e4969982aeb56e2f8c27b00ff665297d2c39",
+      "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-pc-windows-msvc\nrelease: 1.101.0\nLLVM version: 23.1.8\n",
+      "hints": [],
+      "cases": [
+        "argument_ingress/matrix_ref_f64_100k/prepare_identity",
+        "cache_borrowed_keys/calculation_borrowed_warm_hit/16"
+      ]
+    },
+    "api101": {
+      "bytes": 2617856,
+      "sha256": "ddc09150914d5cc9a01e7ef68ae46d1eb70f82bfd21946a9b6524f6a78a07941",
+      "source": "1940709d2e79609ff21a2062982f83ceaab8af1b",
+      "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-pc-windows-msvc\nrelease: 1.101.0\nLLVM version: 23.1.8\n",
+      "hints": [],
+      "cases": [
+        "argument_ingress/matrix_ref_f64_100k/prepare_identity",
+        "cache_borrowed_keys/calculation_borrowed_warm_hit/16"
+      ]
+    },
+    "size": {
+      "bytes": 2617856,
+      "sha256": "57c6024f8b406a26c9134e7e57da71ad2795d84dbcea76ede25f9fbe9e3aee15",
+      "source": "1940709d2e79609ff21a2062982f83ceaab8af1b",
+      "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-pc-windows-msvc\nrelease: 1.101.0\nLLVM version: 23.1.8\n",
+      "hints": [
+        [
+          "crates/xlfn/src/runtime/recovery.rs",
+          "pub(crate) fn handle_unload_hazard<",
+          "size"
+        ],
+        [
+          "crates/xlfn/src/boundary.rs",
+          "pub(crate) fn report_boundary_error(",
+          "size"
+        ]
+      ],
+      "cases": []
+    },
+    "decode": {
+      "bytes": 2617856,
+      "sha256": "3c23661778322eb14c8526ff1be716cd663da6ee723ef8879cd5f4a959cfb32b",
+      "source": "1940709d2e79609ff21a2062982f83ceaab8af1b",
+      "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-pc-windows-msvc\nrelease: 1.101.0\nLLVM version: 23.1.8\n",
+      "hints": [
+        [
+          "crates/xlfn/src/value/input.rs",
+          "    pub(crate) fn borrowed_f64(",
+          "speed"
+        ]
+      ],
+      "cases": [
+        "argument_ingress/matrix_ref_f64_100k/prepare_identity"
+      ]
+    },
+    "cache": {
+      "bytes": 2617856,
+      "sha256": "69b5b3b7608c705bfb48d79956aa2fe73e1fcbdb24356ff43202dca7111912b4",
+      "source": "1940709d2e79609ff21a2062982f83ceaab8af1b",
+      "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-pc-windows-msvc\nrelease: 1.101.0\nLLVM version: 23.1.8\n",
+      "hints": [
+        [
+          "crates/xlfn-services/src/cache.rs",
+          "    fn first_lookup<'a, Q>(",
+          "speed"
+        ]
+      ],
+      "cases": [
+        "cache_borrowed_keys/calculation_borrowed_warm_hit/16"
+      ]
+    }
+  },
+  "rows": [
+    {
+      "round": 0,
+      "variant": "size",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.6939,
+        99.708,
+        99.7345,
+        99.9806,
+        99.724,
+        99.4428,
+        99.4599,
+        100.391,
+        100.164,
+        99.583,
+        99.5027
+      ]
+    },
+    {
+      "round": 0,
+      "variant": "rust100",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.3046,
+        99.4465,
+        99.8668,
+        99.3151,
+        99.3944,
+        99.4988,
+        99.3427,
+        99.4229,
+        99.7292,
+        99.5468,
+        99.3152
+      ],
+      "argument_ingress_ns": 477991.0224089636,
+      "cache_registry_ns": 54.83622491317577
+    },
+    {
+      "round": 0,
+      "variant": "cache",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.3217,
+        99.5761,
+        99.4966,
+        103.53,
+        99.9642,
+        99.3195,
+        99.2792,
+        99.2361,
+        99.4428,
+        105.822,
+        99.4285
+      ],
+      "cache_registry_ns": 54.404150356775986
+    },
+    {
+      "round": 0,
+      "variant": "api101",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.6182,
+        99.3561,
+        99.3462,
+        99.4919,
+        100.299,
+        99.4568,
+        99.508,
+        99.4112,
+        99.4419,
+        105.155,
+        99.229
+      ],
+      "argument_ingress_ns": 699517.8409090908,
+      "cache_registry_ns": 53.442965688454784
+    },
+    {
+      "round": 0,
+      "variant": "rust101",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.1735,
+        98.5678,
+        98.3459,
+        98.3865,
+        98.2398,
+        103.339,
+        98.2391,
+        98.3063,
+        98.3061,
+        98.5305,
+        98.2721
+      ],
+      "argument_ingress_ns": 698950.1666666667,
+      "cache_registry_ns": 53.462339076818154
+    },
+    {
+      "round": 0,
+      "variant": "decode",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.6487,
+        99.6815,
+        99.6054,
+        99.813,
+        99.2482,
+        99.4717,
+        99.0818,
+        99.3695,
+        99.9402,
+        99.5706,
+        100.031
+      ],
+      "argument_ingress_ns": 699866.1616161617
+    },
+    {
+      "round": 1,
+      "variant": "rust100",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.0107,
+        99.1076,
+        100.958,
+        98.8803,
+        98.9648,
+        99.1943,
+        98.7648,
+        98.9768,
+        103.837,
+        98.8971,
+        98.7982
+      ],
+      "argument_ingress_ns": 479579.5,
+      "cache_registry_ns": 54.87000286614331
+    },
+    {
+      "round": 1,
+      "variant": "cache",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        98.5313,
+        98.8536,
+        98.5465,
+        98.4024,
+        99.4561,
+        98.5171,
+        98.9614,
+        100.281,
+        98.4224,
+        98.7527,
+        98.8485
+      ],
+      "cache_registry_ns": 53.77424906016019
+    },
+    {
+      "round": 1,
+      "variant": "api101",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        100.384,
+        100.699,
+        100.702,
+        100.396,
+        100.251,
+        101.175,
+        100.14,
+        100.342,
+        100.013,
+        100.004,
+        103.468
+      ],
+      "argument_ingress_ns": 700495.3468899522,
+      "cache_registry_ns": 53.766430431242696
+    },
+    {
+      "round": 1,
+      "variant": "rust101",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        100.162,
+        99.2763,
+        99.4552,
+        99.2333,
+        99.4446,
+        100.665,
+        102.412,
+        99.4727,
+        99.7352,
+        99.4508,
+        99.4683
+      ],
+      "argument_ingress_ns": 700933.8383838384,
+      "cache_registry_ns": 53.40167979302629
+    },
+    {
+      "round": 1,
+      "variant": "decode",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.6847,
+        99.7623,
+        99.6558,
+        99.1846,
+        99.2627,
+        99.1248,
+        99.2235,
+        102.063,
+        99.5987,
+        99.3352,
+        99.9732
+      ],
+      "argument_ingress_ns": 699204.3062200957
+    },
+    {
+      "round": 1,
+      "variant": "size",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        98.8261,
+        98.3466,
+        103.773,
+        98.4357,
+        98.4341,
+        98.6904,
+        98.3552,
+        98.7296,
+        98.5782,
+        98.4189,
+        98.1288
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "cache",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.3822,
+        98.4087,
+        102.834,
+        98.5072,
+        98.5189,
+        98.7269,
+        98.5826,
+        98.8079,
+        98.8096,
+        98.6379,
+        98.4352
+      ],
+      "cache_registry_ns": 53.98957282753685
+    },
+    {
+      "round": 2,
+      "variant": "api101",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.6928,
+        99.6349,
+        99.5985,
+        103.912,
+        99.4359,
+        99.5561,
+        99.6576,
+        99.5964,
+        100.415,
+        99.5858,
+        99.6743
+      ],
+      "argument_ingress_ns": 699316.2121212122,
+      "cache_registry_ns": 53.83311806130495
+    },
+    {
+      "round": 2,
+      "variant": "rust101",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.2467,
+        99.2398,
+        99.2152,
+        99.4579,
+        101.852,
+        99.2553,
+        99.3633,
+        99.2595,
+        99.3239,
+        99.6932,
+        99.5678
+      ],
+      "argument_ingress_ns": 703063.6731689363,
+      "cache_registry_ns": 53.423972099012374
+    },
+    {
+      "round": 2,
+      "variant": "decode",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        103.828,
+        99.6066,
+        99.9078,
+        99.6996,
+        99.563,
+        103.575,
+        99.6343,
+        99.4936,
+        99.6015,
+        99.2236,
+        99.2924
+      ],
+      "argument_ingress_ns": 700012.918660287
+    },
+    {
+      "round": 2,
+      "variant": "size",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        100.033,
+        99.6425,
+        99.8184,
+        99.4932,
+        99.3929,
+        99.5956,
+        100.166,
+        99.4095,
+        99.4968,
+        99.3249,
+        99.6519
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "rust100",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        98.6025,
+        98.3624,
+        98.9256,
+        98.3439,
+        98.4669,
+        98.8066,
+        98.6417,
+        98.3965,
+        98.4112,
+        98.5125,
+        98.2699
+      ],
+      "argument_ingress_ns": 477691.85185185185,
+      "cache_registry_ns": 54.59275416705757
+    },
+    {
+      "round": 3,
+      "variant": "api101",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.926,
+        99.4608,
+        103.388,
+        99.8857,
+        99.4206,
+        99.3193,
+        100.037,
+        99.6408,
+        100.355,
+        99.7135,
+        99.9141
+      ],
+      "argument_ingress_ns": 699529.0909090909,
+      "cache_registry_ns": 53.60938193952774
+    },
+    {
+      "round": 3,
+      "variant": "rust101",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        98.6346,
+        98.5562,
+        98.4656,
+        101.312,
+        98.5914,
+        98.3656,
+        98.1747,
+        98.4194,
+        98.3311,
+        102.285,
+        98.7043
+      ],
+      "argument_ingress_ns": 699942.6136363636,
+      "cache_registry_ns": 53.51235346033578
+    },
+    {
+      "round": 3,
+      "variant": "decode",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.9918,
+        99.4344,
+        99.6666,
+        99.9882,
+        99.807,
+        100.041,
+        99.6718,
+        99.1695,
+        99.7233,
+        99.4531,
+        99.7635
+      ],
+      "argument_ingress_ns": 701709.5421122995
+    },
+    {
+      "round": 3,
+      "variant": "size",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.3254,
+        98.5704,
+        98.4295,
+        97.9426,
+        98.6223,
+        105.4,
+        98.2192,
+        99.5391,
+        98.3743,
+        98.2419,
+        98.4631
+      ]
+    },
+    {
+      "round": 3,
+      "variant": "rust100",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.3811,
+        99.4226,
+        99.4418,
+        99.3743,
+        99.8081,
+        99.6981,
+        99.3112,
+        99.5561,
+        99.4887,
+        99.5133,
+        99.8312
+      ],
+      "argument_ingress_ns": 479669.1666666666,
+      "cache_registry_ns": 54.83458994964342
+    },
+    {
+      "round": 3,
+      "variant": "cache",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        98.9544,
+        98.2017,
+        98.65,
+        98.5649,
+        98.9209,
+        98.4354,
+        98.2729,
+        102.396,
+        98.4646,
+        98.6817,
+        98.617
+      ],
+      "cache_registry_ns": 53.68668129483645
+    },
+    {
+      "round": 4,
+      "variant": "rust101",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        98.1435,
+        98.4873,
+        98.8963,
+        104.13,
+        98.2089,
+        98.3955,
+        98.3928,
+        98.2862,
+        99.3891,
+        98.2812,
+        98.2266
+      ],
+      "argument_ingress_ns": 700505.8396464647,
+      "cache_registry_ns": 53.32849362060664
+    },
+    {
+      "round": 4,
+      "variant": "decode",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        98.9542,
+        98.8034,
+        98.6141,
+        98.6464,
+        102.302,
+        98.6811,
+        98.7142,
+        98.9251,
+        98.905,
+        98.7412,
+        99.1681
+      ],
+      "argument_ingress_ns": 702603.0519480519
+    },
+    {
+      "round": 4,
+      "variant": "size",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.3167,
+        99.6441,
+        99.5829,
+        99.3956,
+        103.09,
+        101.253,
+        99.4771,
+        99.3521,
+        99.3825,
+        99.5809,
+        99.9253
+      ]
+    },
+    {
+      "round": 4,
+      "variant": "rust100",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.9023,
+        99.832,
+        99.8989,
+        100.288,
+        101.532,
+        100.048,
+        99.9596,
+        99.6549,
+        99.9945,
+        100.44,
+        100.541
+      ],
+      "argument_ingress_ns": 477478.09523809527,
+      "cache_registry_ns": 54.864809515833684
+    },
+    {
+      "round": 4,
+      "variant": "cache",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.5383,
+        101.069,
+        99.7543,
+        99.5296,
+        99.2704,
+        99.1347,
+        99.5397,
+        99.4872,
+        99.7998,
+        99.352,
+        99.2795
+      ],
+      "cache_registry_ns": 53.77070631593725
+    },
+    {
+      "round": 4,
+      "variant": "api101",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        98.7532,
+        98.5428,
+        102.322,
+        98.4499,
+        98.6679,
+        98.78,
+        98.7257,
+        98.8784,
+        98.5956,
+        98.7018,
+        98.6569
+      ],
+      "argument_ingress_ns": 704175.9090909092,
+      "cache_registry_ns": 54.52618636683535
+    },
+    {
+      "round": 5,
+      "variant": "decode",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.3384,
+        104.904,
+        100.028,
+        99.398,
+        100.578,
+        99.2738,
+        99.3145,
+        99.6333,
+        99.5431,
+        99.4998,
+        99.2344
+      ],
+      "argument_ingress_ns": 700473.1818181819
+    },
+    {
+      "round": 5,
+      "variant": "size",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        98.4694,
+        98.5592,
+        99.0549,
+        98.7121,
+        98.4778,
+        98.878,
+        98.3723,
+        98.7076,
+        98.7777,
+        98.7774,
+        98.5049
+      ]
+    },
+    {
+      "round": 5,
+      "variant": "rust100",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.4983,
+        102.667,
+        99.5107,
+        99.5238,
+        99.8548,
+        99.8149,
+        102.059,
+        101.044,
+        99.9042,
+        99.6683,
+        99.3032
+      ],
+      "argument_ingress_ns": 477986.4230019493,
+      "cache_registry_ns": 54.47977151976502
+    },
+    {
+      "round": 5,
+      "variant": "cache",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        99.4833,
+        99.5133,
+        99.5323,
+        99.3652,
+        100.991,
+        99.6115,
+        99.6766,
+        99.5023,
+        99.3823,
+        102.142,
+        99.8155
+      ],
+      "cache_registry_ns": 53.77395392790197
+    },
+    {
+      "round": 5,
+      "variant": "api101",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        98.1912,
+        98.3989,
+        98.6026,
+        98.7824,
+        98.7379,
+        98.6163,
+        98.5182,
+        98.4718,
+        98.4296,
+        98.3239,
+        104.716
+      ],
+      "argument_ingress_ns": 698944.4444444445,
+      "cache_registry_ns": 53.51463648917901
+    },
+    {
+      "round": 5,
+      "variant": "rust101",
+      "registered": "BENCH.ID registered as xll_identity type QB$",
+      "ns_per_call": [
+        100.201,
+        99.8506,
+        99.6191,
+        99.3982,
+        99.3372,
+        99.4926,
+        103.323,
+        99.967,
+        99.4776,
+        99.3859,
+        99.4013
+      ],
+      "argument_ingress_ns": 700686.8686868687,
+      "cache_registry_ns": 53.37874604738871
+    }
+  ]
+}
