@@ -711,6 +711,7 @@ pub fn xlfn::output::ExcelStringBuilder::push_xl_str(&mut self, &xlfn_common::te
 pub fn xlfn::output::ExcelStringBuilder::with_capacity(usize) -> xlfn_engine::error::XllResult<Self>
 impl core::fmt::Debug for xlfn::output::ExcelStringBuilder
 pub fn xlfn::output::ExcelStringBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for xlfn::output::ExcelStringBuilder
 impl core::marker::Freeze for xlfn::output::ExcelStringBuilder
 impl core::marker::Send for xlfn::output::ExcelStringBuilder
 impl core::marker::Sync for xlfn::output::ExcelStringBuilder
@@ -738,6 +739,7 @@ impl core::ops::deref::Deref for xlfn::output::ExcelStringOutput
 pub type xlfn::output::ExcelStringOutput::Target = xlfn_common::text::XlStr
 pub fn xlfn::output::ExcelStringOutput::deref(&self) -> &Self::Target
 impl xlfn::output::ExcelReturn for xlfn::output::ExcelStringOutput
+impl core::marker::Forget for xlfn::output::ExcelStringOutput
 impl core::marker::Freeze for xlfn::output::ExcelStringOutput
 impl core::marker::Send for xlfn::output::ExcelStringOutput
 impl core::marker::Sync for xlfn::output::ExcelStringOutput
