@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
 
       - name: Install just
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # just
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # just
         with:
           tool: just@1.58.0
           fallback: none
@@ -61,7 +61,7 @@ jobs:
           persist-credentials: false
 
       - name: Install just
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # just
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # just
         with:
           tool: just@1.58.0
           fallback: none
@@ -101,7 +101,7 @@ jobs:
           path: measurements
 
       - name: Install Bencher CLI
-        uses: bencherdev/bencher@c6b42f11edb51a77f1df038b1b5a9f0108a03d2b # v0.6.21
+        uses: bencherdev/bencher@b17f70b15606e3ff45fc2b7b6b31cb7aa92289c5 # v0.6.22
 
       - name: Publish existing results
         shell: bash
@@ -141,7 +141,7 @@ jobs:
       contents: read
     steps:
       - name: Install Bencher CLI
-        uses: bencherdev/bencher@c6b42f11edb51a77f1df038b1b5a9f0108a03d2b # v0.6.21
+        uses: bencherdev/bencher@b17f70b15606e3ff45fc2b7b6b31cb7aa92289c5 # v0.6.22
 
       - name: Archive PR benchmark branch
         shell: bash
