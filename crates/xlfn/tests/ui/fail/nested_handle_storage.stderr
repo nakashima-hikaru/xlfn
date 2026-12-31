@@ -241,7 +241,7 @@ help: the trait `xlfn::handle::ExcelHandleObject` is conditionally implemented f
 note: required because it appears within the type `LazyCell<xlfn::call::ActiveScratch>`
   --> $RUST/core/src/cell/lazy.rs
    |
-   | pub struct LazyCell<T, F = fn() -> T> {
+   | pub struct LazyCell<
    |            ^^^^^^^^
 note: required because it appears within the type `AssertUnwindSafe<LazyCell<xlfn::call::ActiveScratch>>`
   --> $RUST/core/src/panic/unwind_safe.rs
